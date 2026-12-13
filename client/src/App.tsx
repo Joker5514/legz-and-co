@@ -52,6 +52,7 @@ function Router() {
         <Route path={"/products/:productId"} component={ProductDetail} />
         <Route path={"/cart"} component={Cart} />
         <Route path={"/checkout"} component={Checkout} />
+        <Route path={"/order-confirmation/:id"} component={OrderConfirmation} />
         <Route path={"/order-confirmation"} component={OrderConfirmation} />
         <Route path={"/orders"} component={OrderHistory} />
         <Route path={"/orders/:orderId"} component={OrderDetail} />
