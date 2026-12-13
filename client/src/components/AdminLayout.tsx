@@ -65,7 +65,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
               {sidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
             </button>
             <Link href="/admin">
-              <h1 className="text-2xl font-bold text-primary cursor-pointer">Vibe Admin</h1>
+              <h1 className="text-2xl font-bold text-primary cursor-pointer">Legz and Co Admin</h1>
             </Link>
           </div>
 

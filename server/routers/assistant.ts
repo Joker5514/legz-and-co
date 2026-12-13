@@ -1,4 +1,4 @@
-import { publicProcedure, protectedProcedure, router } from "../_core/trpc";
+import { protectedProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { invokeLLM } from "../_core/llm";
@@ -12,7 +12,7 @@ export const assistantRouter = router({
   /**
    * Chat with the AI assistant for product recommendations
    */
-  chat: publicProcedure
+  chat: protectedProcedure
     .input(
       z.object({
         message: z.string().min(1).max(1000),
@@ -42,7 +42,7 @@ export const assistantRouter = router({
         const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
           {
             role: "system",
-            content: `You are a helpful shopping assistant for Vibe, a custom apparel e-commerce platform. 
+            content: `You are a helpful shopping assistant for Legz and Co, a custom apparel e-commerce platform. 
 You help customers find the perfect products, answer questions about customization, and provide personalized recommendations.
 You are knowledgeable about all our products and can suggest items based on customer preferences.
 
@@ -94,7 +94,7 @@ Always encourage customers to explore our customization options for a unique loo
   /**
    * Get product recommendations based on user preferences
    */
-  getRecommendations: publicProcedure
+  getRecommendations: protectedProcedure
     .input(
       z.object({
         preferences: z.string().describe("User preferences (e.g., 'casual wear, blue colors, comfortable')"),
@@ -119,7 +119,7 @@ Always encourage customers to explore our customization options for a unique loo
           messages: [
             {
               role: "system",
-              content: `You are a fashion recommendation expert for Vibe, a custom apparel store.
+              content: `You are a fashion recommendation expert for Legz and Co, a custom apparel store.
 Based on customer preferences, recommend the best products from our catalog.
 Return ONLY a JSON array of product names that match the preferences, in order of relevance.
 Example format: ["Product Name 1", "Product Name 2"]`,
@@ -181,7 +181,7 @@ Please recommend ${input.limit} products that best match these preferences.`,
   /**
    * Get styling tips for a specific product
    */
-  getStylingTips: publicProcedure
+  getStylingTips: protectedProcedure
     .input(
       z.object({
         productId: z.number(),
@@ -204,7 +204,7 @@ Please recommend ${input.limit} products that best match these preferences.`,
           messages: [
             {
               role: "system",
-              content: `You are a fashion styling expert for Vibe custom apparel.
+              content: `You are a fashion styling expert for Legz and Co custom apparel.
 Provide helpful, creative styling tips for customers to make the most of their purchases.
 Include suggestions for customization, pairing with other items, and occasions to wear the item.
 Be enthusiastic and encouraging!`,
@@ -241,7 +241,7 @@ Format your response as a numbered list with practical, creative suggestions.`,
   /**
    * Get customization suggestions for a product
    */
-  getCustomizationSuggestions: publicProcedure
+  getCustomizationSuggestions: protectedProcedure
     .input(
       z.object({
         productId: z.number(),
@@ -265,7 +265,7 @@ Format your response as a numbered list with practical, creative suggestions.`,
           messages: [
             {
               role: "system",
-              content: `You are a creative design consultant for Vibe custom apparel.
+              content: `You are a creative design consultant for Legz and Co custom apparel.
 Help customers customize their products with specific design suggestions.
 Consider colors, text, graphics, and overall aesthetic.
 Provide practical, actionable suggestions they can implement.`,
@@ -303,9 +303,9 @@ Please provide:
     }),
 
   /**
-   * Answer general questions about Vibe and products
+   * Answer general questions about Legz and Co and products
    */
-  askQuestion: publicProcedure
+  askQuestion: protectedProcedure
     .input(
       z.object({
         question: z.string().min(1).max(500),
@@ -317,7 +317,7 @@ Please provide:
           messages: [
             {
               role: "system",
-              content: `You are a helpful customer service representative for Vibe, a custom apparel e-commerce platform.
+              content: `You are a helpful customer service representative for Legz and Co, a custom apparel e-commerce platform.
 Answer questions about products, customization, shipping, returns, and general shopping inquiries.
 Be friendly, professional, and concise.
 If you don't know the answer, suggest contacting our support team.`,

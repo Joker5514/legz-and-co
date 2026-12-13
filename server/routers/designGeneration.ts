@@ -1,8 +1,21 @@
-import { router, publicProcedure } from "../_core/trpc";
+import { router, protectedProcedure } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { invokeLLM } from "../_core/llm";
 import { generateImage } from "../_core/imageGeneration";
+
+// Simple per-user daily cap on AI generation (cost exposure fix).
+// In-memory: resets on restart / per instance. Move to DB/Redis before scale.
+const DAILY_AI_LIMIT = Number(process.env.AI_DAILY_LIMIT_PER_USER || 20);
+const usage = new Map<string, number>();
+function checkAiQuota(userId: number, cost = 1) {
+  const key = `${userId}:${new Date().toISOString().slice(0, 10)}`;
+  const used = usage.get(key) ?? 0;
+  if (used + cost > DAILY_AI_LIMIT) {
+    throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Daily AI design limit reached" });
+  }
+  usage.set(key, used + cost);
+}
 
 /**
  * Design Generation Router
@@ -12,15 +25,16 @@ export const designGenerationRouter = router({
   /**
    * Generate a custom shirt design based on a text prompt
    */
-  generateDesign: publicProcedure
+  generateDesign: protectedProcedure
     .input(
       z.object({
-        prompt: z.string().describe("Description of the design to generate"),
+        prompt: z.string().min(1).max(1000).describe("Description of the design to generate"),
         style: z.string().optional().describe("Design style (e.g., 'minimalist', 'bold', 'vintage', 'modern')"),
         colorScheme: z.string().optional().describe("Color scheme (e.g., 'monochrome', 'vibrant', 'pastel')"),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      checkAiQuota(ctx.user.id);
       try {
         // Enhance the prompt with design context
         const enhancedPrompt = `Create a custom t-shirt design with the following specifications:
@@ -56,15 +70,16 @@ export const designGenerationRouter = router({
   /**
    * Generate multiple design variations
    */
-  generateDesignVariations: publicProcedure
+  generateDesignVariations: protectedProcedure
     .input(
       z.object({
-        prompt: z.string().describe("Base description for the design"),
+        prompt: z.string().min(1).max(1000).describe("Base description for the design"),
         count: z.number().min(1).max(4).default(3).describe("Number of variations to generate (1-4)"),
         style: z.string().optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      checkAiQuota(ctx.user.id, input.count);
       try {
         const variations = [];
 
@@ -115,7 +130,7 @@ export const designGenerationRouter = router({
   /**
    * Get design suggestions based on product and preferences
    */
-  getDesignSuggestions: publicProcedure
+  getDesignSuggestions: protectedProcedure
     .input(
       z.object({
         productType: z.string().describe("Type of product (e.g., 't-shirt', 'hoodie', 'sweatshirt')"),
@@ -198,15 +213,16 @@ Please provide 5 creative, unique design suggestions that would appeal to this a
   /**
    * Refine an existing design with modifications
    */
-  refineDesign: publicProcedure
+  refineDesign: protectedProcedure
     .input(
       z.object({
-        originalPrompt: z.string().describe("Original design prompt"),
+        originalPrompt: z.string().min(1).max(1000).describe("Original design prompt"),
         modifications: z.string().describe("Modifications to make to the design"),
         originalImageUrl: z.string().optional().describe("URL of the original design image"),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      checkAiQuota(ctx.user.id);
       try {
         const refinedPrompt = `Refine this t-shirt design:
 - Original Design: ${input.originalPrompt}

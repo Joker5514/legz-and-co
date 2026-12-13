@@ -18,7 +18,9 @@ import {
   bundles,
   bundleItems,
   sourcedProducts,
+  addresses,
 } from "../drizzle/schema";
+import { toCents, type PricedLine } from "./pricing";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -265,21 +267,99 @@ export async function addCartItem(
   });
 }
 
-export async function removeCartItem(cartItemId: number) {
+/** Returns the cart item only if it belongs to this customer, else null. */
+export async function getOwnedCartItem(cartItemId: number, customerId: number) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
+  const rows = await db
+    .select({ item: cartItems })
+    .from(cartItems)
+    .innerJoin(carts, eq(cartItems.cartId, carts.id))
+    .where(and(eq(cartItems.id, cartItemId), eq(carts.customerId, customerId)))
+    .limit(1);
+  return rows.length > 0 ? rows[0].item : null;
+}
 
+export async function removeCartItem(cartItemId: number, customerId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const owned = await getOwnedCartItem(cartItemId, customerId);
+  if (!owned) throw new Error("Unauthorized");
   return db.delete(cartItems).where(eq(cartItems.id, cartItemId));
 }
 
-export async function updateCartItemQuantity(cartItemId: number, quantity: number) {
+export async function updateCartItemQuantity(
+  cartItemId: number,
+  quantity: number,
+  customerId: number
+) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-
+  const owned = await getOwnedCartItem(cartItemId, customerId);
+  if (!owned) throw new Error("Unauthorized");
   return db
     .update(cartItems)
     .set({ quantity })
     .where(eq(cartItems.id, cartItemId));
+}
+
+/**
+ * Price order/cart lines from the DB. Client money is never consulted.
+ * Validates product exists + active, variant belongs to product.
+ */
+export async function priceItems(
+  items: { productId: number; variantId?: number; quantity: number }[]
+): Promise<PricedLine[]> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const lines: PricedLine[] = [];
+  for (const item of items) {
+    const productRows = await db
+      .select()
+      .from(products)
+      .where(eq(products.id, item.productId))
+      .limit(1);
+    const product = productRows[0];
+    if (!product || product.status !== "active") {
+      throw new Error(`Product ${item.productId} not available`);
+    }
+    let unitCents = toCents(product.basePrice);
+    let name = product.name;
+    if (item.variantId) {
+      const variantRows = await db
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.id, item.variantId))
+        .limit(1);
+      const variant = variantRows[0];
+      if (!variant || variant.productId !== item.productId) {
+        throw new Error(`Variant ${item.variantId} does not belong to product ${item.productId}`);
+      }
+      unitCents += toCents(variant.priceModifier);
+      name = `${product.name} (${variant.name})`;
+    }
+    if (unitCents < 0) throw new Error("Invalid product price");
+    lines.push({
+      productId: item.productId,
+      variantId: item.variantId,
+      quantity: item.quantity,
+      unitCents,
+      totalCents: unitCents * item.quantity,
+      name,
+    });
+  }
+  return lines;
+}
+
+export async function assertAddressOwned(addressId: number, customerId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db
+    .select()
+    .from(addresses)
+    .where(and(eq(addresses.id, addressId), eq(addresses.customerId, customerId)))
+    .limit(1);
+  if (rows.length === 0) throw new Error("Unauthorized");
 }
 
 // ============================================================================
@@ -295,11 +375,14 @@ export async function createOrder(
 
   const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
-  return db.insert(orders).values({
+  const result: any = await db.insert(orders).values({
     customerId,
     orderNumber,
     ...orderData,
   });
+  const insertId = result?.[0]?.insertId ?? result?.insertId;
+  if (!insertId) throw new Error("Order creation failed");
+  return { id: Number(insertId), orderNumber };
 }
 
 export async function getOrdersByCustomer(customerId: number) {

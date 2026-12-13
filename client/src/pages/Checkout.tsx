@@ -11,6 +11,7 @@ export default function Checkout() {
   const [, navigate] = useLocation();
   const { data: cartItems, isLoading: cartLoading } = trpc.cart.getItems.useQuery();
   const createOrderMutation = trpc.orders.create.useMutation();
+  const createCheckoutMutation = trpc.payment.createCheckout.useMutation();
 
   const [formData, setFormData] = useState({
     fullName: "",
@@ -22,10 +23,6 @@ export default function Checkout() {
     state: "",
     postalCode: "",
     country: "US",
-    cardName: "",
-    cardNumber: "",
-    cardExpiry: "",
-    cardCVC: "",
   });
 
   const subtotal = cartItems?.reduce((sum, item) => {
@@ -58,29 +55,24 @@ export default function Checkout() {
     }
 
     try {
-      const orderItems = cartItems.map(item => ({
-        productId: item.productId,
-        variantId: item.variantId || undefined,
-        quantity: item.quantity,
-        customizationData: item.customizationData,
-        pricePerUnit: typeof item.priceAtTime === "string" 
-          ? parseFloat(item.priceAtTime) 
-          : item.priceAtTime,
-        totalPrice: (typeof item.priceAtTime === "string" 
-          ? parseFloat(item.priceAtTime) 
-          : item.priceAtTime) * item.quantity,
-      }));
-
+      // Server computes all pricing from product/variant IDs — no money
+      // values are sent from the client.
       const order = await createOrderMutation.mutateAsync({
-        subtotal,
-        shippingCost,
-        taxCost,
-        discountAmount: 0,
-        total,
-        items: orderItems,
+        items: cartItems.map((item) => ({
+          productId: item.productId,
+          variantId: item.variantId || undefined,
+          quantity: item.quantity,
+          customizationData: item.customizationData,
+        })),
       });
 
-      toast.success("Order placed successfully!");
+      const checkout = await createCheckoutMutation.mutateAsync({ orderId: order.id });
+      if (checkout.mode === "square" && checkout.checkoutUrl) {
+        toast.success("Redirecting to Square checkout…");
+        window.location.href = checkout.checkoutUrl;
+        return;
+      }
+      toast.success("Demo order recorded — no charge was made.");
       navigate(`/order-confirmation/${order.id}`);
     } catch (error) {
       toast.error("Failed to place order. Please try again.");
@@ -196,49 +188,23 @@ export default function Checkout() {
                 </div>
               </Card>
 
-              {/* Payment Information */}
+              {/* Payment — hosted by Square, card data never touches this site */}
               <Card className="p-6">
-                <h2 className="text-2xl font-bold mb-6">Payment Method</h2>
-                <div className="space-y-4">
-                  <Input
-                    placeholder="Cardholder Name"
-                    name="cardName"
-                    value={formData.cardName}
-                    onChange={handleInputChange}
-                  />
-                  <Input
-                    placeholder="Card Number"
-                    name="cardNumber"
-                    value={formData.cardNumber}
-                    onChange={handleInputChange}
-                  />
-                  <div className="grid grid-cols-2 gap-4">
-                    <Input
-                      placeholder="MM/YY"
-                      name="cardExpiry"
-                      value={formData.cardExpiry}
-                      onChange={handleInputChange}
-                    />
-                    <Input
-                      placeholder="CVC"
-                      name="cardCVC"
-                      value={formData.cardCVC}
-                      onChange={handleInputChange}
-                    />
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    Stripe payment processing is integrated. Your payment will be securely processed.
-                  </p>
-                </div>
+                <h2 className="text-2xl font-bold mb-6">Payment</h2>
+                <p className="text-sm text-muted-foreground">
+                  You'll be redirected to Square's secure hosted checkout to pay.
+                  If Square isn't connected yet, your order is recorded in demo
+                  mode and no charge is made.
+                </p>
               </Card>
 
               <Button
                 type="submit"
                 size="lg"
                 className="w-full"
-                disabled={createOrderMutation.isPending}
+                disabled={createOrderMutation.isPending || createCheckoutMutation.isPending}
               >
-                {createOrderMutation.isPending ? "Processing..." : "Place Order"}
+                {createOrderMutation.isPending || createCheckoutMutation.isPending ? "Processing..." : "Place Order"}
               </Button>
             </form>
           </div>

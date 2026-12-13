@@ -60,3 +60,100 @@ auth/storage/AI.
 - Design Arena front-page theme exploration in progress; winning theme
   feeds this branch.
 - Separate visual rebrand from commerce-hardening changes for review.
+
+---
+
+## Dec 12, 2026 — P0 fixes, rebrand, Square (this commit)
+
+Randy approved: fix the problems, change the name, use the logo,
+connect to Square. Implemented on `legz-and-co-website` only.
+**Not merged, not deployed — both still need Randy's word.**
+
+### Fixed (P0s, verified in code before editing)
+
+1. **Server-side pricing** (`server/pricing.ts`, `server/db.ts:priceItems`):
+   cart + orders compute totals from DB product base price + variant
+   modifier, integer cents, shipping free >$100 else $10, 8% tax.
+   Client money fields removed from input schemas and all client callers
+   (Checkout, ProductDetail, ProductCustomizer, Wishlist). Checkout page
+   no longer collects card fields at all.
+2. **Ownership / IDOR**: cart remove/update now constrain by customer via
+   join (`getOwnedCartItem`); order/payment status + checkout check the
+   caller owns the order (admin exempt); shipping/billing address IDs
+   validated as owned. Orders.create returns the real insert ID (was
+   "latest order" race).
+3. **Refunds admin-only** (`adminProcedure`: management_admin/super_admin),
+   verify stored Square payment belongs to the order, cap at paid amount.
+4. **Forgeable webhook removed**: old Stripe `handleWebhook` tRPC mutation
+   and all Stripe procedures deleted; `stripe` dependency removed.
+   No client-callable path can mark an order paid.
+5. **Loyalty**: `addPoints` is admin-only with explicit customerId.
+6. **AI cost exposure**: design generation + assistant now require auth;
+   design generation has a per-user daily cap
+   (`AI_DAILY_LIMIT_PER_USER`, default 20, in-memory — resets on restart,
+   move to DB/Redis before scale) and 1000-char prompt caps.
+
+### Rebrand + logo
+
+- Central config `shared/brand.ts`: **Legz and Co**, tagline
+  "Wear Your Identity", logo paths.
+- Diamond-crown logo copied to `client/public/legz-co-logo-dark.png` +
+  `legz-co-logo-light.png` (resized to 800px), used in Home header/footer,
+  favicon in `client/index.html`, title/meta/OG updated. User-visible
+  "Vibe"/"Royal Press Pod" removed from client, server prompts, README.
+- Home.tsx in this repo has NO cinematic hero (that lives in the Space
+  prototype). Per scope, hero not rebuilt here — next phase: port
+  "The Anatomy of a Tee" scroll sequence into Home.tsx.
+
+### Square (replaces Stripe)
+
+- `server/square.ts`: Payment Links hosted checkout via plain fetch,
+  `reference_id` = internal order id, idempotency key `legz-order-<id>`,
+  shipping/tax as line items so Square total == server total.
+  Refunds via `POST /v2/refunds`.
+- `payment.createCheckout`: owner-only; re-prices from DB and refuses if
+  stored total no longer matches. Demo mode returns no checkout URL.
+- `POST /api/webhooks/square` (`server/webhook.ts`, raw body before JSON
+  parser): HMAC-SHA256 signature verified constant-time; **503 if
+  signature key/notification URL unset**; marks paid only on COMPLETED
+  payment with matching amount/currency; idempotent on `event_id` via
+  new `processedWebhookEvents` table; handles `refund.updated`.
+- Schema: orders gain `paymentProvider`, `paymentStatus`,
+  `squarePaymentId`, `squarePaymentLinkId`, `squareOrderId`,
+  `squareCheckoutUrl`. **Apply `drizzle/0002_legz_square.sql` manually**
+  before deploying (migration history has duplicate 0000 files; no
+  migration was run against any real DB).
+- `.env.example` rewritten to what code actually reads (Manus OAuth/Forge
+  vars in; unused Stripe/AWS/OpenAI vars out — verified by grep).
+
+### Randy: Square setup to go live (never paste secrets in chat)
+
+1. developer.squareup.com → create app (sandbox first).
+2. Copy **Sandbox Access Token** + **Location ID** into hosting env:
+   `SQUARE_ACCESS_TOKEN`, `SQUARE_LOCATION_ID`,
+   `SQUARE_ENVIRONMENT=sandbox`, `PAYMENT_MODE=square`.
+3. Webhooks → add subscription: URL
+   `https://YOUR-DOMAIN/api/webhooks/square`, events
+   `payment.created`, `payment.updated`, `refund.updated`.
+   Copy its **Signature Key** → `SQUARE_WEBHOOK_SIGNATURE_KEY`, and set
+   `SQUARE_WEBHOOK_NOTIFICATION_URL` to that exact URL.
+4. Apply `drizzle/0002_legz_square.sql` to MySQL.
+5. Test in sandbox (Square test card 4111 1111 1111 1111), confirm order
+   flips to confirmed/paid only after webhook.
+6. Production: swap in production token/location,
+   `SQUARE_ENVIRONMENT=production`, new webhook subscription + key.
+   Until then `PAYMENT_MODE=demo`: orders recorded, never charged,
+   never marked paid.
+
+### Remaining P1s (not in this pass)
+
+- Manus lock-in: OAuth, Forge LLM/storage proxy — decide replace vs keep;
+  customer login should not depend on a dev platform.
+- DB: no FKs/transactions around order+items creation; payment vs
+  fulfillment status still one column + paymentStatus; migration cleanup.
+- SEO/prerender for product pages; cinematic hero port (above).
+- AI quota persistence (DB/Redis), assistant token caps.
+- Admin/bundles routers imported but not mounted; design/marketing stubs;
+  duplicate referral systems; `pnpm-lock.yaml` needs regen after stripe
+  removal (`pnpm install`).
+- Session cookie hardening review (1-year expiry, SameSite/CSRF).

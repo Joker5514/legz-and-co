@@ -225,6 +225,13 @@ export const orders = mysqlTable("orders", {
   shippingAddressId: int("shippingAddressId"),
   billingAddressId: int("billingAddressId"),
   paymentMethodId: int("paymentMethodId"),
+  // Square payment tracking (see drizzle/0002_legz_square.sql)
+  paymentProvider: varchar("paymentProvider", { length: 50 }),
+  paymentStatus: varchar("paymentStatus", { length: 50 }).default("unpaid"),
+  squarePaymentId: varchar("squarePaymentId", { length: 255 }),
+  squarePaymentLinkId: varchar("squarePaymentLinkId", { length: 255 }),
+  squareOrderId: varchar("squareOrderId", { length: 255 }),
+  squareCheckoutUrl: text("squareCheckoutUrl"),
   notes: text("notes"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -556,3 +563,16 @@ export const systemSettings = mysqlTable("systemSettings", {
 
 export type SystemSetting = typeof systemSettings.$inferSelect;
 export type InsertSystemSetting = typeof systemSettings.$inferInsert;
+
+/**
+ * Processed webhook events (idempotency across restarts)
+ */
+export const processedWebhookEvents = mysqlTable("processedWebhookEvents", {
+  id: int("id").autoincrement().primaryKey(),
+  provider: varchar("provider", { length: 50 }).notNull(),
+  eventId: varchar("eventId", { length: 255 }).notNull().unique(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type ProcessedWebhookEvent = typeof processedWebhookEvents.$inferSelect;
+export type InsertProcessedWebhookEvent = typeof processedWebhookEvents.$inferInsert;

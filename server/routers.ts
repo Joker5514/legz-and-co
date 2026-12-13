@@ -47,7 +47,10 @@ import {
   getSourcedProductsByProductId,
   getApprovedSourcedProducts,
   getOrCreateCustomer,
+  priceItems,
+  assertAddressOwned,
 } from "./db";
+import { computeTotals, formatCents, resolvePaymentMode } from "./pricing";
 
 export const appRouter = router({
   system: systemRouter,
@@ -115,10 +118,9 @@ export const appRouter = router({
     addItem: protectedProcedure
       .input(
         z.object({
-          productId: z.number(),
-          quantity: z.number().min(1),
-          priceAtTime: z.number(),
-          variantId: z.number().optional(),
+          productId: z.number().int().positive(),
+          quantity: z.number().int().min(1).max(999),
+          variantId: z.number().int().positive().optional(),
           customizationData: z.any().optional(),
         })
       )
@@ -128,11 +130,16 @@ export const appRouter = router({
         const cart = await getOrCreateCart(customer.id);
         if (!cart) throw new Error("Failed to create cart");
 
+        // Price comes from the DB, never the client.
+        const [line] = await priceItems([
+          { productId: input.productId, variantId: input.variantId, quantity: input.quantity },
+        ]);
+
         await addCartItem(
           cart.id,
           input.productId,
           input.quantity,
-          input.priceAtTime,
+          formatCents(line.unitCents),
           input.variantId,
           input.customizationData
         );
@@ -141,16 +148,20 @@ export const appRouter = router({
       }),
 
     removeItem: protectedProcedure
-      .input(z.object({ cartItemId: z.number() }))
-      .mutation(async ({ input }) => {
-        await removeCartItem(input.cartItemId);
+      .input(z.object({ cartItemId: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const customer = await getOrCreateCustomer(ctx.user.id);
+        if (!customer) throw new Error("Failed to create customer");
+        await removeCartItem(input.cartItemId, customer.id);
         return { success: true };
       }),
 
     updateQuantity: protectedProcedure
-      .input(z.object({ cartItemId: z.number(), quantity: z.number().min(1) }))
-      .mutation(async ({ input }) => {
-        await updateCartItemQuantity(input.cartItemId, input.quantity);
+      .input(z.object({ cartItemId: z.number().int().positive(), quantity: z.number().int().min(1).max(999) }))
+      .mutation(async ({ ctx, input }) => {
+        const customer = await getOrCreateCustomer(ctx.user.id);
+        if (!customer) throw new Error("Failed to create customer");
+        await updateCartItemQuantity(input.cartItemId, input.quantity, customer.id);
         return { success: true };
       }),
   }),
@@ -183,71 +194,65 @@ export const appRouter = router({
     create: protectedProcedure
       .input(
         z.object({
-          subtotal: z.number(),
-          shippingCost: z.number(),
-          taxCost: z.number(),
-          discountAmount: z.number().default(0),
-          total: z.number(),
-          shippingAddressId: z.number().optional(),
-          billingAddressId: z.number().optional(),
-          paymentMethodId: z.number().optional(),
-          items: z.array(
-            z.object({
-              productId: z.number(),
-              variantId: z.number().optional(),
-              quantity: z.number(),
-              customizationData: z.any().optional(),
-              pricePerUnit: z.number(),
-              totalPrice: z.number(),
-            })
-          ),
+          shippingAddressId: z.number().int().positive().optional(),
+          billingAddressId: z.number().int().positive().optional(),
+          items: z
+            .array(
+              z.object({
+                productId: z.number().int().positive(),
+                variantId: z.number().int().positive().optional(),
+                quantity: z.number().int().min(1).max(999),
+                customizationData: z.any().optional(),
+              })
+            )
+            .min(1),
         })
       )
       .mutation(async ({ ctx, input }) => {
         const customer = await getOrCreateCustomer(ctx.user.id);
         if (!customer) throw new Error("Failed to create customer");
+        if (input.shippingAddressId) await assertAddressOwned(input.shippingAddressId, customer.id);
+        if (input.billingAddressId) await assertAddressOwned(input.billingAddressId, customer.id);
 
-        const result = await createOrder(customer.id, {
-          subtotal: String(input.subtotal),
-          shippingCost: String(input.shippingCost),
-          taxCost: String(input.taxCost),
-          discountAmount: String(input.discountAmount),
-          total: String(input.total),
+        // Server-side pricing from DB — client money fields do not exist here.
+        const lines = await priceItems(input.items);
+        const totals = computeTotals(lines);
+        const mode = resolvePaymentMode();
+
+        const created = await createOrder(customer.id, {
+          subtotal: formatCents(totals.subtotalCents),
+          shippingCost: formatCents(totals.shippingCents),
+          taxCost: formatCents(totals.taxCents),
+          discountAmount: formatCents(totals.discountCents),
+          total: formatCents(totals.totalCents),
           shippingAddressId: input.shippingAddressId,
           billingAddressId: input.billingAddressId,
-          paymentMethodId: input.paymentMethodId,
           status: "pending",
+          paymentProvider: mode === "demo" ? "demo" : "square",
+          paymentStatus: "unpaid",
+          notes: mode === "demo" ? "Demo order — no charge made." : undefined,
         });
 
-        // Get the created order
-        const orders = await getOrdersByCustomer(customer.id);
-        const newOrder = orders[0];
+        await createOrderItems(
+          lines.map((line, i) => ({
+            orderId: created.id,
+            productId: line.productId,
+            variantId: line.variantId,
+            quantity: line.quantity,
+            customizationData: input.items[i].customizationData,
+            pricePerUnit: formatCents(line.unitCents),
+            totalPrice: formatCents(line.totalCents),
+          }))
+        );
 
-        if (newOrder) {
-          // Create order items
-          const orderItems = input.items.map((item) => ({
-            orderId: newOrder.id,
-            productId: item.productId,
-            variantId: item.variantId,
-            quantity: item.quantity,
-            customizationData: item.customizationData,
-            pricePerUnit: String(item.pricePerUnit),
-            totalPrice: String(item.totalPrice),
-          }));
+        await logAuditAction(ctx.user.id, "CREATE_ORDER", "order", created.id, {
+          items: input.items,
+          totalCents: totals.totalCents,
+          paymentMode: mode,
+        });
 
-          await createOrderItems(orderItems);
-
-          // Log audit action
-          await logAuditAction(
-            ctx.user.id,
-            "CREATE_ORDER",
-            "order",
-            newOrder.id,
-            { items: input.items }
-          );
-        }
-
-        return newOrder;
+        const rows = await getOrderById(created.id);
+        return { ...rows[0], paymentMode: mode };
       }),
   }),
 
@@ -313,13 +318,16 @@ export const appRouter = router({
       return getOrCreateLoyaltyAccount(customer.id);
     }),
 
-    addPoints: protectedProcedure
-      .input(z.object({ points: z.number().min(1) }))
-      .mutation(async ({ ctx, input }) => {
-        const customer = await getOrCreateCustomer(ctx.user.id);
-        if (!customer) throw new Error("Failed to create customer");
-
-        await addLoyaltyPoints(customer.id, input.points);
+    // Admin-only: customers can no longer award themselves arbitrary points.
+    addPoints: adminProcedure
+      .input(
+        z.object({
+          customerId: z.number().int().positive(),
+          points: z.number().int().min(1).max(100000),
+        })
+      )
+      .mutation(async ({ input }) => {
+        await addLoyaltyPoints(input.customerId, input.points);
         return { success: true };
       }),
   }),

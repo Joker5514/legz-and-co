@@ -159,7 +159,6 @@ export default function ProductCustomizer() {
       await addToCartMutation.mutateAsync({
         productId,
         quantity: 1,
-        priceAtTime: productPrice,
         customizationData: customization,
       });
       toast.success("Added to cart with custom design!");

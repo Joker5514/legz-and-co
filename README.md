@@ -1,14 +1,16 @@
 <div align="center">
 
-# 🛍️ Vibe — Royal Press Pod
+# 👑 Legz and Co — Wear Your Identity
 
-**A full-stack AI-powered print-on-demand & e-commerce platform**
+**Custom apparel & design — Mobile, Alabama. Full-stack storefront with Square checkout.**
+
+> Dec 12, 2026: rebranded from Vibe / Royal Press Pod to **Legz and Co**, critical commerce/security fixes applied, payments moved to **Square** (demo mode until credentials are set). See `docs/legz-and-co.md`.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61dafb?logo=react)](https://react.dev/)
 [![tRPC](https://img.shields.io/badge/tRPC-11-398ccb?logo=trpc)](https://trpc.io/)
 [![Drizzle ORM](https://img.shields.io/badge/Drizzle_ORM-0.44-C5F74F)](https://orm.drizzle.team/)
-[![Stripe](https://img.shields.io/badge/Stripe-integrated-635bff?logo=stripe)](https://stripe.com/)
+[![Square](https://img.shields.io/badge/Square-checkout-006aff)](https://squareup.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 </div>
@@ -17,9 +19,8 @@
 
 ## Overview
 
-**Vibe** is a production-grade, full-stack e-commerce platform built around print-on-demand (custom apparel / accessories). It combines a React 19 storefront with an Express/tRPC API layer, MySQL via Drizzle ORM, AWS S3 asset management, Stripe payments, and an integrated AI shopping assistant + AI design generator — all in a single monorepo.
+**Legz and Co** is a custom-apparel storefront: React 19 + Vite client, Express/tRPC API, MySQL via Drizzle ORM, Square hosted checkout with signature-verified webhooks, server-side pricing, and an AI shopping assistant + design generator.
 
-Internal codename: **Royal Press Pod**.
 
 ---
 
@@ -30,7 +31,7 @@ Internal codename: **Royal Press Pod**.
 | 🛒 **Shopping** | Product catalog, variants, cart, wishlist, checkout |
 | 🎨 **Design Tools** | Product customizer, AI-powered design generator (text-to-image via LLM) |
 | 🤖 **AI Assistant** | Conversational shopping assistant (streaming, multi-turn) |
-| 💳 **Payments** | Stripe checkout sessions, webhooks, order management |
+| 💳 **Payments** | Square hosted checkout (Payment Links), verified webhooks, demo mode |
 | 🎰 **Engagement** | Spin-the-wheel discount gamification |
 | 🤝 **Referrals** | Code-based referral system with tracking |
 | 🏆 **Loyalty** | Points-based loyalty account per customer |
@@ -79,7 +80,7 @@ Browser → Vite Dev Server (proxy /trpc → :3000)
                          ↓
               Drizzle ORM → MySQL
                          ↓
-              AWS S3 (assets) / Stripe (payments)
+              Manus Forge (AI/storage) / Square (payments)
 ```
 
 ---
@@ -94,9 +95,9 @@ Browser → Vite Dev Server (proxy /trpc → :3000)
 | Backend | Express 4, tRPC 11, TypeScript ESM |
 | Database | MySQL via Drizzle ORM 0.44 |
 | Auth | JWT (jose), HTTP-only cookies |
-| Payments | Stripe SDK v22 |
-| Storage | AWS S3 SDK v3, presigned URLs |
-| AI | OpenAI API (assistant + design generation) |
+| Payments | Square Payment Links API (hosted checkout) |
+| Storage | Manus Forge proxy (P1: replace — see docs/legz-and-co.md) |
+| AI | Manus Forge LLM/image (assistant + design generation) |
 | Testing | Vitest 2 |
 | Formatting | Prettier 3 |
 | Package manager | pnpm 10 |
@@ -110,9 +111,7 @@ Browser → Vite Dev Server (proxy /trpc → :3000)
 - Node.js ≥ 20
 - pnpm ≥ 10 (`npm i -g pnpm`)
 - MySQL 8+ database
-- AWS S3 bucket
-- Stripe account
-- OpenAI API key
+- Square account (only for live payments; demo mode works without)
 
 ### 1. Clone & Install
 
@@ -131,25 +130,12 @@ cp .env.example .env
 Edit `.env` with your credentials:
 
 ```env
-DATABASE_URL=mysql://user:password@host:3306/vibe_db
-
-JWT_SECRET=<64-byte hex — see .env.example for generation command>
-JWT_EXPIRES_IN=7d
-
-STRIPE_SECRET_KEY=sk_live_...
-STRIPE_PUBLISHABLE_KEY=pk_live_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-
-AWS_ACCESS_KEY_ID=...
-AWS_SECRET_ACCESS_KEY=...
-AWS_REGION=us-east-1
-AWS_S3_BUCKET=vibe-assets
-
-OPENAI_API_KEY=sk-...
-
-NODE_ENV=development
-PORT=3000
-CLIENT_URL=http://localhost:5173
+DATABASE_URL=mysql://user:password@host:3306/legz_and_co
+JWT_SECRET=change-me
+PAYMENT_MODE=demo
+# For live Square: PAYMENT_MODE=square + SQUARE_ACCESS_TOKEN,
+# SQUARE_LOCATION_ID, SQUARE_WEBHOOK_SIGNATURE_KEY,
+# SQUARE_WEBHOOK_NOTIFICATION_URL (see .env.example)
 ```
 
 ### 3. Run Database Migrations
@@ -200,7 +186,7 @@ pnpm start
 | `/products/:id` | Product detail |
 | `/products/:id/customize` | Product customizer (canvas editor) |
 | `/cart` | Shopping cart |
-| `/checkout` | Stripe-powered checkout |
+| `/checkout` | Square hosted checkout (demo mode until connected) |
 | `/orders` | Order history |
 | `/orders/:id` | Order detail |
 | `/orders/confirmation` | Post-purchase confirmation |
@@ -233,7 +219,7 @@ support      → createTicket, listTickets, getTicket
 bundles      → list, getById
 sourcedProducts → list
 admin        → auditLogs (admin role)
-payment      → (Stripe checkout + webhooks)
+payment      → createCheckout, getPaymentStatus, refundPayment (admin)
 spinner      → (gamification)
 referral     → (extended referral logic)
 design       → (saved designs)
@@ -252,9 +238,8 @@ All protected procedures require a valid JWT session cookie. Admin procedures ad
 
 - JWT tokens are stored in **HTTP-only cookies** — not `localStorage`.
 - The `.env` file is gitignored; never commit secrets.
-- Admin routes are gated by `adminProcedure` middleware — verify role checks in `server/_core/trpc.ts` before deploying.
-- Stripe webhooks should be verified using `STRIPE_WEBHOOK_SECRET` — confirm this is enforced in `server/routers/payment.ts`.
-- AWS IAM credentials should follow the **principle of least privilege** (S3 GetObject/PutObject on the specific bucket only).
+- Admin routes are gated by `adminProcedure` middleware — roles are `management_admin` / `super_admin` in `server/_core/trpc.ts`.
+- Square webhooks are HMAC-verified in `server/webhook.ts` (`POST /api/webhooks/square`); unverified events are rejected, and the endpoint refuses to run unconfigured.
 - Referral codes use `Math.random()` — consider upgrading to `nanoid` or `crypto.randomUUID()` for cryptographic randomness.
 
 ---
@@ -267,6 +252,7 @@ pnpm test
 
 Current test coverage includes:
 - `server/auth.logout.test.ts` — auth logout mutation
+- `server/commerce.test.ts` — server pricing, ownership, demo mode, Square signature + payment-link shape
 
 Extend test coverage in `server/` and `client/src/` using Vitest's `describe/it/expect` API. The `vitest.config.ts` is pre-configured for the monorepo structure.
 

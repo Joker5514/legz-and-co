@@ -125,7 +125,7 @@ export default function DesignGenerator() {
   const handleDownloadDesign = (designUrl: string) => {
     const link = document.createElement("a");
     link.href = designUrl;
-    link.download = `vibe-design-${Date.now()}.png`;
+    link.download = `legz-and-co-design-${Date.now()}.png`;
     link.click();
   };
 

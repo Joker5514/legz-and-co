@@ -5,6 +5,7 @@ import { trpc } from "@/lib/trpc";
 import { useLocation } from "wouter";
 import { Loader2, Sparkles, Zap, Heart, Share2 } from "lucide-react";
 import { getLoginUrl } from "@/const";
+import { BRAND } from "@shared/brand";
 
 export default function Home() {
   const { user, loading: authLoading, isAuthenticated } = useAuth();
@@ -24,7 +25,7 @@ export default function Home() {
       {/* Navigation */}
       <nav className="border-b sticky top-0 bg-background/95 backdrop-blur z-50">
         <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="text-2xl font-bold">Vibe</div>
+          <div className="flex items-center gap-3"><img src={BRAND.logoLight} alt="Legz and Co" className="h-12 w-auto" /><span className="text-2xl font-bold">{BRAND.name}</span></div>
           <div className="flex items-center gap-4">
             {isAuthenticated ? (
               <>
@@ -62,10 +63,10 @@ export default function Home() {
         <div className="container mx-auto px-4">
           <div className="max-w-3xl">
             <h1 className="text-5xl md:text-6xl font-bold mb-6 leading-tight">
-              Premium Custom Shirts, Crafted for You
+              {BRAND.tagline}
             </h1>
             <p className="text-xl text-muted-foreground mb-8">
-              Design your perfect shirt with our intuitive customization tools. Fast production, worldwide shipping, and exceptional quality guaranteed.
+              Legz and Co — custom apparel & design from Mobile, Alabama. Design your perfect shirt, we press it for the few.
             </p>
             <div className="flex flex-col sm:flex-row gap-4">
               <Button size="lg" onClick={() => navigate("/products")}>
@@ -82,7 +83,7 @@ export default function Home() {
       {/* Features Section */}
       <section className="py-16 border-b">
         <div className="container mx-auto px-4">
-          <h2 className="text-3xl font-bold mb-12 text-center">Why Choose Vibe</h2>
+          <h2 className="text-3xl font-bold mb-12 text-center">Why Choose Legz and Co</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             <Card className="p-6">
               <Sparkles className="w-8 h-8 mb-4 text-primary" />
@@ -213,7 +214,7 @@ export default function Home() {
             </div>
           </div>
           <div className="border-t pt-8 text-center text-sm text-muted-foreground">
-            <p>&copy; 2026 Vibe. All rights reserved.</p>
+            <img src={BRAND.logoLight} alt="Legz and Co" className="h-16 w-auto mx-auto mb-4" /><p>&copy; 2026 Legz and Co. All rights reserved.</p>
           </div>
         </div>
       </footer>

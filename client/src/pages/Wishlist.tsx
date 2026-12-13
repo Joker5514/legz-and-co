@@ -50,7 +50,7 @@ export default function Wishlist() {
                   <div className="flex gap-2">
                     <Button
                       size="sm"
-                      onClick={() => addToCart.mutate({ productId: item.productId, quantity: 1, priceAtTime: item.price })}
+                      onClick={() => addToCart.mutate({ productId: item.productId, quantity: 1 })}
                       className="flex-1"
                     >
                       <ShoppingCart className="mr-2 h-4 w-4" />

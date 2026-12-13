@@ -11,14 +11,14 @@ export default function AdminAuditLogs() {
 
   // Mock audit logs
   const mockLogs = [
-    { id: 1, timestamp: "2024-04-11 14:30:22", user: "admin@vibe.com", action: "order_updated", target: "Order #1005", details: "Status changed from pending to processing", status: "success" },
-    { id: 2, timestamp: "2024-04-11 14:25:15", user: "admin@vibe.com", action: "product_created", target: "Product: Classic Tee", details: "New product added to catalog", status: "success" },
-    { id: 3, timestamp: "2024-04-11 14:20:08", user: "manager@vibe.com", action: "customer_updated", target: "Customer #42", details: "Email updated", status: "success" },
-    { id: 4, timestamp: "2024-04-11 14:15:45", user: "admin@vibe.com", action: "order_cancelled", target: "Order #1004", details: "Customer requested cancellation", status: "success" },
-    { id: 5, timestamp: "2024-04-11 14:10:32", user: "manager@vibe.com", action: "payment_processed", target: "Order #1003", details: "Payment of $149.99 processed", status: "success" },
-    { id: 6, timestamp: "2024-04-11 14:05:18", user: "admin@vibe.com", action: "inventory_updated", target: "Product #15", details: "Stock reduced by 5 units", status: "success" },
-    { id: 7, timestamp: "2024-04-11 13:55:42", user: "admin@vibe.com", action: "user_login", target: "admin@vibe.com", details: "Admin logged in", status: "success" },
-    { id: 8, timestamp: "2024-04-11 13:45:20", user: "manager@vibe.com", action: "report_generated", target: "Weekly Sales Report", details: "Report generated and exported", status: "success" },
+    { id: 1, timestamp: "2024-04-11 14:30:22", user: "admin@legzandco.example", action: "order_updated", target: "Order #1005", details: "Status changed from pending to processing", status: "success" },
+    { id: 2, timestamp: "2024-04-11 14:25:15", user: "admin@legzandco.example", action: "product_created", target: "Product: Classic Tee", details: "New product added to catalog", status: "success" },
+    { id: 3, timestamp: "2024-04-11 14:20:08", user: "manager@legzandco.example", action: "customer_updated", target: "Customer #42", details: "Email updated", status: "success" },
+    { id: 4, timestamp: "2024-04-11 14:15:45", user: "admin@legzandco.example", action: "order_cancelled", target: "Order #1004", details: "Customer requested cancellation", status: "success" },
+    { id: 5, timestamp: "2024-04-11 14:10:32", user: "manager@legzandco.example", action: "payment_processed", target: "Order #1003", details: "Payment of $149.99 processed", status: "success" },
+    { id: 6, timestamp: "2024-04-11 14:05:18", user: "admin@legzandco.example", action: "inventory_updated", target: "Product #15", details: "Stock reduced by 5 units", status: "success" },
+    { id: 7, timestamp: "2024-04-11 13:55:42", user: "admin@legzandco.example", action: "user_login", target: "admin@legzandco.example", details: "Admin logged in", status: "success" },
+    { id: 8, timestamp: "2024-04-11 13:45:20", user: "manager@legzandco.example", action: "report_generated", target: "Weekly Sales Report", details: "Report generated and exported", status: "success" },
   ];
 
   const filteredLogs = mockLogs.filter(log => {
