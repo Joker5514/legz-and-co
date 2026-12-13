@@ -162,3 +162,55 @@ See `docs/legz-and-co.md`. Apply `drizzle/0002_legz_square.sql` +
   digest delivery channel (shown in Command Center; email/SMS digest
   needs Resend/Twilio + cron); KB editor UI (API exists: `ops.kbUpsert`);
   Manus OAuth/Forge lock-in and DB FK/transaction P1s from phase 1.
+
+## Phase 4 (Dec 12 2026) — safeguards + legwork + reviews
+
+Randy approved: draft-approve until real accounts plug in, human-handoff
+fallback, Square kill switch, outbound receipts, plus legwork features
+and a reviews page. All built draft-approve / not-connected-safe; nothing
+posts, calls, messages, or charges without credentials + owner approval.
+
+- **Human handoff**: phone + chat/inbox hand off on human request,
+  complaint, refund, legal/chargeback, discount, distress keywords,
+  low confidence, or 2 unanswered turns in a row. Transfer to
+  `OWNER_TRANSFER_NUMBER` if set, else voicemail (phone) / ticket +
+  owner notification with reason (`HANDOFF:<reason>`) and context
+  summary. AI never improvises prices/policies during handoff.
+- **Square kill switch**: `PAYMENTS_KILL_SWITCH=1` env OR the Command
+  Center toggle instantly forces demo/no-charge even with credentials +
+  `PAYMENT_MODE=square`. Checkout tells the customer payments are
+  paused. Webhooks still verify signature, record a HELD receipt +
+  owner notification, and do NOT mark paid/fulfill (event not marked
+  processed, so reconcile after lifting). Default OFF. Admin refunds
+  remain available.
+- **Outbound receipts**: append-only log (Command Center, filterable)
+  of every social post attempt, inbox/SMS/email send, phone outcome,
+  Square checkout/refund/webhook: time, channel, target, status
+  (sent/queued/not_connected/failed/blocked_opt_out/held/draft),
+  provider id, actor (ai/owner/system), related order/ticket.
+  Statuses are never upgraded or faked.
+- **Consent/opt-out**: STOP/unsubscribe (SMS/WhatsApp/email) recorded
+  and honored before any outbound draft/send; START opts back in.
+  Blocked sends are receipted as `blocked_opt_out`.
+- **Legwork drafts** (owner one-tap approve in Command Center):
+  abandoned-cart recovery (stale active carts 24h+), post-delivery
+  review requests linking to `/reviews`, escalation-to-FAQ drafts
+  (KB entry starts disabled; owner approval publishes it).
+- **Production queue**: per-order checklist received → artwork check →
+  approved → printing → QC → shipped; printing blocked until artwork
+  resolution/transparency/placement + garment-pulled are checked.
+  Low-stock alerts from variant stock (threshold 5).
+- **Connection health**: configured / not connected / manual / error
+  (from failed receipts) per plug-in slot, env names only, no secrets.
+- **Reviews page `/reviews`**: public, Legz and Co branding, approved
+  reviews with stars, average rating, product links. Submit requires
+  order number + checkout email verification and a DELIVERED order;
+  one review per order item (unique). Reviews land pending for owner
+  approve/reject/feature in Command Center; links/profanity are
+  flagged for the owner, never auto-published. **No fake/seeded
+  reviews** — empty state says "No reviews yet."
+- **Migration**: apply `drizzle/0004_legz_phase4.sql` after 0002+0003
+  (receipts/opt-outs/outreach/production/reviews tables). Without DB
+  or before 0004, these run in labeled in-memory demo storage.
+- Tests: `server/phase4.test.ts` (handoff, kill switch, receipts,
+  opt-out, draft defaults, production gating, review validation).

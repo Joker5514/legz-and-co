@@ -38,6 +38,7 @@ const AdminAnalytics = lazy(() => import("./pages/admin/Analytics"));
 const AdminAuditLogs = lazy(() => import("./pages/admin/AuditLogs"));
 const AdminMarketplace = lazy(() => import("./pages/admin/Marketplace"));
 const CommandCenter = lazy(() => import("./pages/admin/CommandCenter"));
+const Reviews = lazy(() => import("./pages/Reviews"));
 import ChatWidget from "./components/ChatWidget";
 
 function Router() {
@@ -59,6 +60,7 @@ function Router() {
         <Route path={"/dashboard"} component={CustomerDashboard} />
         <Route path={"/wishlist"} component={Wishlist} />
         <Route path={"/support"} component={SupportCenter} />
+        <Route path={"/reviews"} component={Reviews} />
 
         {/* Customization & AI */}
         <Route path={"/customize/:productId"} component={ProductCustomizer} />

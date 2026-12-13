@@ -5,6 +5,8 @@ import { getDb, getOrCreateCustomer, getOrderItems, priceItems } from "../db";
 import { orders } from "../../drizzle/schema";
 import { eq } from "drizzle-orm";
 import { resolvePaymentMode, toCents, computeTotals } from "../pricing";
+import { getSettings, addReceipt } from "../opsStore";
+import { paymentsKillSwitchEnv, PAYMENTS_PAUSED_MESSAGE } from "../phase4";
 import { createSquarePaymentLink, createSquareRefund } from "../square";
 
 /**
@@ -38,8 +40,14 @@ export const paymentRouter = router({
         throw new TRPCError({ code: "BAD_REQUEST", message: "Order already paid" });
       }
 
-      const mode = resolvePaymentMode();
+      const settings = await getSettings().catch(() => null);
+      const paused = !!settings?.paymentsKillSwitch || paymentsKillSwitchEnv();
+      const mode = resolvePaymentMode(process.env, !!settings?.paymentsKillSwitch);
       if (mode === "demo") {
+        await addReceipt({ kind: "square_checkout", channel: "square", target: String(order.id),
+          status: paused ? "held" : "not_connected", actor: "system",
+          relatedType: "order", relatedId: order.id,
+          detail: paused ? "Payments kill switch ON — checkout paused, no charge" : "Demo mode — no charge" });
         await db
           .update(orders)
           .set({ paymentProvider: "demo", paymentStatus: "unpaid", updatedAt: new Date() })
@@ -48,7 +56,8 @@ export const paymentRouter = router({
           mode: "demo" as const,
           checkoutUrl: null,
           orderId: order.id,
-          message: "Demo mode: order recorded, no charge was made.",
+          message: paused ? PAYMENTS_PAUSED_MESSAGE : "Demo mode: order recorded, no charge was made.",
+          paymentsPaused: paused,
         };
       }
 
@@ -95,7 +104,10 @@ export const paymentRouter = router({
         })
         .where(eq(orders.id, order.id));
 
-      return { mode: "square" as const, checkoutUrl: link.checkoutUrl, orderId: order.id, message: null };
+      await addReceipt({ kind: "square_checkout", channel: "square", target: String(order.id),
+        status: "sent", providerId: link.paymentLinkId, actor: "system",
+        relatedType: "order", relatedId: order.id, detail: "Square payment link created" });
+      return { mode: "square" as const, checkoutUrl: link.checkoutUrl, orderId: order.id, message: null, paymentsPaused: false };
     }),
 
   /** Payment status for an order the caller owns (or admin). */
@@ -112,12 +124,14 @@ export const paymentRouter = router({
       if (!isAdmin && order.customerId !== customer?.id) {
         throw new TRPCError({ code: "FORBIDDEN", message: "Unauthorized" });
       }
+      const settings = await getSettings().catch(() => null);
       return {
         orderId: order.id,
         status: order.status,
         paymentStatus: order.paymentStatus ?? "unpaid",
         paymentProvider: order.paymentProvider ?? null,
-        mode: resolvePaymentMode(),
+        mode: resolvePaymentMode(process.env, !!settings?.paymentsKillSwitch),
+        paymentsPaused: !!settings?.paymentsKillSwitch || paymentsKillSwitchEnv(),
       };
     }),
 
@@ -159,6 +173,9 @@ export const paymentRouter = router({
           updatedAt: new Date(),
         })
         .where(eq(orders.id, order.id));
+      await addReceipt({ kind: "square_refund", channel: "square", target: String(order.id),
+        status: "sent", providerId: refund.refundId, actor: "owner",
+        relatedType: "order", relatedId: order.id, detail: `Refund ${amountCents} cents (${refund.status})` });
       return { success: true, refundId: refund.refundId, status: refund.status, amountCents };
     }),
 });

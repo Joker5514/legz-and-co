@@ -7,6 +7,7 @@
  * prices or policies, never promise refunds/discounts.
  */
 import { BRAND } from "@shared/brand";
+import { handoffDecision, HANDOFF_REPLY } from "./phase4";
 
 export type Intent =
   | "order_status" | "pricing" | "custom_design" | "shipping" | "returns"
@@ -70,11 +71,24 @@ export interface OrderLookupResult { found: boolean; status?: string; paymentSta
 
 export function answerFromKb(
   message: string,
-  opts: { kb?: KbEntry[]; products?: ProductLite[]; order?: OrderLookupResult } = {},
+  opts: { kb?: KbEntry[]; products?: ProductLite[]; order?: OrderLookupResult; priorFailures?: number } = {},
 ): CsAnswer {
   const kb = opts.kb?.length ? opts.kb : DEFAULT_KB;
   const intent = classifyIntent(message);
-  const esc = escalationFor(intent, message);
+  // Phase 4 human handoff: distress/legal/repeated-failure etc. hand off
+  // before any KB/LLM improvisation on prices or policies.
+  const handoff = handoffDecision(message, { priorFailures: opts.priorFailures });
+  if (handoff.handoff && handoff.reason !== "discount") {
+    return {
+      intent, confidence: 0.95, escalate: true, source: "escalation",
+      escalationReason: `HANDOFF:${handoff.reason} — ${handoff.detail}`,
+      reply: handoff.reason === "distress"
+        ? "I'm so sorry you're dealing with this. I'm getting the owner on it personally right now with everything you've shared — you don't need to repeat yourself. If this is an emergency, please call 911 first."
+        : HANDOFF_REPLY,
+    };
+  }
+  const esc = escalationFor(intent, message) ??
+    (handoff.handoff ? `HANDOFF:${handoff.reason} — ${handoff.detail}` : null);
   if (esc) {
     return {
       intent, confidence: 0.95, escalate: true, escalationReason: esc, source: "escalation",
@@ -120,7 +134,7 @@ export function answerFromKb(
 /** Optional LLM polish, grounded ONLY in KB + catalog. Falls back silently. */
 export async function answerWithAi(
   message: string,
-  opts: { kb?: KbEntry[]; products?: ProductLite[]; order?: OrderLookupResult; env?: NodeJS.ProcessEnv; fetchFn?: typeof fetch } = {},
+  opts: { kb?: KbEntry[]; products?: ProductLite[]; order?: OrderLookupResult; priorFailures?: number; env?: NodeJS.ProcessEnv; fetchFn?: typeof fetch } = {},
 ): Promise<CsAnswer> {
   const base = answerFromKb(message, opts);
   if (base.escalate || base.source === "order") return base;

@@ -5,6 +5,8 @@ import { getDb } from "./db";
 import { orders, processedWebhookEvents } from "../drizzle/schema";
 import { toCents } from "./pricing";
 import { verifySquareSignature, squareBaseUrl, SQUARE_VERSION } from "./square";
+import { getSettings, addReceipt, notifyOwner } from "./opsStore";
+import { paymentsKillSwitchEnv } from "./phase4";
 
 /**
  * Square webhook. Registered BEFORE the JSON body parser so the raw body
@@ -56,6 +58,17 @@ export function registerSquareWebhook(app: Express) {
         }
 
         const type: string = event.type ?? "";
+        // Phase 4 kill switch: verify (done above) + record as HELD, do not
+        // fulfill/mark paid. Event is NOT marked processed, so it can be
+        // reconciled after the owner lifts the switch.
+        const settings = await getSettings().catch(() => null);
+        if (settings?.paymentsKillSwitch || paymentsKillSwitchEnv()) {
+          await addReceipt({ kind: "square_webhook", channel: "square", status: "held",
+            providerId: eventId, actor: "system", detail: `${type} held — payments kill switch ON` });
+          await notifyOwner("payments", `Square event held by kill switch: ${type}`,
+            "Verified webhook recorded as held; order NOT marked paid. Reconcile after lifting the switch.", "webhook");
+          return res.status(200).json({ received: true, held: true });
+        }
         if (type === "payment.created" || type === "payment.updated") {
           const payment = event.data?.object?.payment;
           if (payment?.status === "COMPLETED" && payment.order_id) {
@@ -105,6 +118,8 @@ export function registerSquareWebhook(app: Express) {
           }
         }
 
+        await addReceipt({ kind: "square_webhook", channel: "square", status: "sent",
+          providerId: eventId, actor: "system", detail: `${type} processed` });
         if (eventId) {
           await db
             .insert(processedWebhookEvents)

@@ -78,7 +78,13 @@ export type PaymentMode = "demo" | "square";
  * Demo unless PAYMENT_MODE=square AND Square credentials are present.
  * Demo orders are recorded server-priced and are NEVER marked paid.
  */
-export function resolvePaymentMode(env: NodeJS.ProcessEnv = process.env): PaymentMode {
+export function resolvePaymentMode(
+  env: NodeJS.ProcessEnv = process.env,
+  ownerKillSwitch = false,
+): PaymentMode {
+  // Phase 4 kill switch: env or owner setting instantly forces demo.
+  if (ownerKillSwitch || /^(1|true|on|yes)$/i.test((env.PAYMENTS_KILL_SWITCH ?? "").trim()))
+    return "demo";
   if (env.PAYMENT_MODE !== "square") return "demo";
   if (!env.SQUARE_ACCESS_TOKEN || !env.SQUARE_LOCATION_ID) return "demo";
   return "square";

@@ -22,6 +22,12 @@ export default function CommandCenter() {
   const generate = trpc.ops.socialGenerate.useMutation({ onSuccess: refresh });
   const socialApprove = trpc.ops.socialApprove.useMutation({ onSuccess: refresh });
   const publishDue = trpc.ops.socialPublishDue.useMutation({ onSuccess: refresh });
+  const outreachGenerate = trpc.ops.outreachGenerate.useMutation({ onSuccess: refresh });
+  const outreachApprove = trpc.ops.outreachApprove.useMutation({ onSuccess: refresh });
+  const outreachDismiss = trpc.ops.outreachDismiss.useMutation({ onSuccess: refresh });
+  const productionUpdate = trpc.ops.productionUpdate.useMutation({ onSuccess: refresh });
+  const reviewModerate = trpc.ops.reviewModerate.useMutation({ onSuccess: refresh });
+  const [receiptFilter, setReceiptFilter] = useState("");
 
   if (isLoading) return <div className="p-8">Loading command center…</div>;
   if (error || !data)
@@ -39,10 +45,16 @@ export default function CommandCenter() {
             {data.persistence === "memory-demo" && " (demo — resets on restart until DATABASE_URL + migration 0003)"}
           </p>
         </div>
-        <Button variant={s.aiEnabled ? "destructive" : "default"} className="ml-auto"
-          onClick={() => updateSettings.mutate({ aiEnabled: !s.aiEnabled })}>
-          AI kill switch: {s.aiEnabled ? "ON — tap to stop AI" : "OFF — tap to enable AI"}
-        </Button>
+        <div className="ml-auto flex flex-wrap gap-2">
+          <Button variant={s.aiEnabled ? "destructive" : "default"}
+            onClick={() => updateSettings.mutate({ aiEnabled: !s.aiEnabled })}>
+            AI kill switch: {s.aiEnabled ? "ON — tap to stop AI" : "OFF — tap to enable AI"}
+          </Button>
+          <Button variant={data.paymentsPaused ? "destructive" : "outline"}
+            onClick={() => updateSettings.mutate({ paymentsKillSwitch: !s.paymentsKillSwitch })}>
+            💳 Payments kill switch: {data.paymentsPaused ? "PAUSED — tap to resume" : "live/demo normal — tap to pause"}
+          </Button>
+        </div>
       </header>
 
       <Card className="p-4 whitespace-pre-wrap"><h2 className="font-semibold mb-2">📋 Daily digest</h2>{data.digest}</Card>
@@ -178,6 +190,106 @@ export default function CommandCenter() {
             </div>
           ))}
         </div>
+      </Card>
+
+      <Card className="p-4">
+        <h2 className="font-semibold mb-1">🧾 Outbound receipts</h2>
+        <p className="text-sm text-muted-foreground mb-3">Append-only log of every outbound post, reply, SMS/email, call outcome, and Square checkout/refund/webhook. Statuses are never faked — not_connected means no credentials yet.</p>
+        <Input className="w-72 mb-3" placeholder="Filter by channel/status/kind…" value={receiptFilter}
+          onChange={(e) => setReceiptFilter(e.target.value)} />
+        {(data.receipts ?? []).filter((r: any) => !receiptFilter ||
+          `${r.channel} ${r.status} ${r.kind}`.toLowerCase().includes(receiptFilter.toLowerCase()))
+          .slice(0, 40).map((r: any) => (
+          <div key={r.id} className="border rounded-lg p-2 mb-1 text-sm flex flex-wrap gap-2">
+            <span className="font-medium">{r.kind}</span><span>{r.channel}</span>
+            <span className="font-semibold">{r.status}</span>
+            <span className="text-muted-foreground">{r.target ?? ""} {r.providerId ? `· ${r.providerId}` : ""} · {r.actor} · {new Date(r.createdAt).toLocaleString()}</span>
+            {r.detail && <span className="text-muted-foreground">{r.detail}</span>}
+          </div>
+        ))}
+        {(data.receipts ?? []).length === 0 && <p className="text-muted-foreground">No outbound actions yet.</p>}
+      </Card>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        <Card className="p-4">
+          <h2 className="font-semibold mb-1">🏭 Production queue</h2>
+          <p className="text-sm text-muted-foreground mb-3">received → artwork check → approved → printing → QC → shipped. Printing is blocked until artwork resolution/transparency/placement + garment pulled are checked.</p>
+          {(data.production ?? []).length === 0 && <p className="text-muted-foreground">No paid/confirmed orders in production yet.</p>}
+          {(data.production ?? []).slice(0, 20).map((j: any) => {
+            const c = j.checklist ?? { artworkResolutionOk: false, transparencyOk: false, placementOk: false, garmentPulled: false };
+            const toggle = (key: string) => productionUpdate.mutate({ orderId: j.orderId, checklist: { ...c, [key]: !c[key] } });
+            return (
+              <div key={j.orderId} className="border rounded-lg p-3 mb-2 text-sm">
+                <div className="font-medium">Order {j.orderNumber ?? `#${j.orderId}`} · stage: {j.stage}</div>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {[["artworkResolutionOk", "Resolution"], ["transparencyOk", "Transparency"], ["placementOk", "Placement"], ["garmentPulled", "Garment pulled"]].map(([k, label]) => (
+                    <Button key={k} size="sm" variant={c[k] ? "default" : "outline"} onClick={() => toggle(k)}>
+                      {c[k] ? "✓ " : ""}{label}
+                    </Button>
+                  ))}
+                  {j.stage !== "shipped" && (
+                    <Button size="sm" onClick={() => productionUpdate.mutate({ orderId: j.orderId, checklist: c, advance: true })}>
+                      Advance stage
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {(data.lowStock ?? []).length > 0 && (
+            <div className="mt-3 text-sm"><b>⚠️ Low stock:</b>
+              {(data.lowStock as any[]).map((v, i) => <div key={i}>{v.productName} — {v.variantName}: {v.stock} left</div>)}
+            </div>
+          )}
+        </Card>
+
+        <Card className="p-4">
+          <h2 className="font-semibold mb-1">✉️ Legwork drafts</h2>
+          <p className="text-sm text-muted-foreground mb-3">Abandoned-cart recovery, post-delivery review requests (link to /reviews), and FAQ drafts from resolved escalations. Draft-approve only; opt-outs are honored and blocked sends are receipted.</p>
+          <Button size="sm" className="mb-3" disabled={outreachGenerate.isPending}
+            onClick={() => outreachGenerate.mutate()}>Generate cart + review drafts</Button>
+          {(data.outreach ?? []).filter((o: any) => o.status === "pending_approval").length === 0 &&
+            <p className="text-muted-foreground">No drafts awaiting approval.</p>}
+          {(data.outreach ?? []).slice(0, 20).map((o: any) => (
+            <div key={o.id} className="border rounded-lg p-3 mb-2 text-sm">
+              <div className="text-xs text-muted-foreground">{o.kind} · {o.channel} · {o.status} {o.contact ? `· ${o.contact}` : ""}</div>
+              <div className="whitespace-pre-wrap mt-1">{String(o.body).slice(0, 400)}</div>
+              {o.status === "pending_approval" && (
+                <div className="flex gap-2 mt-2">
+                  <Button size="sm" onClick={() => outreachApprove.mutate({ id: o.id })}>Approve{ o.kind === "kb_faq" ? " & publish FAQ" : " & send"}</Button>
+                  <Button size="sm" variant="outline" onClick={() => outreachDismiss.mutate({ id: o.id })}>Dismiss</Button>
+                </div>
+              )}
+            </div>
+          ))}
+          {(data.optOuts ?? []).length > 0 && (
+            <p className="text-xs text-muted-foreground mt-2">Opt-outs on record: {(data.optOuts as any[]).filter((o) => o.optedOut).length}</p>
+          )}
+        </Card>
+      </div>
+
+      <Card className="p-4">
+        <h2 className="font-semibold mb-1">⭐ Reviews moderation</h2>
+        <p className="text-sm text-muted-foreground mb-3">
+          Public page: <a className="underline" href="/reviews">/reviews</a>
+          {data.reviewSummary?.count ? ` · ${data.reviewSummary.average} average from ${data.reviewSummary.count} approved` : " · no approved reviews yet (empty state shows honestly)"}.
+          Only verified delivered orders can submit; nothing publishes without your approval.
+        </p>
+        {(data.reviews ?? []).length === 0 && <p className="text-muted-foreground">No reviews submitted yet.</p>}
+        {(data.reviews ?? []).slice(0, 30).map((r: any) => (
+          <div key={r.id} className="border rounded-lg p-3 mb-2 text-sm">
+            <div><b>{"★".repeat(r.rating)}</b> {r.title ?? ""} · {r.status}{r.featured ? " · featured" : ""}{r.flags ? ` · ⚠️ ${r.flags}` : ""}</div>
+            <div className="whitespace-pre-wrap mt-1">{r.body}</div>
+            <div className="text-muted-foreground">{r.displayName ?? "Verified customer"}{r.productName ? ` · ${r.productName}` : ""}</div>
+            <div className="flex gap-2 mt-2">
+              {r.status !== "approved" && <Button size="sm" onClick={() => reviewModerate.mutate({ id: r.id, action: "approve" })}>Approve</Button>}
+              {r.status !== "rejected" && <Button size="sm" variant="outline" onClick={() => reviewModerate.mutate({ id: r.id, action: "reject" })}>Reject</Button>}
+              {!r.featured
+                ? <Button size="sm" variant="outline" onClick={() => reviewModerate.mutate({ id: r.id, action: "feature" })}>Feature</Button>
+                : <Button size="sm" variant="outline" onClick={() => reviewModerate.mutate({ id: r.id, action: "unfeature" })}>Unfeature</Button>}
+            </div>
+          </div>
+        ))}
       </Card>
     </div>
   );

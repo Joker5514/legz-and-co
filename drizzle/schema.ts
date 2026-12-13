@@ -646,3 +646,65 @@ export const kbEntries = mysqlTable("kbEntries", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
+
+/** Phase 4 (see drizzle/0004_legz_phase4.sql) */
+export const outboundReceipts = mysqlTable("outboundReceipts", {
+  id: int("id").autoincrement().primaryKey(),
+  kind: varchar("kind", { length: 50 }).notNull(),
+  channel: varchar("channel", { length: 50 }).notNull(),
+  target: varchar("target", { length: 255 }),
+  status: varchar("status", { length: 50 }).notNull(),
+  providerId: varchar("providerId", { length: 255 }),
+  actor: varchar("actor", { length: 20 }).notNull().default("system"),
+  relatedType: varchar("relatedType", { length: 50 }),
+  relatedId: int("relatedId"),
+  detail: text("detail"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+export const contactOptOuts = mysqlTable("contactOptOuts", {
+  id: int("id").autoincrement().primaryKey(),
+  channel: varchar("channel", { length: 50 }).notNull(),
+  contact: varchar("contact", { length: 255 }).notNull(),
+  optedOut: boolean("optedOut").default(true),
+  source: varchar("source", { length: 100 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const outreachDrafts = mysqlTable("outreachDrafts", {
+  id: int("id").autoincrement().primaryKey(),
+  kind: varchar("kind", { length: 50 }).notNull(), // abandoned_cart | review_request | kb_faq
+  channel: varchar("channel", { length: 50 }).notNull().default("email"),
+  contact: varchar("contact", { length: 255 }),
+  subject: varchar("subject", { length: 255 }),
+  body: longtext("body").notNull(),
+  status: varchar("status", { length: 50 }).notNull().default("pending_approval"),
+  relatedType: varchar("relatedType", { length: 50 }),
+  relatedId: int("relatedId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const productionJobs = mysqlTable("productionJobs", {
+  id: int("id").autoincrement().primaryKey(),
+  orderId: int("orderId").notNull().unique(),
+  stage: varchar("stage", { length: 50 }).notNull().default("received"),
+  checklist: json("checklist"),
+  notes: text("notes"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const productReviews = mysqlTable("productReviews", {
+  id: int("id").autoincrement().primaryKey(),
+  orderId: int("orderId").notNull(),
+  orderItemId: int("orderItemId").notNull().unique(),
+  productId: int("productId").notNull(),
+  customerId: int("customerId"),
+  rating: int("rating").notNull(),
+  title: varchar("title", { length: 255 }),
+  body: longtext("body").notNull(),
+  displayName: varchar("displayName", { length: 100 }),
+  status: varchar("status", { length: 50 }).notNull().default("pending"),
+  featured: boolean("featured").default(false),
+  flags: varchar("flags", { length: 255 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});

@@ -7,6 +7,8 @@ import { desc, eq } from "drizzle-orm";
 import {
   csConversations, inboxMessages, callLogs, ownerNotifications, kbEntries,
   socialPosts, supportTickets, systemSettings, orders, users, customers,
+  outboundReceipts, contactOptOuts, outreachDrafts, productionJobs, productReviews,
+  carts, cartItems, products, productVariants, orderItems,
 } from "../drizzle/schema";
 import { getDb } from "./db";
 import { DEFAULT_KB, type KbEntry } from "./customerService";
@@ -19,6 +21,8 @@ export interface OpsSettings {
   businessHours: { start: string; end: string; timezone: string };
   ownerNotifyEmail: string;
   digestEnabled: boolean;
+  /** Phase 4: owner payments kill switch (env PAYMENTS_KILL_SWITCH also forces). */
+  paymentsKillSwitch: boolean;
 }
 export const DEFAULT_SETTINGS: OpsSettings = {
   aiEnabled: true,
@@ -26,6 +30,7 @@ export const DEFAULT_SETTINGS: OpsSettings = {
   businessHours: { start: "09:00", end: "18:00", timezone: "America/Chicago" },
   ownerNotifyEmail: "",
   digestEnabled: true,
+  paymentsKillSwitch: false,
 };
 
 type Row = Record<string, any>;
@@ -33,6 +38,8 @@ const mem = {
   conversations: [] as Row[], inbox: [] as Row[], calls: [] as Row[],
   notifications: [] as Row[], kb: [] as KbEntry[], posts: [] as Row[],
   tickets: [] as Row[], settings: null as OpsSettings | null, seq: 1000,
+  receipts: [] as Row[], optOuts: [] as Row[], outreach: [] as Row[],
+  production: [] as Row[], reviews: [] as Row[],
 };
 const nextId = () => ++mem.seq;
 let dbChecked = false; let dbOk = false;
@@ -238,4 +245,251 @@ export async function todayStats() {
   const today = rows.filter((o) => o.createdAt && new Date(o.createdAt) >= start);
   const revenue = today.filter((o) => o.paymentStatus === "paid").reduce((s, o) => s + Number(o.total), 0);
   return { ordersToday: today.length, revenueToday: revenue.toFixed(2), demo: false };
+}
+
+// ---------- Phase 4: receipts / opt-out / outreach / production / reviews ----------
+// DB when 0004 applied; any DB error (e.g. migration pending) falls back to
+// labeled in-memory demo storage — never faked as durable or sent.
+import type { ReceiptInput } from "./phase4";
+
+export async function addReceipt(input: ReceiptInput): Promise<Row> {
+  const values = { createdAt: new Date(), ...input };
+  const d = await db();
+  if (d) {
+    try {
+      const r: any = await d.insert(outboundReceipts).values(values as any);
+      return { id: Number(r[0]?.insertId ?? 0), ...values };
+    } catch { /* 0004 not applied yet -> memory */ }
+  }
+  const rec = { id: nextId(), ...values };
+  mem.receipts.unshift(rec);
+  return rec;
+}
+export async function listReceipts(limit = 100): Promise<Row[]> {
+  const d = await db();
+  if (d) {
+    try {
+      const rows = await d.select().from(outboundReceipts).orderBy(desc(outboundReceipts.createdAt)).limit(limit) as Row[];
+      return [...mem.receipts, ...rows].slice(0, limit);
+    } catch { /* fall through */ }
+  }
+  return mem.receipts.slice(0, limit);
+}
+
+const normContact = (c: string) => c.trim().toLowerCase();
+export async function recordOptOut(channel: string, contact: string, optedOut: boolean, source = "inbound") {
+  const key = normContact(contact);
+  const d = await db();
+  if (d) {
+    try {
+      const existing = await d.select().from(contactOptOuts).where(eq(contactOptOuts.contact, key)).limit(50);
+      const row = existing.find((r: any) => r.channel === channel);
+      if (row) await d.update(contactOptOuts).set({ optedOut, source, updatedAt: new Date() }).where(eq(contactOptOuts.id, row.id));
+      else await d.insert(contactOptOuts).values({ channel, contact: key, optedOut, source });
+      return;
+    } catch { /* memory */ }
+  }
+  let r = mem.optOuts.find((x) => x.channel === channel && x.contact === key);
+  if (!r) { r = { id: nextId(), channel, contact: key, createdAt: new Date() }; mem.optOuts.unshift(r); }
+  Object.assign(r, { optedOut, source, updatedAt: new Date() });
+}
+export async function isOptedOut(channel: string, contact?: string | null): Promise<boolean> {
+  if (!contact) return false;
+  const key = normContact(contact);
+  const memHit = mem.optOuts.find((x) => x.channel === channel && x.contact === key);
+  if (memHit) return !!memHit.optedOut;
+  const d = await db();
+  if (d) {
+    try {
+      const rows = await d.select().from(contactOptOuts).where(eq(contactOptOuts.contact, key)).limit(50);
+      const row = rows.find((r: any) => r.channel === channel);
+      return !!row?.optedOut;
+    } catch { return false; }
+  }
+  return false;
+}
+export async function listOptOuts(limit = 100): Promise<Row[]> {
+  const d = await db();
+  if (d) {
+    try {
+      const rows = await d.select().from(contactOptOuts).orderBy(desc(contactOptOuts.createdAt)).limit(limit) as Row[];
+      return [...mem.optOuts, ...rows].slice(0, limit);
+    } catch { /* memory */ }
+  }
+  return mem.optOuts.slice(0, limit);
+}
+
+export async function addOutreach(row: Row): Promise<Row> {
+  const values = { createdAt: new Date(), updatedAt: new Date(), status: "pending_approval", ...row };
+  const d = await db();
+  if (d) {
+    try {
+      const r: any = await d.insert(outreachDrafts).values(values as any);
+      return { id: Number(r[0]?.insertId ?? 0), ...values };
+    } catch { /* memory */ }
+  }
+  const rec = { id: nextId(), ...values };
+  mem.outreach.unshift(rec);
+  return rec;
+}
+export async function listOutreach(limit = 100): Promise<Row[]> {
+  const d = await db();
+  if (d) {
+    try {
+      const rows = await d.select().from(outreachDrafts).orderBy(desc(outreachDrafts.createdAt)).limit(limit) as Row[];
+      return [...mem.outreach, ...rows].slice(0, limit);
+    } catch { /* memory */ }
+  }
+  return mem.outreach.slice(0, limit);
+}
+export async function updateOutreach(id: number, patch: Row) {
+  const d = await db();
+  if (d) { try { await d.update(outreachDrafts).set({ ...patch, updatedAt: new Date() } as any).where(eq(outreachDrafts.id, id)); } catch { /* demo */ } }
+  const r = mem.outreach.find((x) => x.id === id);
+  if (r) Object.assign(r, patch, { updatedAt: new Date() });
+}
+
+export async function listProduction(limit = 100): Promise<Row[]> {
+  const d = await db();
+  let jobs: Row[] = [...mem.production];
+  let orderRows: Row[] = [];
+  if (d) {
+    try { jobs = [...jobs, ...(await d.select().from(productionJobs).orderBy(desc(productionJobs.createdAt)).limit(limit) as Row[])]; } catch { /* memory */ }
+    try { orderRows = await d.select().from(orders).orderBy(desc(orders.createdAt)).limit(limit) as Row[]; } catch { /* demo */ }
+  }
+  const byOrder = new Map(jobs.map((j) => [j.orderId, j]));
+  // Every paid/confirmed order appears in the queue even before a job row exists.
+  for (const o of orderRows) {
+    if (!byOrder.has(o.id) && ["confirmed", "processing", "shipped", "delivered"].includes(o.status)) {
+      byOrder.set(o.id, { id: 0, orderId: o.id, orderNumber: o.orderNumber, stage: o.status === "shipped" || o.status === "delivered" ? "shipped" : "received", checklist: null, synthetic: true });
+    }
+  }
+  return Array.from(byOrder.values()).slice(0, limit);
+}
+export async function upsertProduction(orderId: number, patch: Row): Promise<Row> {
+  const d = await db();
+  if (d) {
+    try {
+      const existing = await d.select().from(productionJobs).where(eq(productionJobs.orderId, orderId)).limit(1);
+      if (existing.length) {
+        await d.update(productionJobs).set({ ...patch, updatedAt: new Date() } as any).where(eq(productionJobs.orderId, orderId));
+        return { ...existing[0], ...patch };
+      }
+      const values = { orderId, stage: "received", ...patch };
+      const r: any = await d.insert(productionJobs).values(values as any);
+      return { id: Number(r[0]?.insertId ?? 0), ...values };
+    } catch { /* memory */ }
+  }
+  let j = mem.production.find((x) => x.orderId === orderId);
+  if (!j) { j = { id: nextId(), orderId, stage: "received", checklist: null, createdAt: new Date() }; mem.production.unshift(j); }
+  Object.assign(j, patch, { updatedAt: new Date() });
+  return j;
+}
+
+/** Data for legwork drafts/alerts. Empty in demo (no DB) — never invented. */
+export async function legworkData() {
+  const d = await db();
+  if (!d) return { staleCarts: [] as Row[], deliveredOrders: [] as Row[], variants: [] as Row[], demo: true };
+  const contactFor = async (customerId: number) => {
+    const cust = await d.select().from(customers).where(eq(customers.id, customerId)).limit(1);
+    if (!cust.length) return {};
+    const user = await d.select().from(users).where(eq(users.id, cust[0].userId)).limit(1);
+    return { contact: user[0]?.email ?? cust[0].phone ?? undefined, channel: user[0]?.email ? "email" : "sms" };
+  };
+  const cartRows = await d.select().from(carts).orderBy(desc(carts.updatedAt)).limit(100) as Row[];
+  const staleCarts: Row[] = [];
+  for (const c of cartRows) {
+    const items = await d.select().from(cartItems).where(eq(cartItems.cartId, c.id)).limit(20) as Row[];
+    if (!items.length) continue;
+    const names: string[] = [];
+    for (const i of items) {
+      const p = await d.select().from(products).where(eq(products.id, i.productId)).limit(1);
+      if (p[0]) names.push(p[0].name);
+    }
+    staleCarts.push({ cartId: c.id, customerId: c.customerId, itemNames: names, updatedAt: c.updatedAt, status: c.status, ...(await contactFor(c.customerId)) });
+  }
+  const orderRows = await d.select().from(orders).orderBy(desc(orders.createdAt)).limit(100) as Row[];
+  const deliveredOrders: Row[] = [];
+  for (const o of orderRows.filter((x) => x.status === "delivered")) {
+    deliveredOrders.push({ orderId: o.id, orderNumber: o.orderNumber, status: o.status, deliveredAt: o.updatedAt, ...(await contactFor(o.customerId)) });
+  }
+  const variantRows = await d.select().from(productVariants).limit(500) as Row[];
+  const variants: Row[] = [];
+  for (const v of variantRows) {
+    const p = await d.select().from(products).where(eq(products.id, v.productId)).limit(1);
+    variants.push({ productName: p[0]?.name ?? `Product ${v.productId}`, variantName: v.name, stock: v.stock });
+  }
+  return { staleCarts, deliveredOrders, variants, demo: false };
+}
+
+// ---------- Verified reviews ----------
+export async function listReviews(limit = 200): Promise<Row[]> {
+  const d = await db();
+  let rows: Row[] = [...mem.reviews];
+  if (d) {
+    try { rows = [...rows, ...(await d.select().from(productReviews).orderBy(desc(productReviews.createdAt)).limit(limit) as Row[])]; } catch { /* memory */ }
+  }
+  // attach product names when DB available
+  if (d) {
+    for (const r of rows) {
+      if (!r.productName && r.productId) {
+        try { const p = await d.select().from(products).where(eq(products.id, r.productId)).limit(1); r.productName = p[0]?.name; } catch { /* ignore */ }
+      }
+    }
+  }
+  return rows.slice(0, limit);
+}
+export async function addReview(row: Row): Promise<Row> {
+  const values = { createdAt: new Date(), updatedAt: new Date(), status: "pending", featured: false, ...row };
+  const d = await db();
+  if (d) {
+    try {
+      const r: any = await d.insert(productReviews).values(values as any);
+      return { id: Number(r[0]?.insertId ?? 0), ...values };
+    } catch (e: any) {
+      if (/duplicate|unique/i.test(String(e?.message ?? e))) throw new Error("A review already exists for this order item");
+      /* 0004 pending -> memory */
+    }
+  }
+  if (mem.reviews.some((x) => x.orderItemId === row.orderItemId))
+    throw new Error("A review already exists for this order item");
+  const rec = { id: nextId(), ...values };
+  mem.reviews.unshift(rec);
+  return rec;
+}
+export async function updateReview(id: number, patch: Row) {
+  const d = await db();
+  if (d) { try { await d.update(productReviews).set({ ...patch, updatedAt: new Date() } as any).where(eq(productReviews.id, id)); } catch { /* demo */ } }
+  const r = mem.reviews.find((x) => x.id === id);
+  if (r) Object.assign(r, patch, { updatedAt: new Date() });
+}
+/**
+ * Verify a review submission: order number/id + checkout email must match,
+ * order must be DELIVERED, item must belong to the order. Returns items
+ * eligible for review (for the form picker) or the chosen item.
+ */
+export async function verifyReviewOrder(orderRef: string, email: string, orderItemId?: number) {
+  const d = await db();
+  if (!d) return { ok: false as const, error: "Reviews need the store database — not available in demo mode yet." };
+  const idNum = Number(orderRef.replace(/\D/g, ""));
+  const rows = idNum
+    ? await d.select().from(orders).where(eq(orders.id, idNum)).limit(1)
+    : await d.select().from(orders).where(eq(orders.orderNumber, orderRef)).limit(1);
+  const order = rows[0];
+  if (!order) return { ok: false as const, error: "Order not found with those details." };
+  const cust = await d.select().from(customers).where(eq(customers.id, order.customerId)).limit(1);
+  const user = cust.length ? await d.select().from(users).where(eq(users.id, cust[0].userId)).limit(1) : [];
+  if (!user.length || (user[0].email ?? "").toLowerCase() !== email.trim().toLowerCase())
+    return { ok: false as const, error: "Order not found with those details." };
+  if (order.status !== "delivered")
+    return { ok: false as const, error: "Reviews open once your order is delivered." };
+  const items = await d.select().from(orderItems).where(eq(orderItems.orderId, order.id)).limit(50) as Row[];
+  const enriched: Row[] = [];
+  for (const i of items) {
+    const p = await d.select().from(products).where(eq(products.id, i.productId)).limit(1);
+    enriched.push({ orderItemId: i.id, productId: i.productId, productName: p[0]?.name ?? `Product ${i.productId}` });
+  }
+  const chosen = orderItemId ? enriched.find((i) => i.orderItemId === orderItemId) : enriched[0];
+  if (!chosen) return { ok: false as const, error: "That item is not part of this order." };
+  return { ok: true as const, order, customerId: order.customerId, items: enriched, chosen };
 }

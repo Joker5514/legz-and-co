@@ -7,7 +7,9 @@
 import express, { type Express } from "express";
 import { verifyMetaSignature, verifyTwilioSignature, verifySharedSecret, normalizeMetaPayload, normalizeTwilioMessage } from "./channels";
 import { handleCustomerMessage } from "./routers/ops";
-import { addCall, getSettings, notifyOwner } from "./opsStore";
+import { addCall, getSettings, notifyOwner, addReceipt, createEscalationTicket, recordOptOut } from "./opsStore";
+import { FailureTracker, consentSignal } from "./phase4";
+const callFailures = new FailureTracker();
 import { answerWithAi } from "./customerService";
 import { getKb } from "./opsStore";
 import { twimlGreeting, twimlAnswer, twimlVoicemailDone, isBusinessHours } from "./voice";
@@ -96,21 +98,34 @@ export function registerOpsWebhooks(app: Express) {
     if (!speech) return res.type("text/xml").send(twimlGreeting({}));
     const kb = await getKb();
     let products: any[] = []; try { products = await getProducts(20, 0) as any[]; } catch { /* demo */ }
+    const priorFailures = callFailures.get(req.body.CallSid ?? req.body.From ?? "call");
     const answer = settings.aiEnabled && (settings.modes.phone ?? "auto") !== "off"
-      ? await answerWithAi(speech, { kb, products })
+      ? await answerWithAi(speech, { kb, products, priorFailures })
       : { intent: "human" as const, reply: "Thanks for calling. The owner will follow up.", escalate: true, escalationReason: "Phone AI off", confidence: 1, source: "escalation" as const };
     await addCall({
       callSid: req.body.CallSid, fromNumber: req.body.From, toNumber: req.body.To,
       transcript: `Caller: ${speech}\nAI: ${answer.reply}`, summary: speech.slice(0, 200),
       intent: answer.intent, outcome: answer.escalate ? "escalated" : "answered", escalated: answer.escalate,
     });
-    if (answer.escalate) await notifyOwner("call", `Call escalation: ${answer.escalationReason ?? answer.intent}`, speech.slice(0, 300), "call");
+    callFailures.record(req.body.CallSid ?? req.body.From ?? "call", answer.escalate || answer.confidence < 0.5);
+    if (answer.escalate) {
+      const ticketId = await createEscalationTicket(
+        `[phone] ${answer.escalationReason ?? "Handoff"}`,
+        `Caller: ${speech}\nAI reply: ${answer.reply}\nHandoff context: from=${req.body.From} intent=${answer.intent} priorFailures=${priorFailures} transfer=${process.env.OWNER_TRANSFER_NUMBER ? "configured" : "voicemail"}`,
+        answer.intent);
+      await notifyOwner("call", `Call handoff: ${answer.escalationReason ?? answer.intent}`, speech.slice(0, 300), "ticket", ticketId);
+    }
+    await addReceipt({ kind: "phone_call", channel: "phone", target: req.body.From,
+      status: "sent", providerId: req.body.CallSid, actor: "ai",
+      detail: answer.escalate ? `handoff: ${answer.escalationReason ?? answer.intent}` : `answered: ${answer.intent}` });
     res.type("text/xml").send(twimlAnswer(answer.reply, { escalate: answer.escalate, transferNumber: process.env.OWNER_TRANSFER_NUMBER }));
   });
   app.post("/api/voice/voicemail", express.urlencoded({ extended: false }), voiceGuard("/api/voice/voicemail"), async (req: any, res: any) => {
     const speech = String(req.body.SpeechResult ?? "").trim();
     await addCall({ callSid: req.body.CallSid, fromNumber: req.body.From, transcript: `Voicemail: ${speech}`, summary: speech.slice(0, 200), outcome: "voicemail", escalated: true });
     await notifyOwner("voicemail", "New voicemail", speech.slice(0, 300), "call");
+    await addReceipt({ kind: "phone_call", channel: "phone", target: req.body.From,
+      status: "sent", providerId: req.body.CallSid, actor: "system", detail: "voicemail left for owner" });
     res.type("text/xml").send(twimlVoicemailDone());
   });
   app.post("/api/voice/status", express.urlencoded({ extended: false }), voiceGuard("/api/voice/status"), async (req: any, res: any) => {
