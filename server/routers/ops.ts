@@ -15,6 +15,7 @@ import {
 } from "../opsStore";
 import { getProducts, getOrCreateCustomer } from "../db";
 import { resolvePaymentMode } from "../pricing";
+import { connectionStatus } from "../connections";
 
 // Simple per-session/IP rate limit for public AI (in-memory; Redis at scale)
 const hits = new Map<string, { count: number; reset: number }>();
@@ -104,7 +105,7 @@ export const opsRouter = router({
       ...(postsAwaiting.length ? [`Approve ${postsAwaiting.length} social post(s)`] : []),
     ];
     return {
-      persistence: persist, paymentMode: resolvePaymentMode(), settings,
+      persistence: persist, paymentMode: resolvePaymentMode(), settings, connections: connectionStatus(),
       stats, inbox, posts, calls, tickets, notifications,
       counts: { awaiting: awaiting.length, escalations: escalations.length, postsAwaiting: postsAwaiting.length },
       digest: dailyDigest({

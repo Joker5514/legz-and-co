@@ -59,6 +59,24 @@ export default function CommandCenter() {
       </div>
 
       <Card className="p-4">
+        <h2 className="font-semibold mb-1">🔌 Plug-in connections</h2>
+        <p className="text-sm text-muted-foreground mb-3">Company accounts don't exist yet — every slot stays open and harmless. Create the account, plug its credentials into hosting env, and it just works. Nothing posts or replies until connected AND you approve (DRAFT default).</p>
+        <div className="grid md:grid-cols-2 gap-2">
+          {(data.connections ?? []).map((c: any) => (
+            <div key={c.id} className="border rounded-lg px-3 py-2">
+              <div className="flex items-center justify-between">
+                <span className="font-medium">{c.label}</span>
+                <span className="text-xs font-semibold">{c.status === "connected" ? "✅ connected" : c.status === "manual" ? "✋ manual upload" : "🔌 ready to plug in"}</span>
+              </div>
+              <p className="text-sm text-muted-foreground">{c.createFirst}</p>
+              {c.suggestedHandle && <p className="text-xs text-muted-foreground">Claim: {c.suggestedHandle} (availability unverified)</p>}
+              {c.missingEnv?.length > 0 && <p className="text-xs text-muted-foreground">Waiting on env: {c.missingEnv.join(", ")}</p>}
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Card className="p-4">
         <h2 className="font-semibold mb-1">🤖 Automation modes</h2>
         <p className="text-sm text-muted-foreground mb-3">OFF = AI silent · DRAFT = AI writes, you one-tap approve (default, safest) · AUTO = AI answers within guardrails, escalations still come to you.</p>
         <div className="grid md:grid-cols-2 gap-2">

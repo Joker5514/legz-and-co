@@ -4,6 +4,7 @@ import { classifyIntent, answerFromKb, answerWithAi } from "./customerService";
 import { verifyMetaSignature, verifyTwilioSignature, normalizeMetaPayload, gateReply, sendChannelMessage } from "./channels";
 import { generateDrafts, buildPublishRequest, publishPost } from "./social";
 import { twimlGreeting, twimlAnswer, isBusinessHours } from "./voice";
+import { connectionStatus } from "./connections";
 
 describe("customer service core", () => {
   it("classifies intents", () => {
@@ -127,5 +128,22 @@ describe("voice TwiML", () => {
     // 2026-12-12 15:00 UTC = 09:00 CST
     expect(isBusinessHours(new Date("2026-12-12T15:30:00Z"), "09:00", "18:00", "America/Chicago")).toBe(true);
     expect(isBusinessHours(new Date("2026-12-12T06:00:00Z"), "09:00", "18:00", "America/Chicago")).toBe(false);
+  });
+});
+
+describe("plug-in connection slots", () => {
+  it("all slots open and harmless with no credentials", () => {
+    const slots = connectionStatus({});
+    expect(slots.length).toBeGreaterThanOrEqual(12);
+    for (const s of slots) expect(["ready_to_plug_in", "manual"]).toContain(s.status);
+    const x = slots.find((s) => s.id === "x")!;
+    expect(x.missingEnv).toEqual(["X_ACCESS_TOKEN"]);
+    expect(x.suggestedHandle).toBe("@LegzAndCo");
+  });
+  it("plugging in env flips a slot to connected, values never exposed", () => {
+    const slots = connectionStatus({ X_ACCESS_TOKEN: "secret-value" } as NodeJS.ProcessEnv);
+    const x = slots.find((s) => s.id === "x")!;
+    expect(x.status).toBe("connected");
+    expect(JSON.stringify(slots)).not.toContain("secret-value");
   });
 });

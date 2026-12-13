@@ -48,6 +48,21 @@ webhooks refuse unverified events (503/401), demo orders are never paid.
 - `server/routers/ops.ts` — public chat (rate-limited) + admin ops API.
 - Admin router fixed and mounted (was fake stats, never mounted).
 
+## Plug it in later (Randy, Dec 12 2026)
+Company social accounts don't exist yet — Randy creates them first.
+Every connection is an open plug-in slot: create the account, plug its
+credentials into hosting env, and it just works with no code change.
+Until then drafts queue as `queued_not_connected` and nothing posts,
+replies, or calls. The Command Center "Plug-in connections" panel shows
+each slot (X/Twitter, Facebook, Instagram, Threads, TikTok, Pinterest,
+YouTube, WhatsApp, phone/SMS, email, Square, LLM), what to create first,
+the handle to claim (@LegzAndCo / @legzandco — availability unverified,
+claim the same handle everywhere), and which env names it's waiting on.
+Suggested order: claim handles everywhere first (free, stops squatters),
+then Meta (Page+IG+Threads in one app), X, TikTok, Pinterest, YouTube;
+Square + Twilio when ready to sell/answer calls. Keep DRAFT mode until
+each channel earns AUTO.
+
 ## Setup checklists (secrets into hosting env only, never chat)
 
 ### 1. LLM (optional — KB works without)
