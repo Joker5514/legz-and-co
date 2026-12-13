@@ -39,17 +39,17 @@ export default function AdminMarketplace() {
       walmart: "bg-blue-100 text-blue-800",
       etsy: "bg-red-100 text-red-800",
     };
-    return colors[source] || "bg-gray-100 text-gray-800";
+    return colors[source] || "bg-white/10 text-neutral-300";
   };
 
   const getStatusColor = (status: string) => {
     const colors: Record<string, string> = {
-      pending: "bg-yellow-100 text-yellow-800",
+      pending: "bg-amber-500/15 text-amber-300",
       processing: "bg-blue-100 text-blue-800",
       shipped: "bg-green-100 text-green-800",
       delivered: "bg-green-100 text-green-800",
     };
-    return colors[status] || "bg-gray-100 text-gray-800";
+    return colors[status] || "bg-white/10 text-neutral-300";
   };
 
   return (

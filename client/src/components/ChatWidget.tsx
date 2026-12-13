@@ -40,7 +40,7 @@ export default function ChatWidget() {
     <div className="fixed bottom-4 right-4 z-50 w-[92vw] max-w-sm rounded-2xl border bg-background shadow-2xl flex flex-col overflow-hidden">
       <div className="flex items-center justify-between px-4 py-3 border-b">
         <div className="flex items-center gap-2">
-          <img src={BRAND.logoLight} alt="" className="h-8 w-auto" />
+          <img src={BRAND.logoDark} alt="" className="h-8 w-auto" />
           <div>
             <div className="font-semibold text-sm">{BRAND.name} assistant</div>
             <div className="text-xs text-muted-foreground">AI answers instantly · owner for the rest</div>

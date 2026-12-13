@@ -37,7 +37,7 @@ export default function CommandCenter() {
   return (
     <div className="min-h-screen bg-background p-4 md:p-8 space-y-6 max-w-6xl mx-auto">
       <header className="flex flex-wrap items-center gap-4">
-        <img src={BRAND.logoLight} alt="" className="h-14 w-auto" />
+        <img src={BRAND.logoDark} alt="" className="h-14 w-auto" />
         <div>
           <h1 className="text-3xl font-bold">{BRAND.name} — Owner Command Center</h1>
           <p className="text-muted-foreground">

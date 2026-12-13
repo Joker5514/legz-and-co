@@ -3,6 +3,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { invokeLLM } from "../_core/llm";
 import { generateImage } from "../_core/imageGeneration";
+import { ENV } from "../_core/env";
 
 // Simple per-user daily cap on AI generation (cost exposure fix).
 // In-memory: resets on restart / per instance. Move to DB/Redis before scale.
@@ -22,6 +23,12 @@ function checkAiQuota(userId: number, cost = 1) {
  * Generates custom shirt designs using AI image generation
  */
 export const designGenerationRouter = router({
+  /** Is AI image generation actually connected? (honest demo state in UI) */
+  status: protectedProcedure.query(() => ({
+    configured: Boolean(ENV.forgeApiUrl && ENV.forgeApiKey),
+    dailyLimit: DAILY_AI_LIMIT,
+  })),
+
   /**
    * Generate a custom shirt design based on a text prompt
    */

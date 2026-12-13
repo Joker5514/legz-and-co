@@ -102,7 +102,7 @@ export default function AdminDashboard() {
         <Card className="p-6">
           <h2 className="text-xl font-bold mb-4">Fulfillment Queue</h2>
           <div className="space-y-3">
-            <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+            <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg">
               <p className="font-semibold text-yellow-900">Pending: 8 orders</p>
             </div>
             <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg">

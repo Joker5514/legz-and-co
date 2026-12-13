@@ -40,6 +40,7 @@ const AdminMarketplace = lazy(() => import("./pages/admin/Marketplace"));
 const CommandCenter = lazy(() => import("./pages/admin/CommandCenter"));
 const Reviews = lazy(() => import("./pages/Reviews"));
 import ChatWidget from "./components/ChatWidget";
+import DesignChat from "./components/DesignChat";
 
 function Router() {
   return (
@@ -93,20 +94,21 @@ function Router() {
 }
 
 // NOTE: About Theme
-// - Default theme is "light" to match Ruby Purple / Gold brand palette
+// - Premium black/gold theme matching the diamond-crown logo (dark in both modes)
 // - To enable dark mode toggle, uncomment `switchable` and use `useTheme` hook
 
 function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider
-        defaultTheme="light"
+        defaultTheme="dark"
         // switchable
       >
         <TooltipProvider>
           <Toaster />
           <Router />
           <ChatWidget />
+          <DesignChat />
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>

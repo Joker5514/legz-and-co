@@ -41,14 +41,14 @@ export default function AdminAuditLogs() {
     const colors: Record<string, string> = {
       order_updated: "bg-blue-100 text-blue-800",
       product_created: "bg-green-100 text-green-800",
-      customer_updated: "bg-purple-100 text-purple-800",
+      customer_updated: "bg-purple-500/15 text-purple-300",
       order_cancelled: "bg-red-100 text-red-800",
       payment_processed: "bg-green-100 text-green-800",
-      inventory_updated: "bg-yellow-100 text-yellow-800",
-      user_login: "bg-gray-100 text-gray-800",
+      inventory_updated: "bg-amber-500/15 text-amber-300",
+      user_login: "bg-white/10 text-neutral-300",
       report_generated: "bg-indigo-100 text-indigo-800",
     };
-    return colors[action] || "bg-gray-100 text-gray-800";
+    return colors[action] || "bg-white/10 text-neutral-300";
   };
 
   return (

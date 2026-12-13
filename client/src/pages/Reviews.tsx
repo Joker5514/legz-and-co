@@ -40,7 +40,7 @@ export default function Reviews() {
   return (
     <div className="min-h-screen bg-background p-4 md:p-8 max-w-4xl mx-auto space-y-6">
       <header className="flex items-center gap-4">
-        <img src={BRAND.logoLight} alt={BRAND.name} className="h-16 w-auto" />
+        <img src={BRAND.logoDark} alt={BRAND.name} className="h-16 w-auto" />
         <div>
           <h1 className="text-3xl font-bold">{BRAND.name} — Reviews</h1>
           <p className="text-muted-foreground">{BRAND.tagline}. Every review here is from a verified delivered order and approved by the owner — no fake reviews, ever.</p>

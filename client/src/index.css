@@ -40,79 +40,52 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-gold: var(--gold);
+  --color-gold-bright: var(--gold-bright);
+  --color-gold-deep: var(--gold-deep);
+  --font-sans: "Inter", ui-sans-system, system-ui, sans-serif;
+  --font-display: "Playfair Display", Georgia, serif;
 }
 
-:root {
-  /* Ruby Purple, Black, and Gold Color Scheme */
-  --primary: oklch(0.45 0.25 310);           /* Ruby Purple */
-  --primary-foreground: oklch(0.98 0.001 0); /* Off-white */
-  --sidebar-primary: oklch(0.40 0.22 310);   /* Darker Ruby Purple */
-  --sidebar-primary-foreground: oklch(0.98 0.001 0); /* Off-white */
-  --chart-1: oklch(0.85 0.18 50);            /* Gold */
-  --chart-2: oklch(0.45 0.25 310);           /* Ruby Purple */
-  --chart-3: oklch(0.20 0.02 310);           /* Dark Purple */
-  --chart-4: oklch(0.15 0.02 0);             /* Near Black */
-  --chart-5: oklch(0.75 0.15 50);            /* Light Gold */
-  --radius: 0.65rem;
-  --background: oklch(0.98 0.001 0);         /* Off-white */
-  --foreground: oklch(0.15 0.02 310);        /* Near Black with purple tint */
-  --card: oklch(1 0 0);                      /* Pure White */
-  --card-foreground: oklch(0.15 0.02 310);   /* Near Black with purple tint */
-  --popover: oklch(1 0 0);                   /* Pure White */
-  --popover-foreground: oklch(0.15 0.02 310); /* Near Black with purple tint */
-  --secondary: oklch(0.85 0.18 50);          /* Gold */
-  --secondary-foreground: oklch(0.15 0.02 310); /* Near Black with purple tint */
-  --muted: oklch(0.92 0.01 310);             /* Light Purple */
-  --muted-foreground: oklch(0.45 0.15 310); /* Medium Purple */
-  --accent: oklch(0.85 0.18 50);             /* Gold */
-  --accent-foreground: oklch(0.15 0.02 310); /* Near Black with purple tint */
-  --destructive: oklch(0.577 0.245 27.325);  /* Red */
-  --destructive-foreground: oklch(0.985 0 0); /* Off-white */
-  --border: oklch(0.92 0.01 310);            /* Light Purple */
-  --input: oklch(0.96 0.005 310);            /* Very Light Purple */
-  --ring: oklch(0.45 0.25 310);              /* Ruby Purple */
-  --sidebar: oklch(0.15 0.02 310);           /* Near Black with purple tint */
-  --sidebar-foreground: oklch(0.98 0.001 0); /* Off-white */
-  --sidebar-accent: oklch(0.85 0.18 50);     /* Gold */
-  --sidebar-accent-foreground: oklch(0.15 0.02 310); /* Near Black with purple tint */
-  --sidebar-border: oklch(0.25 0.03 310);    /* Dark Purple */
-  --sidebar-ring: oklch(0.85 0.18 50);       /* Gold */
-}
-
-.dark {
-  /* Dark Mode: Ruby Purple, Black, and Gold */
-  --primary: oklch(0.55 0.28 310);           /* Lighter Ruby Purple for dark mode */
-  --primary-foreground: oklch(0.15 0.02 0);  /* Near Black */
-  --sidebar-primary: oklch(0.50 0.25 310);   /* Medium Ruby Purple */
-  --sidebar-primary-foreground: oklch(0.98 0.001 0); /* Off-white */
-  --background: oklch(0.12 0.02 310);        /* Very Dark Purple-Black */
-  --foreground: oklch(0.95 0.01 0);          /* Off-white */
-  --card: oklch(0.18 0.02 310);              /* Dark Purple */
-  --card-foreground: oklch(0.95 0.01 0);     /* Off-white */
-  --popover: oklch(0.18 0.02 310);           /* Dark Purple */
-  --popover-foreground: oklch(0.95 0.01 0);  /* Off-white */
-  --secondary: oklch(0.85 0.18 50);          /* Gold */
-  --secondary-foreground: oklch(0.15 0.02 310); /* Near Black with purple tint */
-  --muted: oklch(0.30 0.05 310);             /* Medium Dark Purple */
-  --muted-foreground: oklch(0.70 0.10 310); /* Light Purple */
-  --accent: oklch(0.85 0.18 50);             /* Gold */
-  --accent-foreground: oklch(0.15 0.02 310); /* Near Black with purple tint */
-  --destructive: oklch(0.704 0.191 22.216);  /* Red */
-  --destructive-foreground: oklch(0.985 0 0); /* Off-white */
-  --border: oklch(0.25 0.03 310);            /* Dark Purple */
-  --input: oklch(0.20 0.02 310);             /* Very Dark Purple */
-  --ring: oklch(0.85 0.18 50);               /* Gold */
-  --chart-1: oklch(0.85 0.18 50);            /* Gold */
-  --chart-2: oklch(0.55 0.28 310);           /* Light Ruby Purple */
-  --chart-3: oklch(0.45 0.25 310);           /* Ruby Purple */
-  --chart-4: oklch(0.30 0.05 310);           /* Dark Purple */
-  --chart-5: oklch(0.75 0.15 50);            /* Light Gold */
-  --sidebar: oklch(0.12 0.02 310);           /* Very Dark Purple-Black */
-  --sidebar-foreground: oklch(0.95 0.01 0);  /* Off-white */
-  --sidebar-accent: oklch(0.85 0.18 50);     /* Gold */
-  --sidebar-accent-foreground: oklch(0.15 0.02 310); /* Near Black with purple tint */
-  --sidebar-border: oklch(0.25 0.03 310);    /* Dark Purple */
-  --sidebar-ring: oklch(0.85 0.18 50);       /* Gold */
+/* Legz and Co premium: diamond-crown logo — deep black, glitter gold, diamond sparkle.
+   Whole site is premium dark in both modes (Randy, Dec 12 2026). */
+:root, .dark {
+  --gold: oklch(0.78 0.14 85);
+  --gold-bright: oklch(0.88 0.13 90);
+  --gold-deep: oklch(0.62 0.13 75);
+  --primary: oklch(0.78 0.14 85);              /* Logo gold */
+  --primary-foreground: oklch(0.13 0.01 80);   /* Near-black on gold */
+  --sidebar-primary: oklch(0.78 0.14 85);
+  --sidebar-primary-foreground: oklch(0.13 0.01 80);
+  --chart-1: oklch(0.85 0.15 88);
+  --chart-2: oklch(0.70 0.12 80);
+  --chart-3: oklch(0.55 0.10 75);
+  --chart-4: oklch(0.40 0.06 70);
+  --chart-5: oklch(0.92 0.08 95);
+  --radius: 0.75rem;
+  --background: oklch(0.10 0.005 80);          /* Deep black */
+  --foreground: oklch(0.94 0.01 90);           /* Warm off-white body text */
+  --card: oklch(0.15 0.008 80);                /* Charcoal */
+  --card-foreground: oklch(0.94 0.01 90);
+  --popover: oklch(0.14 0.008 80);
+  --popover-foreground: oklch(0.94 0.01 90);
+  --secondary: oklch(0.22 0.02 80);
+  --secondary-foreground: oklch(0.88 0.10 88); /* Pale gold */
+  --muted: oklch(0.19 0.01 80);
+  --muted-foreground: oklch(0.72 0.02 85);     /* Warm gray, AA on black */
+  --accent: oklch(0.24 0.03 82);
+  --accent-foreground: oklch(0.90 0.11 88);
+  --destructive: oklch(0.62 0.20 25);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(0.78 0.14 85 / 22%);         /* Hairline gold */
+  --input: oklch(0.20 0.01 80);
+  --ring: oklch(0.85 0.15 88);                 /* Gold focus ring */
+  --sidebar: oklch(0.09 0.005 80);
+  --sidebar-foreground: oklch(0.94 0.01 90);
+  --sidebar-accent: oklch(0.22 0.03 82);
+  --sidebar-accent-foreground: oklch(0.90 0.11 88);
+  --sidebar-border: oklch(0.78 0.14 85 / 18%);
+  --sidebar-ring: oklch(0.85 0.15 88);
 }
 
 @layer base {
@@ -121,7 +94,18 @@
   }
   body {
     @apply bg-background text-foreground;
+    font-family: var(--font-sans);
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -10%, oklch(0.78 0.14 85 / 10%), transparent),
+      radial-gradient(ellipse 60% 40% at 85% 110%, oklch(0.62 0.13 75 / 7%), transparent);
+    background-attachment: fixed;
   }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    letter-spacing: 0.01em;
+  }
+  ::selection { background: oklch(0.78 0.14 85 / 35%); }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
   [type="button"]:not(:disabled),
@@ -174,6 +158,51 @@
       padding-left: 2rem; /* 32px - desktop padding */
       padding-right: 2rem;
       max-width: 1280px; /* Standard content width */
+    }
+  }
+}
+@layer components {
+  /* Glitter-gold gradient text, matching the logo lettering */
+  .text-gold-gradient {
+    background: linear-gradient(100deg, #8a6420 0%, #d4af37 25%, #f6e27a 50%, #d4af37 75%, #8a6420 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .gold-rule {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, oklch(0.78 0.14 85 / 65%), transparent);
+  }
+  /* Diamond sparkle field for heroes (pure CSS, subtle) */
+  .sparkle-field {
+    background-image:
+      radial-gradient(circle, oklch(0.95 0.05 95 / 55%) 1px, transparent 1.6px),
+      radial-gradient(circle, oklch(0.85 0.14 88 / 40%) 1px, transparent 1.6px);
+    background-size: 110px 110px, 170px 170px;
+    background-position: 12px 20px, 60px 80px;
+  }
+  .premium-hero {
+    background:
+      radial-gradient(ellipse 70% 55% at 50% 0%, oklch(0.78 0.14 85 / 16%), transparent 65%),
+      linear-gradient(180deg, oklch(0.13 0.01 80), oklch(0.09 0.005 80));
+  }
+  /* Premium surfaces for every shadcn card/button/input site-wide */
+  [data-slot="card"] {
+    background: linear-gradient(160deg, oklch(0.17 0.01 80), oklch(0.13 0.008 80));
+    border: 1px solid oklch(0.78 0.14 85 / 20%);
+    box-shadow: 0 10px 30px oklch(0 0 0 / 45%), inset 0 1px 0 oklch(0.95 0.05 95 / 6%);
+  }
+  [data-slot="button"] { letter-spacing: 0.02em; font-weight: 600; }
+  [data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"] {
+    background: oklch(0.13 0.008 80);
+    border-color: oklch(0.78 0.14 85 / 25%);
+    color: var(--foreground);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
     }
   }
 }
