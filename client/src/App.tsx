@@ -37,6 +37,8 @@ const AdminFulfillment = lazy(() => import("./pages/admin/Fulfillment"));
 const AdminAnalytics = lazy(() => import("./pages/admin/Analytics"));
 const AdminAuditLogs = lazy(() => import("./pages/admin/AuditLogs"));
 const AdminMarketplace = lazy(() => import("./pages/admin/Marketplace"));
+const CommandCenter = lazy(() => import("./pages/admin/CommandCenter"));
+import ChatWidget from "./components/ChatWidget";
 
 function Router() {
   return (
@@ -71,6 +73,7 @@ function Router() {
         <Route path={"/spinner"} component={SpinnerWheelPage} />
 
         {/* Admin */}
+        <Route path={"/admin/command-center"} component={CommandCenter} />
         <Route path={"/admin"} component={AdminDashboard} />
         <Route path={"/admin/orders"} component={AdminOrders} />
         <Route path={"/admin/customers"} component={AdminCustomers} />
@@ -101,6 +104,7 @@ function App() {
         <TooltipProvider>
           <Toaster />
           <Router />
+          <ChatWidget />
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>

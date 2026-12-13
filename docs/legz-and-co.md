@@ -157,3 +157,32 @@ connect to Square. Implemented on `legz-and-co-website` only.
   duplicate referral systems; `pnpm-lock.yaml` needs regen after stripe
   removal (`pnpm install`).
 - Session cookie hardening review (1-year expiry, SameSite/CSRF).
+
+---
+
+## Dec 12, 2026 — Phase 2: AI operations (this commit)
+
+Randy: AI customer service, AI answering customer calls, owner runs the
+business with barely any legwork, auto-posting to all social media,
+answering incoming messages. Built demo/provider-ready — **no live
+provider connected yet** (no tokens/number/LLM key supplied); missing
+credentials queue as `queued_not_connected`, never fake sent/published.
+
+- Website AI chat widget + CS core (`server/customerService.ts`): KB +
+  catalog answers, order lookup with email verification, escalation to
+  ticket + owner notification for complaints/refunds/human/low-confidence.
+  Optional OpenAI-compatible LLM; deterministic KB works with no key.
+- Unified inbox (`server/channels.ts`, `server/opsWebhooks.ts`): Meta
+  Messenger/Instagram, Twilio SMS/WhatsApp, email webhook; signature
+  verification; OFF/DRAFT/AUTO per channel, DRAFT default.
+- AI phone (`server/voice.ts`): Twilio Voice TwiML speech loop, transfer
+  to owner, voicemail, call log. Twilio chosen over Vapi/Retell on cost.
+- Social (`server/social.ts`): draft generation for FB/IG/TikTok/X/
+  Threads/Pinterest/YouTube, approval queue, publishers via official
+  APIs; app-review/audit gates documented.
+- Owner Command Center `/admin/command-center`: digest, inbox one-tap
+  approve, escalations, calls, posts, automation toggles, kill switch.
+  Admin router fixed/mounted (was fake + unmounted).
+- Schema `drizzle/0003_legz_ai_ops.sql` (apply manually); in-memory demo
+  mode clearly labeled when no DB.
+- Full setup/costs/gaps: `docs/ai-operations.md`.

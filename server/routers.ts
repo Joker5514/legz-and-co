@@ -13,6 +13,7 @@ import { marketingRouter } from "./routers/marketing";
 import { assistantRouter } from "./routers/assistant";
 import { designGenerationRouter } from "./routers/designGeneration";
 import { marketplaceRouter } from "./routers/marketplace";
+import { opsRouter } from "./routers/ops";
 import { z } from "zod";
 import {
   getProducts,
@@ -421,21 +422,8 @@ export const appRouter = router({
       }),
   }),
 
-  // ============================================================================
-  // ADMIN ROUTES
-  // ============================================================================
-  admin: router({
-    auditLogs: adminProcedure
-      .input(
-        z.object({
-          limit: z.number().min(1).max(100).default(50),
-          offset: z.number().min(0).default(0),
-        })
-      )
-      .query(async ({ input }) => {
-        return getAuditLogs(input.limit, input.offset);
-      }),
-  }),
+  admin: adminRouter,
+  ops: opsRouter,
   payment: paymentRouter,
   spinner: spinnerRouter,
   referral: referralRouter,

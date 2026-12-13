@@ -505,6 +505,11 @@ export const socialPosts = mysqlTable("socialPosts", {
   publishedAt: timestamp("publishedAt"),
   platformPostId: varchar("platformPostId", { length: 255 }),
   engagement: int("engagement").default(0),
+  scheduledFor: timestamp("scheduledFor"),
+  linkUrl: varchar("linkUrl", { length: 500 }),
+  hashtags: varchar("hashtags", { length: 500 }),
+  errorMessage: text("errorMessage"),
+  mode: varchar("mode", { length: 20 }).default("draft"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -576,3 +581,68 @@ export const processedWebhookEvents = mysqlTable("processedWebhookEvents", {
 
 export type ProcessedWebhookEvent = typeof processedWebhookEvents.$inferSelect;
 export type InsertProcessedWebhookEvent = typeof processedWebhookEvents.$inferInsert;
+
+/** Phase 2 AI operations (see drizzle/0003_legz_ai_ops.sql) */
+export const csConversations = mysqlTable("csConversations", {
+  id: int("id").autoincrement().primaryKey(),
+  sessionId: varchar("sessionId", { length: 128 }).notNull().unique(),
+  channel: varchar("channel", { length: 50 }).notNull().default("website"),
+  customerId: int("customerId"),
+  contact: varchar("contact", { length: 255 }),
+  status: mysqlEnum("status", ["open", "escalated", "resolved", "closed"]).default("open"),
+  intent: varchar("intent", { length: 50 }),
+  escalated: boolean("escalated").default(false),
+  ticketId: int("ticketId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const inboxMessages = mysqlTable("inboxMessages", {
+  id: int("id").autoincrement().primaryKey(),
+  channel: varchar("channel", { length: 50 }).notNull(),
+  externalId: varchar("externalId", { length: 255 }).unique(),
+  conversationId: int("conversationId"),
+  senderId: varchar("senderId", { length: 255 }),
+  senderName: varchar("senderName", { length: 255 }),
+  body: longtext("body").notNull(),
+  direction: mysqlEnum("direction", ["inbound", "outbound", "draft"]).default("inbound"),
+  status: varchar("status", { length: 50 }).notNull().default("new"),
+  intent: varchar("intent", { length: 50 }),
+  aiReply: longtext("aiReply"),
+  ticketId: int("ticketId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const callLogs = mysqlTable("callLogs", {
+  id: int("id").autoincrement().primaryKey(),
+  callSid: varchar("callSid", { length: 128 }).unique(),
+  fromNumber: varchar("fromNumber", { length: 50 }),
+  toNumber: varchar("toNumber", { length: 50 }),
+  transcript: longtext("transcript"),
+  summary: text("summary"),
+  intent: varchar("intent", { length: 50 }),
+  outcome: varchar("outcome", { length: 100 }),
+  escalated: boolean("escalated").default(false),
+  durationSec: int("durationSec"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const ownerNotifications = mysqlTable("ownerNotifications", {
+  id: int("id").autoincrement().primaryKey(),
+  type: varchar("type", { length: 50 }).notNull(),
+  title: varchar("title", { length: 255 }).notNull(),
+  body: text("body"),
+  relatedType: varchar("relatedType", { length: 50 }),
+  relatedId: int("relatedId"),
+  isRead: boolean("isRead").default(false),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+export const kbEntries = mysqlTable("kbEntries", {
+  id: int("id").autoincrement().primaryKey(),
+  slug: varchar("slug", { length: 100 }).notNull().unique(),
+  category: varchar("category", { length: 100 }).notNull().default("general"),
+  title: varchar("title", { length: 255 }).notNull(),
+  body: longtext("body").notNull(),
+  enabled: boolean("enabled").default(true),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
