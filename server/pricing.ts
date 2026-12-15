@@ -71,6 +71,61 @@ export function computeTotals(lines: PricedLine[]): OrderTotals {
   };
 }
 
+export interface CartQuoteItem {
+  id: number;
+  productId: number;
+  variantId: number | null;
+  quantity: number;
+  priceAtTime: string | number;
+}
+
+export interface CartQuoteLine {
+  cartItemId: number;
+  productId: number;
+  variantId: number | null;
+  quantity: number;
+  /** Product name from the catalog; null when the line couldn't be priced. */
+  name: string | null;
+  unitCents: number;
+  lineCents: number;
+}
+
+export interface CartQuote {
+  lines: CartQuoteLine[];
+  /** Server totals (same computeTotals the order uses); null if any line can't be priced. */
+  totals: OrderTotals | null;
+  /** The only shipping/tax sentence the storefront shows. */
+  shippingPolicy: string;
+  /** Shopper-safe reason the cart can't be priced right now. */
+  issue: string | null;
+}
+
+/**
+ * Read-only cart quote for the cart/checkout UI. Uses the server-priced lines
+ * (index-aligned with items) so the client never re-implements shipping, tax
+ * or price policy. Without priced lines it falls back to the stored
+ * priceAtTime for display and returns no totals.
+ */
+export function buildCartQuote(items: CartQuoteItem[], priced: PricedLine[] | null, issue: string | null = null): CartQuote {
+  const shippingPolicy = shippingPolicyText();
+  if (items.length === 0) return { lines: [], totals: null, shippingPolicy, issue: null };
+  if (priced && priced.length !== items.length) throw new Error("Priced lines do not match cart items");
+  const lines = items.map((it, i): CartQuoteLine => {
+    const p = priced?.[i];
+    const unitCents = p ? p.unitCents : toCents(it.priceAtTime);
+    return {
+      cartItemId: it.id,
+      productId: it.productId,
+      variantId: it.variantId ?? null,
+      quantity: it.quantity,
+      name: p ? p.name : null,
+      unitCents,
+      lineCents: unitCents * it.quantity,
+    };
+  });
+  return { lines, totals: priced ? computeTotals(priced) : null, shippingPolicy, issue: priced ? null : issue ?? "Some items can't be priced right now." };
+}
+
 /** Ownership guard: throws unless the record belongs to the customer (or admin). */
 export function assertOwnership(
   recordCustomerId: number | null | undefined,
