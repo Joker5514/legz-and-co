@@ -31,7 +31,6 @@ export default function ProductDetail() {
       await addToCartMutation.mutateAsync({
         productId: product.id,
         quantity,
-        priceAtTime: parseFloat(product.basePrice),
       });
       toast.success("Added to cart!");
     } catch (error) {

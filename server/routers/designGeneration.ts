@@ -1,26 +1,57 @@
-import { router, publicProcedure } from "../_core/trpc";
+import { router, protectedProcedure } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { invokeLLM } from "../_core/llm";
 import { generateImage } from "../_core/imageGeneration";
+import { ENV } from "../_core/env";
+
+// Simple per-user daily cap on AI generation (cost exposure fix).
+// In-memory: resets on restart / per instance. Move to DB/Redis before scale.
+// M2: an invalid env value (unset, empty, NaN, negative) falls back to 20 instead of
+// removing the cap. "0" is a deliberate value that switches AI generation off.
+export function parseDailyLimit(raw: string | undefined, fallback = 20): number {
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+const DAILY_AI_LIMIT = parseDailyLimit(process.env.AI_DAILY_LIMIT_PER_USER);
+const usage = new Map<string, number>();
+function checkAiQuota(userId: number, cost = 1) {
+  const day = new Date().toISOString().slice(0, 10);
+  // Evict previous days so the map can't grow without bound.
+  usage.forEach((_v, k) => { if (!k.endsWith(":" + day)) usage.delete(k); });
+  const key = `${userId}:${day}`;
+  const used = usage.get(key) ?? 0;
+  if (used + cost > DAILY_AI_LIMIT) {
+    throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Daily AI design limit reached" });
+  }
+  usage.set(key, used + cost);
+}
 
 /**
  * Design Generation Router
  * Generates custom shirt designs using AI image generation
  */
 export const designGenerationRouter = router({
+  /** Is AI image generation actually connected? (honest demo state in UI) */
+  status: protectedProcedure.query(() => ({
+    configured: Boolean(ENV.forgeApiUrl && ENV.forgeApiKey),
+    dailyLimit: DAILY_AI_LIMIT,
+  })),
+
   /**
    * Generate a custom shirt design based on a text prompt
    */
-  generateDesign: publicProcedure
+  generateDesign: protectedProcedure
     .input(
       z.object({
-        prompt: z.string().describe("Description of the design to generate"),
+        prompt: z.string().min(1).max(1000).describe("Description of the design to generate"),
         style: z.string().optional().describe("Design style (e.g., 'minimalist', 'bold', 'vintage', 'modern')"),
         colorScheme: z.string().optional().describe("Color scheme (e.g., 'monochrome', 'vibrant', 'pastel')"),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      checkAiQuota(ctx.user.id);
       try {
         // Enhance the prompt with design context
         const enhancedPrompt = `Create a custom t-shirt design with the following specifications:
@@ -56,15 +87,17 @@ export const designGenerationRouter = router({
   /**
    * Generate multiple design variations
    */
-  generateDesignVariations: publicProcedure
+  generateDesignVariations: protectedProcedure
     .input(
       z.object({
-        prompt: z.string().describe("Base description for the design"),
-        count: z.number().min(1).max(4).default(3).describe("Number of variations to generate (1-4)"),
+        prompt: z.string().min(1).max(1000).describe("Base description for the design"),
+        // Integer only: the quota is charged per generated variation.
+        count: z.number().int().min(1).max(4).default(3).describe("Number of variations to generate (1-4)"),
         style: z.string().optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      checkAiQuota(ctx.user.id, input.count);
       try {
         const variations = [];
 
@@ -115,15 +148,17 @@ export const designGenerationRouter = router({
   /**
    * Get design suggestions based on product and preferences
    */
-  getDesignSuggestions: publicProcedure
+  getDesignSuggestions: protectedProcedure
     .input(
       z.object({
-        productType: z.string().describe("Type of product (e.g., 't-shirt', 'hoodie', 'sweatshirt')"),
-        occasion: z.string().optional().describe("Occasion for the design (e.g., 'casual', 'professional', 'party')"),
-        audience: z.string().optional().describe("Target audience (e.g., 'men', 'women', 'unisex', 'kids')"),
+        productType: z.string().max(100).describe("Type of product (e.g., 't-shirt', 'hoodie', 'sweatshirt')"),
+        occasion: z.string().max(100).optional().describe("Occasion for the design (e.g., 'casual', 'professional', 'party')"),
+        audience: z.string().max(100).optional().describe("Target audience (e.g., 'men', 'women', 'unisex', 'kids')"),
       })
     )
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      // M2: suggestions call the LLM too, so they count against the daily cap.
+      checkAiQuota(ctx.user.id);
       try {
         // Use LLM to generate design suggestions
         const response = await invokeLLM({
@@ -198,15 +233,16 @@ Please provide 5 creative, unique design suggestions that would appeal to this a
   /**
    * Refine an existing design with modifications
    */
-  refineDesign: publicProcedure
+  refineDesign: protectedProcedure
     .input(
       z.object({
-        originalPrompt: z.string().describe("Original design prompt"),
-        modifications: z.string().describe("Modifications to make to the design"),
-        originalImageUrl: z.string().optional().describe("URL of the original design image"),
+        originalPrompt: z.string().min(1).max(1000).describe("Original design prompt"),
+        modifications: z.string().max(1000).describe("Modifications to make to the design"),
+        originalImageUrl: z.string().max(2000).optional().describe("URL of the original design image"),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      checkAiQuota(ctx.user.id);
       try {
         const refinedPrompt = `Refine this t-shirt design:
 - Original Design: ${input.originalPrompt}

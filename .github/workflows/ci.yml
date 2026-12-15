@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main, legz-and-co-website, "fix/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          # Throwaway CI database; not a credential.
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      MIGRATION_CHECK_URL: mysql://root@127.0.0.1:3306/legz_migrate_check
+      TEST_DATABASE_URL: mysql://root@127.0.0.1:3306/legz_integration_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Type check
+        run: pnpm check
+      - name: Unit tests
+        run: pnpm test
+      - name: Build
+        run: pnpm build
+      - name: Migrations from an empty database
+        run: pnpm db:check
+      - name: Schema and migrations in sync
+        env:
+          DATABASE_URL: mysql://unused@127.0.0.1:1/unused
+        run: pnpm db:drift
+      - name: Integration tests (real MySQL)
+        run: pnpm test:integration

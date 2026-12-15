@@ -21,7 +21,7 @@ interface CustomizationData {
 }
 
 const DEFAULT_CUSTOMIZATION: CustomizationData = {
-  shirtColor: "#8B2E7F", // Ruby Purple
+  shirtColor: "#111111", // Premium black
   designText: "Custom Design",
   textColor: "#FFFFFF",
   textFont: "Arial",
@@ -31,9 +31,9 @@ const DEFAULT_CUSTOMIZATION: CustomizationData = {
 };
 
 const SHIRT_COLORS = [
-  { name: "Ruby Purple", value: "#8B2E7F" },
-  { name: "Black", value: "#000000" },
+  { name: "Premium Black", value: "#111111" },
   { name: "Gold", value: "#D4AF37" },
+  { name: "Charcoal", value: "#2b2b2b" },
   { name: "White", value: "#FFFFFF" },
   { name: "Navy", value: "#001F3F" },
   { name: "Red", value: "#FF4136" },
@@ -51,9 +51,19 @@ export default function ProductCustomizer() {
   const [match, params] = useRoute("/customize/:productId");
   const productId = match && params?.productId ? parseInt(params.productId) : 1;
   const productPrice = 29.99;
-  const [customization, setCustomization] = useState<CustomizationData>(DEFAULT_CUSTOMIZATION);
+  const [customization, setCustomization] = useState<CustomizationData>(() => {
+    // Design chat hands off a generated picture via ?design=<url>&prompt=<text>
+    const q = new URLSearchParams(window.location.search);
+    const design = q.get("design") || undefined;
+    const prompt = q.get("prompt");
+    return {
+      ...DEFAULT_CUSTOMIZATION,
+      ...(design ? { designImage: design } : {}),
+      ...(prompt ? { designText: prompt.slice(0, 30) } : {}),
+    };
+  });
   const [imageFile, setImageFile] = useState<File | null>(null);
-  const [imagePreview, setImagePreview] = useState<string>("");
+  const [imagePreview, setImagePreview] = useState<string>(() => new URLSearchParams(window.location.search).get("design") || "");
   const [isSaving, setIsSaving] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -159,7 +169,6 @@ export default function ProductCustomizer() {
       await addToCartMutation.mutateAsync({
         productId,
         quantity: 1,
-        priceAtTime: productPrice,
         customizationData: customization,
       });
       toast.success("Added to cart with custom design!");

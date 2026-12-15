@@ -13,6 +13,7 @@ import { marketingRouter } from "./routers/marketing";
 import { assistantRouter } from "./routers/assistant";
 import { designGenerationRouter } from "./routers/designGeneration";
 import { marketplaceRouter } from "./routers/marketplace";
+import { opsRouter } from "./routers/ops";
 import { z } from "zod";
 import {
   getProducts,
@@ -26,8 +27,6 @@ import {
   getOrdersByCustomer,
   getOrderById,
   getOrderItems,
-  createOrder,
-  createOrderItems,
   addToWishlist,
   removeFromWishlist,
   getWishlist,
@@ -47,7 +46,30 @@ import {
   getSourcedProductsByProductId,
   getApprovedSourcedProducts,
   getOrCreateCustomer,
+  priceItems,
+  assertAddressOwned,
+  createOrderWithItems,
+  getAddressById,
 } from "./db";
+import { computeTotals, formatCents, resolvePaymentMode } from "./pricing";
+import { TRPCError } from "@trpc/server";
+
+const shippingAddressSchema = z.object({
+  fullName: z.string().trim().min(1).max(255),
+  street1: z.string().trim().min(1).max(255),
+  street2: z.string().trim().max(255).optional(),
+  city: z.string().trim().min(1).max(100),
+  state: z.string().trim().max(100).optional(),
+  postalCode: z.string().trim().min(1).max(20),
+  country: z.string().trim().min(2).max(100),
+  phone: z.string().trim().max(20).optional(),
+});
+const customizationSchema = z
+  .unknown()
+  .optional()
+  .refine((v) => v === undefined || JSON.stringify(v).length <= 20_000, {
+    message: "Customization data is too large",
+  });
 
 export const appRouter = router({
   system: systemRouter,
@@ -115,10 +137,9 @@ export const appRouter = router({
     addItem: protectedProcedure
       .input(
         z.object({
-          productId: z.number(),
-          quantity: z.number().min(1),
-          priceAtTime: z.number(),
-          variantId: z.number().optional(),
+          productId: z.number().int().positive(),
+          quantity: z.number().int().min(1).max(999),
+          variantId: z.number().int().positive().optional(),
           customizationData: z.any().optional(),
         })
       )
@@ -128,11 +149,16 @@ export const appRouter = router({
         const cart = await getOrCreateCart(customer.id);
         if (!cart) throw new Error("Failed to create cart");
 
+        // Price comes from the DB, never the client.
+        const [line] = await priceItems([
+          { productId: input.productId, variantId: input.variantId, quantity: input.quantity },
+        ]);
+
         await addCartItem(
           cart.id,
           input.productId,
           input.quantity,
-          input.priceAtTime,
+          formatCents(line.unitCents),
           input.variantId,
           input.customizationData
         );
@@ -141,16 +167,20 @@ export const appRouter = router({
       }),
 
     removeItem: protectedProcedure
-      .input(z.object({ cartItemId: z.number() }))
-      .mutation(async ({ input }) => {
-        await removeCartItem(input.cartItemId);
+      .input(z.object({ cartItemId: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const customer = await getOrCreateCustomer(ctx.user.id);
+        if (!customer) throw new Error("Failed to create customer");
+        await removeCartItem(input.cartItemId, customer.id);
         return { success: true };
       }),
 
     updateQuantity: protectedProcedure
-      .input(z.object({ cartItemId: z.number(), quantity: z.number().min(1) }))
-      .mutation(async ({ input }) => {
-        await updateCartItemQuantity(input.cartItemId, input.quantity);
+      .input(z.object({ cartItemId: z.number().int().positive(), quantity: z.number().int().min(1).max(999) }))
+      .mutation(async ({ ctx, input }) => {
+        const customer = await getOrCreateCustomer(ctx.user.id);
+        if (!customer) throw new Error("Failed to create customer");
+        await updateCartItemQuantity(input.cartItemId, input.quantity, customer.id);
         return { success: true };
       }),
   }),
@@ -166,88 +196,100 @@ export const appRouter = router({
     }),
 
     getById: protectedProcedure
-      .input(z.object({ id: z.number() }))
+      .input(z.object({ id: z.number().int().positive() }))
       .query(async ({ input, ctx }) => {
         const order = await getOrderById(input.id);
-        if (order.length === 0) throw new Error("Order not found");
+        if (order.length === 0) throw new TRPCError({ code: "NOT_FOUND", message: "Order not found" });
 
-        const customer = await getOrCreateCustomer(ctx.user.id);
-        if (order[0].customerId !== customer?.id) {
-          throw new Error("Unauthorized");
+        // L5: owner/admins may open any order (docs/legz-and-co.md).
+        const isAdmin = ["management_admin", "super_admin"].includes(ctx.user.role);
+        if (!isAdmin) {
+          const customer = await getOrCreateCustomer(ctx.user.id);
+          if (order[0].customerId !== customer?.id) {
+            throw new TRPCError({ code: "FORBIDDEN", message: "Unauthorized" });
+          }
         }
 
         const items = await getOrderItems(input.id);
-        return { ...order[0], items };
+        const shippingAddress = order[0].shippingAddressId ? await getAddressById(order[0].shippingAddressId) : null;
+        return { ...order[0], items, shippingAddress };
       }),
 
     create: protectedProcedure
       .input(
-        z.object({
-          subtotal: z.number(),
-          shippingCost: z.number(),
-          taxCost: z.number(),
-          discountAmount: z.number().default(0),
-          total: z.number(),
-          shippingAddressId: z.number().optional(),
-          billingAddressId: z.number().optional(),
-          paymentMethodId: z.number().optional(),
-          items: z.array(
-            z.object({
-              productId: z.number(),
-              variantId: z.number().optional(),
-              quantity: z.number(),
-              customizationData: z.any().optional(),
-              pricePerUnit: z.number(),
-              totalPrice: z.number(),
-            })
-          ),
-        })
+        z
+          .object({
+            shippingAddressId: z.number().int().positive().optional(),
+            // C3: checkout sends the address it collects; it is stored and linked.
+            shippingAddress: shippingAddressSchema.optional(),
+            contactEmail: z.string().trim().email().max(320).optional(),
+            billingAddressId: z.number().int().positive().optional(),
+            // Clear the customer's active cart in the same transaction (C3).
+            fromCart: z.boolean().default(false),
+            items: z
+              .array(
+                z.object({
+                  productId: z.number().int().positive(),
+                  variantId: z.number().int().positive().optional(),
+                  quantity: z.number().int().min(1).max(999),
+                  // M6: bounded, JSON-serialisable customization payload.
+                  customizationData: customizationSchema,
+                })
+              )
+              .min(1)
+              .max(50),
+          })
+          .refine((v) => !!v.shippingAddressId || !!v.shippingAddress, {
+            message: "A shipping address is required",
+            path: ["shippingAddress"],
+          })
       )
       .mutation(async ({ ctx, input }) => {
         const customer = await getOrCreateCustomer(ctx.user.id);
         if (!customer) throw new Error("Failed to create customer");
+        if (input.shippingAddressId) await assertAddressOwned(input.shippingAddressId, customer.id);
+        if (input.billingAddressId) await assertAddressOwned(input.billingAddressId, customer.id);
 
-        const result = await createOrder(customer.id, {
-          subtotal: String(input.subtotal),
-          shippingCost: String(input.shippingCost),
-          taxCost: String(input.taxCost),
-          discountAmount: String(input.discountAmount),
-          total: String(input.total),
+        // Server-side pricing from DB — client money fields do not exist here.
+        const lines = await priceItems(input.items);
+        const totals = computeTotals(lines);
+        const mode = resolvePaymentMode();
+
+        const created = await createOrderWithItems(customer.id, {
+          orderData: {
+            subtotal: formatCents(totals.subtotalCents),
+            shippingCost: formatCents(totals.shippingCents),
+            taxCost: formatCents(totals.taxCents),
+            discountAmount: formatCents(totals.discountCents),
+            total: formatCents(totals.totalCents),
+            billingAddressId: input.billingAddressId,
+            contactEmail: input.contactEmail ?? ctx.user.email ?? null,
+            status: "pending",
+            paymentProvider: mode === "demo" ? "demo" : "square",
+            paymentStatus: "unpaid",
+            notes: mode === "demo" ? "Demo order — no charge made." : undefined,
+          },
           shippingAddressId: input.shippingAddressId,
-          billingAddressId: input.billingAddressId,
-          paymentMethodId: input.paymentMethodId,
-          status: "pending",
+          shippingAddress: input.shippingAddress,
+          clearCart: input.fromCart,
+          items: lines.map((line, i) => ({
+            productId: line.productId,
+            variantId: line.variantId,
+            quantity: line.quantity,
+            customizationData: input.items[i].customizationData ?? null,
+            pricePerUnit: formatCents(line.unitCents),
+            totalPrice: formatCents(line.totalCents),
+          })),
         });
 
-        // Get the created order
-        const orders = await getOrdersByCustomer(customer.id);
-        const newOrder = orders[0];
+        await logAuditAction(ctx.user.id, "CREATE_ORDER", "order", created.id, {
+          items: input.items,
+          totalCents: totals.totalCents,
+          paymentMode: mode,
+        });
 
-        if (newOrder) {
-          // Create order items
-          const orderItems = input.items.map((item) => ({
-            orderId: newOrder.id,
-            productId: item.productId,
-            variantId: item.variantId,
-            quantity: item.quantity,
-            customizationData: item.customizationData,
-            pricePerUnit: String(item.pricePerUnit),
-            totalPrice: String(item.totalPrice),
-          }));
-
-          await createOrderItems(orderItems);
-
-          // Log audit action
-          await logAuditAction(
-            ctx.user.id,
-            "CREATE_ORDER",
-            "order",
-            newOrder.id,
-            { items: input.items }
-          );
-        }
-
-        return newOrder;
+        const rows = await getOrderById(created.id);
+        return { ...rows[0], paymentMode: mode };
       }),
   }),
 
@@ -313,13 +355,16 @@ export const appRouter = router({
       return getOrCreateLoyaltyAccount(customer.id);
     }),
 
-    addPoints: protectedProcedure
-      .input(z.object({ points: z.number().min(1) }))
-      .mutation(async ({ ctx, input }) => {
-        const customer = await getOrCreateCustomer(ctx.user.id);
-        if (!customer) throw new Error("Failed to create customer");
-
-        await addLoyaltyPoints(customer.id, input.points);
+    // Admin-only: customers can no longer award themselves arbitrary points.
+    addPoints: adminProcedure
+      .input(
+        z.object({
+          customerId: z.number().int().positive(),
+          points: z.number().int().min(1).max(100000),
+        })
+      )
+      .mutation(async ({ input }) => {
+        await addLoyaltyPoints(input.customerId, input.points);
         return { success: true };
       }),
   }),
@@ -413,21 +458,8 @@ export const appRouter = router({
       }),
   }),
 
-  // ============================================================================
-  // ADMIN ROUTES
-  // ============================================================================
-  admin: router({
-    auditLogs: adminProcedure
-      .input(
-        z.object({
-          limit: z.number().min(1).max(100).default(50),
-          offset: z.number().min(0).default(0),
-        })
-      )
-      .query(async ({ input }) => {
-        return getAuditLogs(input.limit, input.offset);
-      }),
-  }),
+  admin: adminRouter,
+  ops: opsRouter,
   payment: paymentRouter,
   spinner: spinnerRouter,
   referral: referralRouter,

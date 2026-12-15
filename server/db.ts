@@ -1,7 +1,9 @@
-import { eq, and, desc, asc, like, gte, lte, inArray } from "drizzle-orm";
+import { eq, and, or, desc, asc, like, gte, lte, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   InsertUser,
+  type InsertOrder,
+  type InsertOrderItem,
   users,
   customers,
   products,
@@ -18,8 +20,11 @@ import {
   bundles,
   bundleItems,
   sourcedProducts,
+  addresses,
 } from "../drizzle/schema";
+import { toCents, type PricedLine } from "./pricing";
 import { ENV } from "./_core/env";
+import { TRPCError } from "@trpc/server";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
@@ -129,8 +134,14 @@ export async function getOrCreateCustomer(userId: number) {
     return existing[0];
   }
 
-  // Create new customer
-  await db.insert(customers).values({ userId });
+  // Create new customer. customers.userId is UNIQUE: if a concurrent first
+  // request won the race, fall through and read its row.
+  try {
+    await db.insert(customers).values({ userId });
+  } catch (err: any) {
+    const dup = err?.code === "ER_DUP_ENTRY" || err?.errno === 1062 || err?.cause?.code === "ER_DUP_ENTRY" || err?.cause?.errno === 1062;
+    if (!dup) throw err;
+  }
   const created = await db
     .select()
     .from(customers)
@@ -265,41 +276,186 @@ export async function addCartItem(
   });
 }
 
-export async function removeCartItem(cartItemId: number) {
+/** Returns the cart item only if it belongs to this customer, else null. */
+export async function getOwnedCartItem(cartItemId: number, customerId: number) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
+  const rows = await db
+    .select({ item: cartItems })
+    .from(cartItems)
+    .innerJoin(carts, eq(cartItems.cartId, carts.id))
+    .where(and(eq(cartItems.id, cartItemId), eq(carts.customerId, customerId)))
+    .limit(1);
+  return rows.length > 0 ? rows[0].item : null;
+}
 
+export async function removeCartItem(cartItemId: number, customerId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const owned = await getOwnedCartItem(cartItemId, customerId);
+  if (!owned) throw new Error("Unauthorized");
   return db.delete(cartItems).where(eq(cartItems.id, cartItemId));
 }
 
-export async function updateCartItemQuantity(cartItemId: number, quantity: number) {
+export async function updateCartItemQuantity(
+  cartItemId: number,
+  quantity: number,
+  customerId: number
+) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-
+  const owned = await getOwnedCartItem(cartItemId, customerId);
+  if (!owned) throw new Error("Unauthorized");
   return db
     .update(cartItems)
     .set({ quantity })
     .where(eq(cartItems.id, cartItemId));
 }
 
+/**
+ * Price order/cart lines from the DB. Client money is never consulted.
+ * Validates product exists + active, variant belongs to product.
+ */
+export async function priceItems(
+  items: { productId: number; variantId?: number; quantity: number }[]
+): Promise<PricedLine[]> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const lines: PricedLine[] = [];
+  for (const item of items) {
+    const productRows = await db
+      .select()
+      .from(products)
+      .where(eq(products.id, item.productId))
+      .limit(1);
+    const product = productRows[0];
+    if (!product || product.status !== "active") {
+      // Shopper-facing: BAD_REQUEST so the checkout can show the reason.
+      throw new TRPCError({ code: "BAD_REQUEST", message: `Product ${item.productId} is not available` });
+    }
+    let unitCents = toCents(product.basePrice);
+    let name = product.name;
+    if (item.variantId) {
+      const variantRows = await db
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.id, item.variantId))
+        .limit(1);
+      const variant = variantRows[0];
+      if (!variant || variant.productId !== item.productId) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: `Variant ${item.variantId} does not belong to product ${item.productId}` });
+      }
+      unitCents += toCents(variant.priceModifier);
+      name = `${product.name} (${variant.name})`;
+    }
+    if (unitCents < 0) throw new Error("Invalid product price");
+    lines.push({
+      productId: item.productId,
+      variantId: item.variantId,
+      quantity: item.quantity,
+      unitCents,
+      totalCents: unitCents * item.quantity,
+      name,
+    });
+  }
+  return lines;
+}
+
+export async function assertAddressOwned(addressId: number, customerId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db
+    .select()
+    .from(addresses)
+    .where(and(eq(addresses.id, addressId), eq(addresses.customerId, customerId)))
+    .limit(1);
+  if (rows.length === 0) throw new Error("Unauthorized");
+}
+
 // ============================================================================
 // ORDER QUERIES
 // ============================================================================
 
-export async function createOrder(
+
+export interface ShippingAddressInput {
+  fullName: string;
+  street1: string;
+  street2?: string;
+  city: string;
+  state?: string;
+  postalCode: string;
+  country: string;
+  phone?: string;
+}
+
+/**
+ * C3 + M5: create the order, its items, the shipping address (when given
+ * inline) and clear the customer's active cart in ONE transaction, so a
+ * failure can't leave an order without items or a paid order without a
+ * destination.
+ */
+export async function createOrderWithItems(
   customerId: number,
-  orderData: any
-) {
+  input: {
+    orderData: Omit<InsertOrder, "customerId" | "orderNumber" | "shippingAddressId">;
+    shippingAddressId?: number;
+    shippingAddress?: ShippingAddressInput;
+    items: Omit<InsertOrderItem, "orderId">[];
+    clearCart?: boolean;
+  }
+): Promise<{ id: number; orderNumber: string; shippingAddressId: number }> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-
-  const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-
-  return db.insert(orders).values({
-    customerId,
-    orderNumber,
-    ...orderData,
+  return db.transaction(async (tx) => {
+    let shippingAddressId = input.shippingAddressId;
+    if (!shippingAddressId) {
+      if (!input.shippingAddress) throw new Error("Shipping address is required");
+      const a: any = await tx.insert(addresses).values({ customerId, type: "shipping", ...input.shippingAddress });
+      shippingAddressId = Number(a?.[0]?.insertId ?? 0);
+      if (!shippingAddressId) throw new Error("Address creation failed");
+    }
+    const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+    const result: any = await tx.insert(orders).values({ ...input.orderData, customerId, orderNumber, shippingAddressId });
+    const id = Number(result?.[0]?.insertId ?? 0);
+    if (!id) throw new Error("Order creation failed");
+    await tx.insert(orderItems).values(input.items.map((i) => ({ ...i, orderId: id })));
+    if (input.clearCart) {
+      // Remove only what was ordered: lines added in another tab, or not part
+      // of this order, stay in the cart.
+      const remaining = new Map<string, number>();
+      for (const i of input.items) {
+        const k = i.productId + ":" + (i.variantId ?? "");
+        remaining.set(k, (remaining.get(k) ?? 0) + (i.quantity ?? 1));
+      }
+      const active = await tx.select().from(carts).where(and(eq(carts.customerId, customerId), eq(carts.status, "active")));
+      for (const c of active) {
+        const lines = await tx.select().from(cartItems).where(eq(cartItems.cartId, c.id)).orderBy(asc(cartItems.id));
+        let left = 0;
+        for (const line of lines) {
+          const k = line.productId + ":" + (line.variantId ?? "");
+          const want = remaining.get(k) ?? 0;
+          if (want <= 0) { left++; continue; }
+          if (line.quantity <= want) {
+            await tx.delete(cartItems).where(eq(cartItems.id, line.id));
+            remaining.set(k, want - line.quantity);
+          } else {
+            await tx.update(cartItems).set({ quantity: line.quantity - want }).where(eq(cartItems.id, line.id));
+            remaining.set(k, 0);
+            left++;
+          }
+        }
+        if (left === 0) await tx.update(carts).set({ status: "converted" }).where(eq(carts.id, c.id));
+      }
+    }
+    return { id, orderNumber, shippingAddressId };
   });
+}
+
+export async function getAddressById(addressId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(addresses).where(eq(addresses.id, addressId)).limit(1);
+  return rows[0] ?? null;
 }
 
 export async function getOrdersByCustomer(customerId: number) {
@@ -327,12 +483,6 @@ export async function getOrderItems(orderId: number) {
   return db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
 }
 
-export async function createOrderItems(items: any[]) {
-  const db = await getDb();
-  if (!db) throw new Error("Database not available");
-
-  return db.insert(orderItems).values(items);
-}
 
 // ============================================================================
 // WISHLIST QUERIES
@@ -539,16 +689,30 @@ export async function logAuditAction(
   });
 }
 
-export async function getAuditLogs(limit = 100, offset = 0) {
+export async function getAuditLogs(limit = 100, offset = 0, filter: { action?: string; search?: string } = {}) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-
+  const conds = [];
+  if (filter.action) conds.push(eq(auditLogs.action, filter.action));
+  if (filter.search) {
+    const q = "%" + filter.search.replace(/[%_\\]/g, "") + "%";
+    conds.push(or(like(auditLogs.action, q), like(auditLogs.entityType, q))!);
+  }
   return db
     .select()
     .from(auditLogs)
-    .orderBy(desc(auditLogs.createdAt))
+    .where(conds.length ? and(...conds) : undefined)
+    // id breaks ties between entries sharing a timestamp so paging is stable.
+    .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
     .limit(limit)
     .offset(offset);
+}
+
+export async function getAuditLogActions(): Promise<string[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db.selectDistinct({ action: auditLogs.action }).from(auditLogs).orderBy(asc(auditLogs.action)).limit(200);
+  return rows.map((r) => r.action);
 }
 
 // ============================================================================

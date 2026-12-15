@@ -5,6 +5,7 @@ import { trpc } from "@/lib/trpc";
 import { useLocation } from "wouter";
 import { Loader2, Sparkles, Zap, Heart, Share2 } from "lucide-react";
 import { getLoginUrl } from "@/const";
+import { BRAND } from "@shared/brand";
 
 export default function Home() {
   const { user, loading: authLoading, isAuthenticated } = useAuth();
@@ -22,9 +23,9 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-background">
       {/* Navigation */}
-      <nav className="border-b sticky top-0 bg-background/95 backdrop-blur z-50">
+      <nav className="border-b border-gold/20 sticky top-0 bg-background/90 backdrop-blur z-50">
         <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="text-2xl font-bold">Vibe</div>
+          <div className="flex items-center gap-3"><img src={BRAND.logoDark} alt="Legz and Co" className="h-12 w-auto" /><span className="text-2xl font-bold text-gold-gradient hidden sm:inline">{BRAND.name}</span></div>
           <div className="flex items-center gap-4">
             {isAuthenticated ? (
               <>
@@ -57,32 +58,34 @@ export default function Home() {
         </div>
       </nav>
 
-      {/* Hero Section */}
-      <section className="py-20 md:py-32 border-b">
-        <div className="container mx-auto px-4">
-          <div className="max-w-3xl">
-            <h1 className="text-5xl md:text-6xl font-bold mb-6 leading-tight">
-              Premium Custom Shirts, Crafted for You
-            </h1>
-            <p className="text-xl text-muted-foreground mb-8">
-              Design your perfect shirt with our intuitive customization tools. Fast production, worldwide shipping, and exceptional quality guaranteed.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-4">
-              <Button size="lg" onClick={() => navigate("/products")}>
-                Start Shopping
-              </Button>
-              <Button size="lg" variant="outline">
-                Learn More
-              </Button>
-            </div>
+      {/* Hero Section — premium black/gold, Anatomy of a Tee */}
+      <section className="premium-hero sparkle-field border-b border-gold/20">
+        <div className="container mx-auto px-4 py-20 md:py-28 text-center">
+          <img src={BRAND.logoDark} alt="Legz and Co — diamond crown logo" className="h-36 md:h-48 w-auto mx-auto mb-8 drop-shadow-[0_10px_40px_rgba(212,175,55,0.35)]" />
+          <p className="tracking-[0.35em] uppercase text-xs md:text-sm text-gold-bright mb-4">The Anatomy of a Tee</p>
+          <h1 className="text-5xl md:text-7xl font-bold mb-6 leading-tight text-gold-gradient">
+            {BRAND.tagline}
+          </h1>
+          <p className="text-lg md:text-xl text-muted-foreground mb-10 max-w-2xl mx-auto">
+            Custom apparel &amp; design from Mobile, Alabama. Describe it, generate it, wear it — pressed for the few.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <Button size="lg" onClick={() => navigate("/products")}>
+              Start Shopping
+            </Button>
+            <Button size="lg" variant="outline" className="border-gold/50 text-gold-bright" onClick={() => navigate("/design-generator")}>
+              <Sparkles className="w-4 h-4" /> Design with AI
+            </Button>
           </div>
+          <div className="gold-rule max-w-md mx-auto mt-14" aria-hidden="true" />
+          <p className="mt-6 text-xs tracking-[0.25em] uppercase text-muted-foreground">01 The blank · 02 The ink · 03 The crown · 04 Pressed for the few</p>
         </div>
       </section>
 
       {/* Features Section */}
       <section className="py-16 border-b">
         <div className="container mx-auto px-4">
-          <h2 className="text-3xl font-bold mb-12 text-center">Why Choose Vibe</h2>
+          <h2 className="text-3xl md:text-4xl font-bold mb-12 text-center text-gold-gradient">Why Choose Legz and Co</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             <Card className="p-6">
               <Sparkles className="w-8 h-8 mb-4 text-primary" />
@@ -112,7 +115,7 @@ export default function Home() {
       {/* Featured Products */}
       <section className="py-16 border-b">
         <div className="container mx-auto px-4">
-          <h2 className="text-3xl font-bold mb-12">Featured Products</h2>
+          <h2 className="text-3xl md:text-4xl font-bold mb-12 text-gold-gradient">Featured Products</h2>
 
           {productsLoading ? (
             <div className="flex items-center justify-center py-12">
@@ -157,18 +160,18 @@ export default function Home() {
       </section>
 
       {/* CTA Section */}
-      <section className="py-16 bg-primary text-primary-foreground">
+      <section className="py-20 premium-hero sparkle-field border-y border-gold/20">
         <div className="container mx-auto px-4 text-center">
           <h2 className="text-3xl font-bold mb-4">Ready to Create?</h2>
           <p className="text-lg mb-8 opacity-90">
             Join thousands of customers who have created their perfect custom shirts.
           </p>
           {isAuthenticated ? (
-            <Button size="lg" variant="secondary" onClick={() => navigate("/products")}>
+            <Button size="lg" onClick={() => navigate("/products")}>
               Start Designing
             </Button>
           ) : (
-            <Button size="lg" variant="secondary" onClick={() => (window.location.href = getLoginUrl())}>
+            <Button size="lg" onClick={() => (window.location.href = getLoginUrl())}>
               Sign In to Start
             </Button>
           )}
@@ -176,7 +179,7 @@ export default function Home() {
       </section>
 
       {/* Footer */}
-      <footer className="border-t py-8 bg-muted/50">
+      <footer className="border-t border-gold/20 py-10 bg-black/40">
         <div className="container mx-auto px-4">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
             <div>
@@ -213,7 +216,7 @@ export default function Home() {
             </div>
           </div>
           <div className="border-t pt-8 text-center text-sm text-muted-foreground">
-            <p>&copy; 2026 Vibe. All rights reserved.</p>
+            <img src={BRAND.logoDark} alt="Legz and Co" className="h-16 w-auto mx-auto mb-4" /><p>&copy; 2026 Legz and Co. All rights reserved.</p>
           </div>
         </div>
       </footer>

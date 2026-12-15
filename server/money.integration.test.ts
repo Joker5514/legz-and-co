@@ -1,0 +1,492 @@
+/**
+ * H10: money-path integration tests against a real MySQL/MariaDB built from
+ * the journaled migrations. Each test reproduces an audit finding.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import express from "express";
+import type { AddressInfo } from "net";
+import { createHmac, randomUUID } from "crypto";
+import { eq } from "drizzle-orm";
+import { appRouter } from "./routers";
+import { getDb } from "./db";
+import { handleSquareWebhook } from "./webhook";
+import { requestRefund, isPaymentsPaused, processSquareEvent } from "./payments";
+import { getSettings } from "./opsStore";
+import { getOrCreateCustomer } from "./db";
+import type { TrpcContext } from "./_core/context";
+import {
+  users, products, orders, orderItems, refunds, heldWebhookEvents, processedWebhookEvents, systemSettings, cartItems, addresses, inboxMessages, customers,
+} from "../drizzle/schema";
+
+type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
+let db: Db;
+let server: ReturnType<express.Express["listen"]>;
+let hookUrl = "";
+let customerUser: any;
+let otherUser: any;
+let ownerUser: any;
+let productId = 0;
+
+function ctx(user: any): TrpcContext {
+  return { user, req: { protocol: "https", headers: {}, ip: "127.0.0.1" } as any, res: { cookie() {}, clearCookie() {} } as any };
+}
+const asCustomer = () => appRouter.createCaller(ctx(customerUser));
+const asOther = () => appRouter.createCaller(ctx(otherUser));
+const asOwner = () => appRouter.createCaller(ctx(ownerUser));
+
+async function insertUser(openId: string, role: "user" | "super_admin") {
+  await db.insert(users).values({ openId, name: openId, email: openId + "@example.test", role });
+  const [u] = await db.select().from(users).where(eq(users.openId, openId));
+  return u;
+}
+
+const ADDRESS = { fullName: "Test Buyer", street1: "1 Placeholder St", city: "Mobile", state: "AL", postalCode: "36602", country: "US" };
+
+async function placeOrder(quantity = 2) {
+  return asCustomer().orders.create({ items: [{ productId, quantity }], shippingAddress: ADDRESS, contactEmail: "buyer@example.test" });
+}
+/** Simulates createCheckout having produced a Square payment link. */
+async function linkToSquare(orderId: number) {
+  const squareOrderId = "sq-order-" + orderId + "-" + randomUUID().slice(0, 8);
+  await db.update(orders).set({ paymentProvider: "square", paymentStatus: "awaiting_payment", squareOrderId }).where(eq(orders.id, orderId));
+  return squareOrderId;
+}
+async function getOrder(id: number) {
+  const [o] = await db.select().from(orders).where(eq(orders.id, id));
+  return o;
+}
+async function postEvent(event: any, sign = true) {
+  const body = JSON.stringify(event);
+  const sig = createHmac("sha256", process.env.SQUARE_WEBHOOK_SIGNATURE_KEY!).update(process.env.SQUARE_WEBHOOK_NOTIFICATION_URL! + body).digest("base64");
+  const res = await fetch(hookUrl, { method: "POST", headers: { "content-type": "application/json", ...(sign ? { "x-square-hmacsha256-signature": sig } : {}) }, body });
+  return { status: res.status, json: await res.json().catch(() => ({})) };
+}
+function paymentEvent(squareOrderId: string, amountCents: number, opts: { eventId?: string; paymentId?: string; type?: string } = {}) {
+  return {
+    event_id: opts.eventId ?? randomUUID(),
+    type: opts.type ?? "payment.updated",
+    data: { object: { payment: { id: opts.paymentId ?? "pay-" + squareOrderId, status: "COMPLETED", order_id: squareOrderId, amount_money: { amount: amountCents, currency: "USD" } } } },
+  };
+}
+function refundEvent(refundId: string, paymentId: string, amountCents: number, status = "COMPLETED") {
+  return { event_id: randomUUID(), type: "refund.updated", data: { object: { refund: { id: refundId, payment_id: paymentId, status, amount_money: { amount: amountCents, currency: "USD" } } } } };
+}
+async function setSettings(value: any) {
+  await db.delete(systemSettings).where(eq(systemSettings.key, "ops_settings"));
+  if (value !== null) await db.insert(systemSettings).values({ key: "ops_settings", value: typeof value === "string" ? value : JSON.stringify(value), type: "json" });
+}
+/** Fake Square refunds API for requestRefund. */
+function fakeSquareRefund(status: string, calls: any[]) {
+  return (async (_url: any, init: any) => {
+    const body = JSON.parse(init.body);
+    calls.push(body);
+    return new Response(JSON.stringify({ refund: { id: "rf-" + randomUUID().slice(0, 8), status } }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof fetch;
+}
+
+beforeAll(async () => {
+  const d = await getDb();
+  if (!d) throw new Error("DATABASE_URL not set for integration tests");
+  db = d;
+  customerUser = await insertUser("it-customer", "user");
+  otherUser = await insertUser("it-other", "user");
+  ownerUser = await insertUser("it-owner", "super_admin");
+  const r: any = await db.insert(products).values({ name: "Placeholder Tee", basePrice: "25.00", status: "active", sku: "IT-TEE" });
+  productId = Number(r[0].insertId);
+  const app = express();
+  app.post("/hook", express.raw({ type: "*/*" }), handleSquareWebhook);
+  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", () => resolve()); });
+  hookUrl = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/hook";
+});
+afterAll(async () => {
+  await new Promise((r) => server?.close(r));
+});
+beforeEach(async () => {
+  await setSettings(null); // defaults: payments live, every channel DRAFT
+});
+
+describe("C3: checkout stores the shipping address and clears the cart", () => {
+  it("creates the order server-priced, with a linked address, contact email, and an empty cart", async () => {
+    await asCustomer().cart.addItem({ productId, quantity: 2 });
+    expect((await asCustomer().cart.getItems()).length).toBe(1);
+    const order = await asCustomer().orders.create({ items: [{ productId, quantity: 2 }], shippingAddress: ADDRESS, contactEmail: "buyer@example.test", fromCart: true });
+    const row = await getOrder(order.id);
+    expect(row.total).toBe("64.00"); // 50 + 10 shipping + 4 tax, computed on the server
+    expect(row.shippingAddressId).toBeTruthy();
+    expect(row.contactEmail).toBe("buyer@example.test");
+    const [addr] = await db.select().from(addresses).where(eq(addresses.id, row.shippingAddressId!));
+    expect(addr.street1).toBe(ADDRESS.street1);
+    expect((await asCustomer().cart.getItems()).length).toBe(0);
+    const detail = await asCustomer().orders.getById({ id: order.id });
+    expect(detail.shippingAddress?.postalCode).toBe("36602");
+  });
+
+  it("rejects an unavailable product with a shopper-readable BAD_REQUEST", async () => {
+    await expect(asCustomer().orders.create({ items: [{ productId: 987654, quantity: 1 }], shippingAddress: ADDRESS }))
+      .rejects.toMatchObject({ code: "BAD_REQUEST", message: "Product 987654 is not available" });
+  });
+
+  it("rejects an order without a shipping address", async () => {
+    await expect(asCustomer().orders.create({ items: [{ productId, quantity: 1 }] } as any)).rejects.toThrow(/shipping address/i);
+  });
+
+  it("rejects another customer's saved address", async () => {
+    const mine = await placeOrder(1);
+    const addrId = (await getOrder(mine.id)).shippingAddressId!;
+    await expect(asOther().orders.create({ items: [{ productId, quantity: 1 }], shippingAddressId: addrId })).rejects.toThrow(/Unauthorized/);
+  });
+});
+
+describe("C2: late or duplicate payment events never regress an order", () => {
+  it("marks paid once, ignores the duplicate, and keeps a shipped order shipped", async () => {
+    const order = await placeOrder();
+    const sq = await linkToSquare(order.id);
+    const ev = paymentEvent(sq, 6400);
+    expect((await postEvent(ev)).json.outcome).toBe("marked_paid");
+    let row = await getOrder(order.id);
+    expect([row.status, row.paymentStatus]).toEqual(["confirmed", "paid"]);
+    expect((await postEvent(ev)).json.duplicate).toBe(true);
+
+    await asOwner().admin.orders.updateStatus({ id: order.id, status: "shipped" });
+    // A different, late payment.updated for the same payment (Square sends one on any field change).
+    const late = await postEvent(paymentEvent(sq, 6400));
+    expect(late.status).toBe(200);
+    row = await getOrder(order.id);
+    expect([row.status, row.paymentStatus]).toEqual(["shipped", "paid"]);
+  });
+
+  it("a second completed payment (different payment id) cannot reopen a shipped order", async () => {
+    const order = await placeOrder();
+    const sq = await linkToSquare(order.id);
+    await postEvent(paymentEvent(sq, 6400, { paymentId: "pay-first-" + order.id }));
+    await asOwner().admin.orders.updateStatus({ id: order.id, status: "shipped" });
+    const res = await postEvent(paymentEvent(sq, 6400, { paymentId: "pay-second-" + order.id }));
+    expect(res.json.outcome).toBe("ignored_state");
+    const row = await getOrder(order.id);
+    expect([row.status, row.paymentStatus, row.squarePaymentId]).toEqual(["shipped", "paid", "pay-first-" + order.id]);
+  });
+
+  it("refuses unsigned events and amount mismatches", async () => {
+    const order = await placeOrder();
+    const sq = await linkToSquare(order.id);
+    expect((await postEvent(paymentEvent(sq, 6400), false)).status).toBe(401);
+    expect((await postEvent(paymentEvent(sq, 100))).json.outcome).toBe("amount_mismatch");
+    expect((await getOrder(order.id)).paymentStatus).toBe("awaiting_payment");
+  });
+
+  it("does not move fulfilment backwards from the admin API", async () => {
+    const order = await placeOrder();
+    const sq = await linkToSquare(order.id);
+    await postEvent(paymentEvent(sq, 6400));
+    await asOwner().admin.orders.updateStatus({ id: order.id, status: "shipped" });
+    await expect(asOwner().admin.orders.updateStatus({ id: order.id, status: "processing" })).rejects.toThrow(/forward/);
+  });
+});
+
+describe("C1/H9: kill switch holds events durably and replays them", () => {
+  it("stores the full payload while paused and applies it when the switch is lifted", async () => {
+    const order = await placeOrder();
+    const sq = await linkToSquare(order.id);
+    await asOwner().ops.updateSettings({ paymentsKillSwitch: true });
+    const ev = paymentEvent(sq, 6400);
+    const res = await postEvent(ev);
+    expect(res.json.held).toBe(true);
+    expect((await getOrder(order.id)).paymentStatus).toBe("awaiting_payment");
+    const [held] = await db.select().from(heldWebhookEvents).where(eq(heldWebhookEvents.eventId, ev.event_id));
+    expect(JSON.parse(held.payload).data.object.payment.order_id).toBe(sq);
+    expect((await db.select().from(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, ev.event_id))).length).toBe(0);
+
+    const lifted: any = await asOwner().ops.updateSettings({ paymentsKillSwitch: false });
+    expect(lifted.replay.replayed).toBeGreaterThanOrEqual(1);
+    const row = await getOrder(order.id);
+    expect([row.status, row.paymentStatus]).toEqual(["confirmed", "paid"]);
+    const [after] = await db.select().from(heldWebhookEvents).where(eq(heldWebhookEvents.eventId, ev.event_id));
+    expect(after.status).toBe("replayed");
+    // Square redelivering the same event later is a no-op.
+    expect((await postEvent(ev)).json.duplicate).toBe(true);
+  });
+
+  it("refuses a manual replay while still paused", async () => {
+    await asOwner().ops.updateSettings({ paymentsKillSwitch: true });
+    await expect(asOwner().payment.replayHeldEvents({ confirm: true })).rejects.toThrow(/paused/);
+  });
+
+  it("fails closed when settings are unreadable", async () => {
+    await setSettings("{not json");
+    expect(await isPaymentsPaused()).toBe(true);
+  });
+});
+
+describe("H2: closed orders cannot go back through checkout", () => {
+  it("rejects checkout for a refunded or cancelled order and leaves its state alone", async () => {
+    const order = await placeOrder();
+    await db.update(orders).set({ status: "refunded", paymentStatus: "refunded" }).where(eq(orders.id, order.id));
+    await expect(asCustomer().payment.createCheckout({ orderId: order.id })).rejects.toThrow(/checkout is only available/);
+    expect((await getOrder(order.id)).paymentStatus).toBe("refunded");
+
+    const second = await placeOrder();
+    await asOwner().admin.orders.updateStatus({ id: second.id, status: "cancelled" });
+    await expect(asCustomer().payment.createCheckout({ orderId: second.id })).rejects.toThrow(/Order is cancelled; checkout is only available/);
+  });
+
+  it("still lets a pending order check out (demo mode records, never charges)", async () => {
+    const order = await placeOrder();
+    const res = await asCustomer().payment.createCheckout({ orderId: order.id });
+    expect(res.mode).toBe("demo");
+    expect((await getOrder(order.id)).paymentStatus).toBe("unpaid");
+  });
+});
+
+describe("H1: refunds - remainder, completion-driven status, unique idempotency", () => {
+  async function paidOrder() {
+    const order = await placeOrder();
+    const sq = await linkToSquare(order.id);
+    await postEvent(paymentEvent(sq, 6400, { paymentId: "pay-" + order.id }));
+    return { id: order.id, paymentId: "pay-" + order.id };
+  }
+
+  it("does not mark refunded until Square completes, then refunds the remainder", async () => {
+    const { id, paymentId } = await paidOrder();
+    const calls: any[] = [];
+    const first = await requestRefund({ orderId: id, amountCents: 2000 }, { fetchFn: fakeSquareRefund("PENDING", calls) });
+    expect((await getOrder(id)).paymentStatus).toBe("paid"); // pending refund changes nothing yet
+    await postEvent(refundEvent(first.refundId, paymentId, 2000));
+    let row = await getOrder(id);
+    expect([row.paymentStatus, row.refundedCents]).toEqual(["partially_refunded", 2000]);
+
+    await expect(requestRefund({ orderId: id, amountCents: 5000 }, { fetchFn: fakeSquareRefund("COMPLETED", calls) })).rejects.toThrow(/remaining/);
+    await requestRefund({ orderId: id }, { fetchFn: fakeSquareRefund("COMPLETED", calls) }); // full remainder = 4400
+    row = await getOrder(id);
+    expect([row.status, row.paymentStatus, row.refundedCents]).toEqual(["refunded", "refunded", 6400]);
+    expect(calls.map((c) => c.amount_money.amount)).toEqual([2000, 4400]);
+  });
+
+  it("uses a different idempotency key for two equal partial refunds", async () => {
+    const { id } = await paidOrder();
+    const calls: any[] = [];
+    await requestRefund({ orderId: id, amountCents: 1000 }, { fetchFn: fakeSquareRefund("COMPLETED", calls) });
+    await requestRefund({ orderId: id, amountCents: 1000 }, { fetchFn: fakeSquareRefund("COMPLETED", calls) });
+    expect(calls[0].idempotency_key).not.toBe(calls[1].idempotency_key);
+    expect((await getOrder(id)).refundedCents).toBe(2000);
+  });
+
+  it("a late payment.updated after a full refund leaves the order refunded (C2)", async () => {
+    const { id, paymentId } = await paidOrder();
+    await requestRefund({ orderId: id }, { fetchFn: fakeSquareRefund("COMPLETED", []) });
+    const [o] = await db.select().from(orders).where(eq(orders.id, id));
+    await postEvent(paymentEvent(o.squareOrderId!, 6400, { paymentId }));
+    const row = await getOrder(id);
+    expect([row.status, row.paymentStatus]).toEqual(["refunded", "refunded"]);
+  });
+
+  it("records a refund issued in the Square dashboard", async () => {
+    const { id, paymentId } = await paidOrder();
+    await postEvent(refundEvent("rf-dashboard-" + id, paymentId, 6400));
+    const rows = await db.select().from(refunds).where(eq(refunds.orderId, id));
+    expect(rows).toHaveLength(1);
+    expect((await getOrder(id)).paymentStatus).toBe("refunded");
+  });
+
+  it("is owner-only", async () => {
+    const { id } = await paidOrder();
+    await expect(asCustomer().payment.refundPayment({ orderId: id })).rejects.toThrow();
+  });
+});
+
+describe("H5: website chat respects DRAFT/OFF", () => {
+  it("returns a holding reply in the default DRAFT mode and queues the AI answer for approval", async () => {
+    const res = await asCustomer().ops.chat({ sessionId: "it-session-1", message: "How much is shipping?" });
+    expect(res.held).toBe(true);
+    expect(res.reply).toMatch(/owner reviews website chats/);
+    const rows = await db.select().from(inboxMessages).where(eq(inboxMessages.channel, "website"));
+    expect(rows.some((r) => r.status === "awaiting_approval" && (r.aiReply ?? "").length > 0)).toBe(true);
+  });
+
+  it("answers directly only when the owner switches the website to AUTO", async () => {
+    await asOwner().ops.updateSettings({ modes: { website: "auto" } });
+    const res = await asCustomer().ops.chat({ sessionId: "it-session-2", message: "How much is shipping?" });
+    expect(res.held).toBe(false);
+    expect(res.reply).toMatch(/Shipping/);
+  });
+});
+
+describe("H6/L5: owner data and access", () => {
+  it("serves real orders to the owner and forbids customers", async () => {
+    const order = await placeOrder();
+    const list = await asOwner().admin.orders.list({ search: String(order.id), limit: 50, offset: 0 });
+    expect(list.rows.some((r) => r.id === order.id)).toBe(true);
+    const detail = await asOwner().admin.orders.get({ id: order.id });
+    expect(detail.shippingAddress?.city).toBe("Mobile");
+    const summary = await asOwner().admin.summary();
+    expect(summary.totalOrders).toBeGreaterThan(0);
+    await expect(asCustomer().admin.orders.list({ limit: 50, offset: 0 })).rejects.toThrow();
+    // L5: the owner can open a customer's order through orders.getById.
+    expect((await asOwner().orders.getById({ id: order.id })).id).toBe(order.id);
+    await expect(asOther().orders.getById({ id: order.id })).rejects.toThrow(/Unauthorized/);
+  });
+});
+
+describe("M5: foreign keys are enforced", () => {
+  /** Resolves to the MySQL errno of the (possibly wrapped) error. */
+  async function errnoOf(p: Promise<unknown>): Promise<number | undefined> {
+    try { await p; return undefined; } catch (err: any) {
+      for (let e = err, i = 0; e && i < 5; e = e.cause, i++) if (typeof e.errno === "number") return e.errno;
+      return -1;
+    }
+  }
+  it("rejects an order item that points at a missing order", async () => {
+    // 1452 = ER_NO_REFERENCED_ROW_2: the FK itself rejected the row (not a typo or other insert error).
+    expect(await errnoOf(db.insert(orderItems).values({ orderId: 999999, productId, quantity: 1, pricePerUnit: "1.00", totalPrice: "1.00" }))).toBe(1452);
+    // and a cart item for a missing cart
+    expect(await errnoOf(db.insert(cartItems).values({ cartId: 999999, productId, quantity: 1, priceAtTime: "1.00" }))).toBe(1452);
+  });
+});
+
+async function paidOrderFor(quantity = 2) {
+  const order = await placeOrder(quantity);
+  const sq = await linkToSquare(order.id);
+  await postEvent(paymentEvent(sq, 6400, { paymentId: "pay-" + order.id }));
+  return { id: order.id, paymentId: "pay-" + order.id, squareOrderId: sq };
+}
+const respond = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+describe("PR #5 review fixes: webhook retries", () => {
+  it("a transient Square order lookup failure throws (Square retries) and is not recorded as processed", async () => {
+    const ev = paymentEvent("sq-unknown-" + randomUUID().slice(0, 8), 6400);
+    const unavailable = (async () => respond(503, {})) as unknown as typeof fetch;
+    await expect(processSquareEvent(db, ev, { fetchFn: unavailable })).rejects.toThrow(/will retry/);
+    const offline = (async () => { throw new Error("ECONNRESET"); }) as unknown as typeof fetch;
+    await expect(processSquareEvent(db, ev, { fetchFn: offline })).rejects.toThrow(/will retry/);
+    expect(await db.select().from(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, ev.event_id))).toHaveLength(0);
+    // Only a confirmed-missing order (404) is acknowledged without retry.
+    const missing = (async () => respond(404, {})) as unknown as typeof fetch;
+    expect(await processSquareEvent(db, ev, { fetchFn: missing })).toBe("order_not_found");
+    expect(await db.select().from(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, ev.event_id))).toHaveLength(1);
+  });
+
+  it("a second, different payment for an already-paid order is not applied", async () => {
+    const { id, squareOrderId } = await paidOrderFor();
+    const res = await postEvent(paymentEvent(squareOrderId, 6400, { paymentId: "pay-second-" + id }));
+    expect(res.json.outcome).toBe("ignored_state");
+    expect((await getOrder(id)).squarePaymentId).toBe("pay-" + id);
+  });
+});
+
+describe("PR #5 review fixes: refund safety", () => {
+  it("an ambiguous Square failure keeps the reservation; the retry reuses the original idempotency key", async () => {
+    const { id } = await paidOrderFor();
+    const calls: any[] = [];
+    const timeout = (async (_u: any, init: any) => { calls.push(JSON.parse(init.body)); throw new Error("socket timeout"); }) as unknown as typeof fetch;
+    await expect(requestRefund({ orderId: id, amountCents: 1500 }, { fetchFn: timeout })).rejects.toThrow(/did not confirm/);
+    let rows = await db.select().from(refunds).where(eq(refunds.orderId, id));
+    expect(rows.map((r) => r.status)).toEqual(["pending"]);
+    // A different amount is refused while the first attempt is unconfirmed (no Square call made).
+    await expect(requestRefund({ orderId: id, amountCents: 999 }, { fetchFn: fakeSquareRefund("COMPLETED", calls) })).rejects.toThrow(/unconfirmed refund of 1500/);
+    await requestRefund({ orderId: id }, { fetchFn: fakeSquareRefund("COMPLETED", calls) });
+    expect(calls).toHaveLength(2);
+    expect(calls[1].idempotency_key).toBe(calls[0].idempotency_key);
+    expect(calls[1].amount_money.amount).toBe(1500);
+    rows = await db.select().from(refunds).where(eq(refunds.orderId, id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe("completed");
+    expect((await getOrder(id)).refundedCents).toBe(1500);
+  });
+
+  it("a definitive Square rejection (4xx) releases the reservation", async () => {
+    const { id } = await paidOrderFor();
+    const reject = (async () => respond(400, { errors: [{ code: "INVALID_REQUEST_ERROR" }] })) as unknown as typeof fetch;
+    await expect(requestRefund({ orderId: id, amountCents: 500 }, { fetchFn: reject })).rejects.toThrow(/rejected/);
+    const rows = await db.select().from(refunds).where(eq(refunds.orderId, id));
+    expect(rows.map((r) => r.status)).toEqual(["failed"]);
+    await requestRefund({ orderId: id }, { fetchFn: fakeSquareRefund("COMPLETED", []) }); // full 6400 still refundable
+    expect((await getOrder(id)).refundedCents).toBe(6400);
+  });
+
+  it("a refund webhook that lands before the write-back attaches to the reserved row (no double reservation)", async () => {
+    const { id, paymentId } = await paidOrderFor();
+    const squareRefundId = "rf-race-" + id;
+    const racing = (async () => {
+      const hook = await postEvent(refundEvent(squareRefundId, paymentId, 2500, "COMPLETED"));
+      expect(hook.status).toBe(200);
+      return respond(200, { refund: { id: squareRefundId, status: "PENDING" } });
+    }) as unknown as typeof fetch;
+    await requestRefund({ orderId: id, amountCents: 2500 }, { fetchFn: racing });
+    const rows = await db.select().from(refunds).where(eq(refunds.orderId, id));
+    expect(rows).toHaveLength(1);
+    expect([rows[0].squareRefundId, rows[0].status]).toEqual([squareRefundId, "completed"]); // PENDING response did not regress it
+    const o = await getOrder(id);
+    expect([o.paymentStatus, o.refundedCents]).toEqual(["partially_refunded", 2500]);
+  });
+});
+
+describe("PR #5 review fixes: orders, settings, customers", () => {
+  it("cannot cancel an order while its Square checkout link is live", async () => {
+    const order = await placeOrder();
+    await linkToSquare(order.id);
+    await expect(asOwner().admin.orders.updateStatus({ id: order.id, status: "cancelled" })).rejects.toThrow(/checkout link is live/);
+    expect((await getOrder(order.id)).status).toBe("pending");
+  });
+
+  it("writes the audit row with the status change, and the audit log can be filtered", async () => {
+    const order = await placeOrder();
+    await asOwner().admin.orders.updateStatus({ id: order.id, status: "cancelled" });
+    const logs = await asOwner().admin.auditLogs({ limit: 50, offset: 0, action: "UPDATE_ORDER_STATUS" });
+    const mine = logs.find((l) => l.entityId === order.id);
+    // MariaDB stores JSON as LONGTEXT (string); MySQL 8 returns an object.
+    const changes = typeof mine?.changes === "string" ? JSON.parse(mine.changes) : mine?.changes;
+    expect(changes).toEqual({ from: "pending", to: "cancelled" });
+    expect(logs.every((l) => l.action === "UPDATE_ORDER_STATUS")).toBe(true);
+    expect(await asOwner().admin.auditLogActions()).toContain("UPDATE_ORDER_STATUS");
+  });
+
+  it("order search treats only an all-digit term as an order id", async () => {
+    const order = await placeOrder();
+    const list = await asOwner().admin.orders.list({ search: "nobody" + order.id + "@nowhere.test", limit: 50, offset: 0 });
+    expect(list.rows.some((r) => r.id === order.id)).toBe(false);
+    const byId = await asOwner().admin.orders.list({ search: "#" + order.id, limit: 50, offset: 0 });
+    expect(byId.rows.some((r) => r.id === order.id)).toBe(true);
+  });
+
+  it("an empty ops_settings row fails closed", async () => {
+    await setSettings("");
+    expect(await isPaymentsPaused()).toBe(true);
+  });
+
+  it("mistyped or array settings fail closed (AI off, payments paused)", async () => {
+    await setSettings({ settingsVersion: 2, aiEnabled: "false", paymentsKillSwitch: false, modes: { website: "auto" } });
+    let s = await getSettings();
+    expect([s.aiEnabled, s.paymentsKillSwitch, s.modes.website]).toEqual([false, true, "draft"]);
+    await setSettings([]);
+    expect(await isPaymentsPaused()).toBe(true);
+    await setSettings({ settingsVersion: 2, modes: { website: "yes" } });
+    s = await getSettings();
+    expect(s.paymentsKillSwitch).toBe(true);
+  });
+
+  it("legacy settings with website/phone AUTO are downgraded to DRAFT until the owner opts in again", async () => {
+    await setSettings({ modes: { website: "auto", phone: "auto", email: "auto" } });
+    const legacy = await getSettings();
+    expect([legacy.modes.website, legacy.modes.phone, legacy.modes.email]).toEqual(["draft", "draft", "auto"]);
+    await asOwner().ops.updateSettings({ modes: { website: "auto" } });
+    expect((await getSettings()).modes.website).toBe("auto");
+  });
+
+  it("checkout from the cart removes only the ordered quantity", async () => {
+    const buyer = await insertUser("it-cart-" + randomUUID().slice(0, 6), "user");
+    const asBuyer = () => appRouter.createCaller(ctx(buyer));
+    const r: any = await db.insert(products).values({ name: "Second Placeholder", basePrice: "10.00", status: "active", sku: "IT-2-" + randomUUID().slice(0, 6) });
+    const otherProduct = Number(r[0].insertId);
+    await asBuyer().cart.addItem({ productId, quantity: 3 });
+    await asBuyer().cart.addItem({ productId: otherProduct, quantity: 1 });
+    await asBuyer().orders.create({ items: [{ productId, quantity: 1 }], shippingAddress: ADDRESS, fromCart: true });
+    const left = await asBuyer().cart.getItems();
+    expect(left.map((i: any) => [i.productId, i.quantity]).sort()).toEqual([[productId, 2], [otherProduct, 1]].sort());
+  });
+
+  it("concurrent first requests create exactly one customer row", async () => {
+    const u = await insertUser("it-race-" + randomUUID().slice(0, 6), "user");
+    const [a, b, c] = await Promise.all([getOrCreateCustomer(u.id), getOrCreateCustomer(u.id), getOrCreateCustomer(u.id)]);
+    expect(new Set([a!.id, b!.id, c!.id]).size).toBe(1);
+    expect(await db.select().from(customers).where(eq(customers.userId, u.id))).toHaveLength(1);
+  });
+});

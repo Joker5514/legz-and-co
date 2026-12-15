@@ -5,6 +5,7 @@ import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { lazy, Suspense } from "react";
+import SignInUnavailableNotice from "./components/SignInUnavailableNotice";
 
 // Eagerly loaded (critical path)
 import Home from "./pages/Home";
@@ -37,6 +38,10 @@ const AdminFulfillment = lazy(() => import("./pages/admin/Fulfillment"));
 const AdminAnalytics = lazy(() => import("./pages/admin/Analytics"));
 const AdminAuditLogs = lazy(() => import("./pages/admin/AuditLogs"));
 const AdminMarketplace = lazy(() => import("./pages/admin/Marketplace"));
+const CommandCenter = lazy(() => import("./pages/admin/CommandCenter"));
+const Reviews = lazy(() => import("./pages/Reviews"));
+import ChatWidget from "./components/ChatWidget";
+import DesignChat from "./components/DesignChat";
 
 function Router() {
   return (
@@ -48,6 +53,7 @@ function Router() {
         <Route path={"/products/:productId"} component={ProductDetail} />
         <Route path={"/cart"} component={Cart} />
         <Route path={"/checkout"} component={Checkout} />
+        <Route path={"/order-confirmation/:id"} component={OrderConfirmation} />
         <Route path={"/order-confirmation"} component={OrderConfirmation} />
         <Route path={"/orders"} component={OrderHistory} />
         <Route path={"/orders/:orderId"} component={OrderDetail} />
@@ -57,6 +63,7 @@ function Router() {
         <Route path={"/dashboard"} component={CustomerDashboard} />
         <Route path={"/wishlist"} component={Wishlist} />
         <Route path={"/support"} component={SupportCenter} />
+        <Route path={"/reviews"} component={Reviews} />
 
         {/* Customization & AI */}
         <Route path={"/customize/:productId"} component={ProductCustomizer} />
@@ -71,6 +78,7 @@ function Router() {
         <Route path={"/spinner"} component={SpinnerWheelPage} />
 
         {/* Admin */}
+        <Route path={"/admin/command-center"} component={CommandCenter} />
         <Route path={"/admin"} component={AdminDashboard} />
         <Route path={"/admin/orders"} component={AdminOrders} />
         <Route path={"/admin/customers"} component={AdminCustomers} />
@@ -88,19 +96,22 @@ function Router() {
 }
 
 // NOTE: About Theme
-// - Default theme is "light" to match Ruby Purple / Gold brand palette
+// - Premium black/gold theme matching the diamond-crown logo (dark in both modes)
 // - To enable dark mode toggle, uncomment `switchable` and use `useTheme` hook
 
 function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider
-        defaultTheme="light"
+        defaultTheme="dark"
         // switchable
       >
         <TooltipProvider>
           <Toaster />
+          <SignInUnavailableNotice />
           <Router />
+          <ChatWidget />
+          <DesignChat />
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>

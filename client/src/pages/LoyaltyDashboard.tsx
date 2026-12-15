@@ -29,7 +29,7 @@ export default function LoyaltyDashboard() {
   const currentTier = tiers.find((t) => t.name === loyalty?.tier) || tiers[0];
 
   const handleCopyReferralCode = () => {
-    const code = `VIBE${user?.id || "2024"}`;
+    const code = `LEGZ${user?.id || "2024"}`;
     navigator.clipboard.writeText(code);
     setIsCopied(true);
     toast.success("Referral code copied!");
@@ -170,7 +170,7 @@ export default function LoyaltyDashboard() {
                     <div className="flex gap-2">
                       <Input
                         readOnly
-                        value={`VIBE${user?.id || "2024"}`}
+                        value={`LEGZ${user?.id || "2024"}`}
                         className="font-mono"
                       />
                       <Button

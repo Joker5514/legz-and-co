@@ -40,8 +40,8 @@ export default function OrderHistory() {
           {orders.map((order) => {
             const statusColor = order.status === 'delivered' ? 'bg-green-100 text-green-800' :
               order.status === 'shipped' ? 'bg-blue-100 text-blue-800' :
-              order.status === 'processing' ? 'bg-yellow-100 text-yellow-800' :
-              'bg-gray-100 text-gray-800';
+              order.status === 'processing' ? 'bg-amber-500/15 text-amber-300' :
+              'bg-white/10 text-neutral-300';
             
             const statusText = order.status ? order.status.charAt(0).toUpperCase() + order.status.slice(1) : 'Unknown';
             const totalAmount = typeof order.total === 'string' ? parseFloat(order.total) : (typeof order.total === 'number' ? order.total : 0);
@@ -64,7 +64,8 @@ export default function OrderHistory() {
                       {new Date(order.createdAt).toLocaleDateString()}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      {order.status === 'delivered' ? 'Delivered' : 'In Transit'}
+                      {/* M8: say what the order actually is, not "In Transit" for everything */}
+                      {({ pending: order.paymentStatus === 'awaiting_payment' ? 'Awaiting payment' : 'Not paid yet', confirmed: 'Paid - queued for production', processing: 'In production', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled', refunded: 'Refunded' } as Record<string, string>)[order.status ?? 'pending'] ?? order.status}
                     </p>
                   </div>
                   <div className="text-right">

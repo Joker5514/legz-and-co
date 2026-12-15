@@ -10,6 +10,7 @@ import {
   json,
   longtext,
   datetime,
+  index,
 } from "drizzle-orm/mysql-core";
 
 /**
@@ -36,7 +37,8 @@ export type InsertUser = typeof users.$inferInsert;
  */
 export const customers = mysqlTable("customers", {
   id: int("id").autoincrement().primaryKey(),
-  userId: int("userId").notNull(),
+  // One customer row per user: getOrCreateCustomer races cannot duplicate it.
+  userId: int("userId").notNull().unique().references(() => users.id, { onDelete: "cascade" }),
   phone: varchar("phone", { length: 20 }),
   dateOfBirth: datetime("dateOfBirth"),
   preferredLanguage: varchar("preferredLanguage", { length: 10 }).default("en"),
@@ -74,7 +76,7 @@ export type InsertProduct = typeof products.$inferInsert;
  */
 export const productVariants = mysqlTable("productVariants", {
   id: int("id").autoincrement().primaryKey(),
-  productId: int("productId").notNull(),
+  productId: int("productId").notNull().references(() => products.id, { onDelete: "cascade" }),
   name: varchar("name", { length: 100 }).notNull(),
   color: varchar("color", { length: 50 }),
   size: varchar("size", { length: 50 }),
@@ -94,7 +96,7 @@ export type InsertProductVariant = typeof productVariants.$inferInsert;
  */
 export const sourcedProducts = mysqlTable("sourcedProducts", {
   id: int("id").autoincrement().primaryKey(),
-  productId: int("productId").notNull(),
+  productId: int("productId").notNull().references(() => products.id, { onDelete: "cascade" }),
   sourceUrl: varchar("sourceUrl", { length: 500 }).notNull(),
   sourceMarketplace: varchar("sourceMarketplace", { length: 100 }).notNull(),
   sourceCost: decimal("sourceCost", { precision: 10, scale: 2 }).notNull(),
@@ -117,7 +119,7 @@ export type InsertSourcedProduct = typeof sourcedProducts.$inferInsert;
  */
 export const addresses = mysqlTable("addresses", {
   id: int("id").autoincrement().primaryKey(),
-  customerId: int("customerId").notNull(),
+  customerId: int("customerId").notNull().references(() => customers.id, { onDelete: "cascade" }),
   type: mysqlEnum("type", ["shipping", "billing", "both"]).notNull(),
   fullName: varchar("fullName", { length: 255 }).notNull(),
   street1: varchar("street1", { length: 255 }).notNull(),
@@ -140,7 +142,7 @@ export type InsertAddress = typeof addresses.$inferInsert;
  */
 export const paymentMethods = mysqlTable("paymentMethods", {
   id: int("id").autoincrement().primaryKey(),
-  customerId: int("customerId").notNull(),
+  customerId: int("customerId").notNull().references(() => customers.id, { onDelete: "cascade" }),
   type: mysqlEnum("type", ["card", "bank_account", "digital_wallet"]).notNull(),
   provider: varchar("provider", { length: 100 }).notNull(),
   providerPaymentMethodId: varchar("providerPaymentMethodId", { length: 255 }).notNull(),
@@ -160,7 +162,7 @@ export type InsertPaymentMethod = typeof paymentMethods.$inferInsert;
  */
 export const carts = mysqlTable("carts", {
   id: int("id").autoincrement().primaryKey(),
-  customerId: int("customerId").notNull(),
+  customerId: int("customerId").notNull().references(() => customers.id, { onDelete: "cascade" }),
   status: mysqlEnum("status", ["active", "abandoned", "converted"]).default("active"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -174,9 +176,9 @@ export type InsertCart = typeof carts.$inferInsert;
  */
 export const cartItems = mysqlTable("cartItems", {
   id: int("id").autoincrement().primaryKey(),
-  cartId: int("cartId").notNull(),
-  productId: int("productId").notNull(),
-  variantId: int("variantId"),
+  cartId: int("cartId").notNull().references(() => carts.id, { onDelete: "cascade" }),
+  productId: int("productId").notNull().references(() => products.id, { onDelete: "cascade" }),
+  variantId: int("variantId").references(() => productVariants.id, { onDelete: "set null" }),
   quantity: int("quantity").notNull().default(1),
   customizationData: json("customizationData"),
   priceAtTime: decimal("priceAtTime", { precision: 10, scale: 2 }).notNull(),
@@ -192,9 +194,9 @@ export type InsertCartItem = typeof cartItems.$inferInsert;
  */
 export const wishlists = mysqlTable("wishlists", {
   id: int("id").autoincrement().primaryKey(),
-  customerId: int("customerId").notNull(),
-  productId: int("productId").notNull(),
-  variantId: int("variantId"),
+  customerId: int("customerId").notNull().references(() => customers.id, { onDelete: "cascade" }),
+  productId: int("productId").notNull().references(() => products.id, { onDelete: "cascade" }),
+  variantId: int("variantId").references(() => productVariants.id, { onDelete: "set null" }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
@@ -206,7 +208,7 @@ export type InsertWishlist = typeof wishlists.$inferInsert;
  */
 export const orders = mysqlTable("orders", {
   id: int("id").autoincrement().primaryKey(),
-  customerId: int("customerId").notNull(),
+  customerId: int("customerId").notNull().references(() => customers.id, { onDelete: "restrict" }),
   orderNumber: varchar("orderNumber", { length: 50 }).unique().notNull(),
   status: mysqlEnum("status", [
     "pending",
@@ -222,13 +224,27 @@ export const orders = mysqlTable("orders", {
   taxCost: decimal("taxCost", { precision: 10, scale: 2 }).notNull(),
   discountAmount: decimal("discountAmount", { precision: 10, scale: 2 }).default("0"),
   total: decimal("total", { precision: 10, scale: 2 }).notNull(),
-  shippingAddressId: int("shippingAddressId"),
-  billingAddressId: int("billingAddressId"),
-  paymentMethodId: int("paymentMethodId"),
+  shippingAddressId: int("shippingAddressId").references(() => addresses.id, { onDelete: "set null" }),
+  billingAddressId: int("billingAddressId").references(() => addresses.id, { onDelete: "set null" }),
+  paymentMethodId: int("paymentMethodId").references(() => paymentMethods.id, { onDelete: "set null" }),
+  // Square payment tracking (see drizzle/0002_legz_square.sql)
+  paymentProvider: varchar("paymentProvider", { length: 50 }),
+  paymentStatus: varchar("paymentStatus", { length: 50 }).default("unpaid"),
+  squarePaymentId: varchar("squarePaymentId", { length: 255 }),
+  squarePaymentLinkId: varchar("squarePaymentLinkId", { length: 255 }),
+  squareOrderId: varchar("squareOrderId", { length: 255 }),
+  squareCheckoutUrl: text("squareCheckoutUrl"),
+  contactEmail: varchar("contactEmail", { length: 320 }),
+  refundedCents: int("refundedCents").notNull().default(0),
+  paidAt: timestamp("paidAt"),
   notes: text("notes"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-});
+}, (t) => [
+  index("orders_squareOrderId_idx").on(t.squareOrderId),
+  index("orders_squarePaymentId_idx").on(t.squarePaymentId),
+  index("orders_status_idx").on(t.status, t.paymentStatus),
+]);
 
 export type Order = typeof orders.$inferSelect;
 export type InsertOrder = typeof orders.$inferInsert;
@@ -238,9 +254,9 @@ export type InsertOrder = typeof orders.$inferInsert;
  */
 export const orderItems = mysqlTable("orderItems", {
   id: int("id").autoincrement().primaryKey(),
-  orderId: int("orderId").notNull(),
-  productId: int("productId").notNull(),
-  variantId: int("variantId"),
+  orderId: int("orderId").notNull().references(() => orders.id, { onDelete: "cascade" }),
+  productId: int("productId").notNull().references(() => products.id, { onDelete: "restrict" }),
+  variantId: int("variantId").references(() => productVariants.id, { onDelete: "set null" }),
   quantity: int("quantity").notNull(),
   customizationData: json("customizationData"),
   pricePerUnit: decimal("pricePerUnit", { precision: 10, scale: 2 }).notNull(),
@@ -256,7 +272,7 @@ export type InsertOrderItem = typeof orderItems.$inferInsert;
  */
 export const fulfillments = mysqlTable("fulfillments", {
   id: int("id").autoincrement().primaryKey(),
-  orderId: int("orderId").notNull(),
+  orderId: int("orderId").notNull().references(() => orders.id, { onDelete: "cascade" }),
   status: mysqlEnum("status", ["pending", "processing", "shipped", "delivered", "failed"]).default("pending"),
   trackingNumber: varchar("trackingNumber", { length: 100 }),
   carrier: varchar("carrier", { length: 100 }),
@@ -274,7 +290,7 @@ export type InsertFulfillment = typeof fulfillments.$inferInsert;
  */
 export const referrals = mysqlTable("referrals", {
   id: int("id").autoincrement().primaryKey(),
-  referrerId: int("referrerId").notNull(),
+  referrerId: int("referrerId").notNull().references(() => customers.id, { onDelete: "cascade" }),
   refereeId: int("refereeId"),
   referralCode: varchar("referralCode", { length: 50 }).unique().notNull(),
   referralLink: varchar("referralLink", { length: 500 }),
@@ -296,7 +312,7 @@ export type InsertReferral = typeof referrals.$inferInsert;
  */
 export const loyaltyAccounts = mysqlTable("loyaltyAccounts", {
   id: int("id").autoincrement().primaryKey(),
-  customerId: int("customerId").notNull().unique(),
+  customerId: int("customerId").notNull().unique().references(() => customers.id, { onDelete: "cascade" }),
   currentPoints: int("currentPoints").default(0),
   lifetimePoints: int("lifetimePoints").default(0),
   tier: mysqlEnum("tier", ["bronze", "silver", "gold", "platinum"]).default("bronze"),
@@ -346,7 +362,7 @@ export type InsertSpinnerWheel = typeof spinnerWheels.$inferInsert;
  */
 export const spinnerSegments = mysqlTable("spinnerSegments", {
   id: int("id").autoincrement().primaryKey(),
-  wheelId: int("wheelId").notNull(),
+  wheelId: int("wheelId").notNull().references(() => spinnerWheels.id, { onDelete: "cascade" }),
   rewardType: varchar("rewardType", { length: 100 }).notNull(),
   rewardValue: decimal("rewardValue", { precision: 10, scale: 2 }),
   rewardDescription: varchar("rewardDescription", { length: 255 }),
@@ -364,9 +380,9 @@ export type InsertSpinnerSegment = typeof spinnerSegments.$inferInsert;
  */
 export const spinnerSpins = mysqlTable("spinnerSpins", {
   id: int("id").autoincrement().primaryKey(),
-  customerId: int("customerId").notNull(),
-  wheelId: int("wheelId").notNull(),
-  segmentId: int("segmentId").notNull(),
+  customerId: int("customerId").notNull().references(() => customers.id, { onDelete: "cascade" }),
+  wheelId: int("wheelId").notNull().references(() => spinnerWheels.id, { onDelete: "cascade" }),
+  segmentId: int("segmentId").notNull().references(() => spinnerSegments.id, { onDelete: "cascade" }),
   rewardClaimed: boolean("rewardClaimed").default(false),
   claimedAt: timestamp("claimedAt"),
   expiresAt: timestamp("expiresAt"),
@@ -399,9 +415,9 @@ export type InsertBundle = typeof bundles.$inferInsert;
  */
 export const bundleItems = mysqlTable("bundleItems", {
   id: int("id").autoincrement().primaryKey(),
-  bundleId: int("bundleId").notNull(),
-  productId: int("productId").notNull(),
-  variantId: int("variantId"),
+  bundleId: int("bundleId").notNull().references(() => bundles.id, { onDelete: "cascade" }),
+  productId: int("productId").notNull().references(() => products.id, { onDelete: "cascade" }),
+  variantId: int("variantId").references(() => productVariants.id, { onDelete: "set null" }),
   quantity: int("quantity").default(1),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
@@ -414,7 +430,7 @@ export type InsertBundleItem = typeof bundleItems.$inferInsert;
  */
 export const customDesigns = mysqlTable("customDesigns", {
   id: int("id").autoincrement().primaryKey(),
-  customerId: int("customerId").notNull(),
+  customerId: int("customerId").notNull().references(() => customers.id, { onDelete: "cascade" }),
   name: varchar("name", { length: 255 }),
   designData: longtext("designData").notNull(),
   imageUrl: varchar("imageUrl", { length: 500 }),
@@ -431,7 +447,7 @@ export type InsertCustomDesign = typeof customDesigns.$inferInsert;
  */
 export const supportTickets = mysqlTable("supportTickets", {
   id: int("id").autoincrement().primaryKey(),
-  customerId: int("customerId").notNull(),
+  customerId: int("customerId").references(() => customers.id, { onDelete: "set null" }),
   ticketNumber: varchar("ticketNumber", { length: 50 }).unique().notNull(),
   subject: varchar("subject", { length: 255 }).notNull(),
   description: longtext("description").notNull(),
@@ -454,7 +470,7 @@ export type InsertSupportTicket = typeof supportTickets.$inferInsert;
  */
 export const ticketMessages = mysqlTable("ticketMessages", {
   id: int("id").autoincrement().primaryKey(),
-  ticketId: int("ticketId").notNull(),
+  ticketId: int("ticketId").notNull().references(() => supportTickets.id, { onDelete: "cascade" }),
   authorId: int("authorId"),
   authorType: mysqlEnum("authorType", ["customer", "admin", "ai"]).notNull(),
   message: longtext("message").notNull(),
@@ -498,6 +514,11 @@ export const socialPosts = mysqlTable("socialPosts", {
   publishedAt: timestamp("publishedAt"),
   platformPostId: varchar("platformPostId", { length: 255 }),
   engagement: int("engagement").default(0),
+  scheduledFor: timestamp("scheduledFor"),
+  linkUrl: varchar("linkUrl", { length: 500 }),
+  hashtags: varchar("hashtags", { length: 500 }),
+  errorMessage: text("errorMessage"),
+  mode: varchar("mode", { length: 20 }).default("draft"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -536,7 +557,7 @@ export const auditLogs = mysqlTable("auditLogs", {
   ipAddress: varchar("ipAddress", { length: 45 }),
   userAgent: text("userAgent"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-});
+}, (t) => [index("auditLogs_createdAt_idx").on(t.createdAt, t.id)]);
 
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type InsertAuditLog = typeof auditLogs.$inferInsert;
@@ -556,3 +577,180 @@ export const systemSettings = mysqlTable("systemSettings", {
 
 export type SystemSetting = typeof systemSettings.$inferSelect;
 export type InsertSystemSetting = typeof systemSettings.$inferInsert;
+
+/**
+ * Processed webhook events (idempotency across restarts)
+ */
+export const processedWebhookEvents = mysqlTable("processedWebhookEvents", {
+  id: int("id").autoincrement().primaryKey(),
+  provider: varchar("provider", { length: 50 }).notNull(),
+  eventId: varchar("eventId", { length: 255 }).notNull().unique(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type ProcessedWebhookEvent = typeof processedWebhookEvents.$inferSelect;
+export type InsertProcessedWebhookEvent = typeof processedWebhookEvents.$inferInsert;
+
+/** Phase 2 AI operations (see drizzle/0003_legz_ai_ops.sql) */
+export const csConversations = mysqlTable("csConversations", {
+  id: int("id").autoincrement().primaryKey(),
+  sessionId: varchar("sessionId", { length: 128 }).notNull().unique(),
+  channel: varchar("channel", { length: 50 }).notNull().default("website"),
+  customerId: int("customerId"),
+  contact: varchar("contact", { length: 255 }),
+  status: mysqlEnum("status", ["open", "escalated", "resolved", "closed"]).default("open"),
+  intent: varchar("intent", { length: 50 }),
+  escalated: boolean("escalated").default(false),
+  ticketId: int("ticketId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const inboxMessages = mysqlTable("inboxMessages", {
+  id: int("id").autoincrement().primaryKey(),
+  channel: varchar("channel", { length: 50 }).notNull(),
+  externalId: varchar("externalId", { length: 255 }).unique(),
+  conversationId: int("conversationId"),
+  senderId: varchar("senderId", { length: 255 }),
+  senderName: varchar("senderName", { length: 255 }),
+  body: longtext("body").notNull(),
+  direction: mysqlEnum("direction", ["inbound", "outbound", "draft"]).default("inbound"),
+  status: varchar("status", { length: 50 }).notNull().default("new"),
+  intent: varchar("intent", { length: 50 }),
+  aiReply: longtext("aiReply"),
+  ticketId: int("ticketId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const callLogs = mysqlTable("callLogs", {
+  id: int("id").autoincrement().primaryKey(),
+  callSid: varchar("callSid", { length: 128 }).unique(),
+  fromNumber: varchar("fromNumber", { length: 50 }),
+  toNumber: varchar("toNumber", { length: 50 }),
+  transcript: longtext("transcript"),
+  summary: text("summary"),
+  intent: varchar("intent", { length: 50 }),
+  outcome: varchar("outcome", { length: 100 }),
+  escalated: boolean("escalated").default(false),
+  durationSec: int("durationSec"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const ownerNotifications = mysqlTable("ownerNotifications", {
+  id: int("id").autoincrement().primaryKey(),
+  type: varchar("type", { length: 50 }).notNull(),
+  title: varchar("title", { length: 255 }).notNull(),
+  body: text("body"),
+  relatedType: varchar("relatedType", { length: 50 }),
+  relatedId: int("relatedId"),
+  isRead: boolean("isRead").default(false),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+export const kbEntries = mysqlTable("kbEntries", {
+  id: int("id").autoincrement().primaryKey(),
+  slug: varchar("slug", { length: 100 }).notNull().unique(),
+  category: varchar("category", { length: 100 }).notNull().default("general"),
+  title: varchar("title", { length: 255 }).notNull(),
+  body: longtext("body").notNull(),
+  enabled: boolean("enabled").default(true),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+/** Phase 4 (see drizzle/0004_legz_phase4.sql) */
+export const outboundReceipts = mysqlTable("outboundReceipts", {
+  id: int("id").autoincrement().primaryKey(),
+  kind: varchar("kind", { length: 50 }).notNull(),
+  channel: varchar("channel", { length: 50 }).notNull(),
+  target: varchar("target", { length: 255 }),
+  status: varchar("status", { length: 50 }).notNull(),
+  providerId: varchar("providerId", { length: 255 }),
+  actor: varchar("actor", { length: 20 }).notNull().default("system"),
+  relatedType: varchar("relatedType", { length: 50 }),
+  relatedId: int("relatedId"),
+  detail: text("detail"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+export const contactOptOuts = mysqlTable("contactOptOuts", {
+  id: int("id").autoincrement().primaryKey(),
+  channel: varchar("channel", { length: 50 }).notNull(),
+  contact: varchar("contact", { length: 255 }).notNull(),
+  optedOut: boolean("optedOut").default(true),
+  source: varchar("source", { length: 100 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const outreachDrafts = mysqlTable("outreachDrafts", {
+  id: int("id").autoincrement().primaryKey(),
+  kind: varchar("kind", { length: 50 }).notNull(), // abandoned_cart | review_request | kb_faq
+  channel: varchar("channel", { length: 50 }).notNull().default("email"),
+  contact: varchar("contact", { length: 255 }),
+  subject: varchar("subject", { length: 255 }),
+  body: longtext("body").notNull(),
+  status: varchar("status", { length: 50 }).notNull().default("pending_approval"),
+  relatedType: varchar("relatedType", { length: 50 }),
+  relatedId: int("relatedId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const productionJobs = mysqlTable("productionJobs", {
+  id: int("id").autoincrement().primaryKey(),
+  orderId: int("orderId").notNull().unique().references(() => orders.id, { onDelete: "cascade" }),
+  stage: varchar("stage", { length: 50 }).notNull().default("received"),
+  checklist: json("checklist"),
+  notes: text("notes"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export const productReviews = mysqlTable("productReviews", {
+  id: int("id").autoincrement().primaryKey(),
+  orderId: int("orderId").notNull().references(() => orders.id, { onDelete: "cascade" }),
+  orderItemId: int("orderItemId").notNull().unique().references(() => orderItems.id, { onDelete: "cascade" }),
+  productId: int("productId").notNull().references(() => products.id, { onDelete: "cascade" }),
+  customerId: int("customerId").references(() => customers.id, { onDelete: "set null" }),
+  rating: int("rating").notNull(),
+  title: varchar("title", { length: 255 }),
+  body: longtext("body").notNull(),
+  displayName: varchar("displayName", { length: 100 }),
+  status: varchar("status", { length: 50 }).notNull().default("pending"),
+  featured: boolean("featured").default(false),
+  flags: varchar("flags", { length: 255 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+/**
+ * Refunds: one row per refund attempt. Order refund state is derived ONLY
+ * from rows whose status is "completed" (set when Square reports COMPLETED).
+ * idempotencyKey is a per-row UUID so two equal partial refunds stay distinct.
+ */
+export const refunds = mysqlTable("refunds", {
+  id: int("id").autoincrement().primaryKey(),
+  orderId: int("orderId").notNull().references(() => orders.id, { onDelete: "restrict" }),
+  idempotencyKey: varchar("idempotencyKey", { length: 45 }).notNull().unique(),
+  squareRefundId: varchar("squareRefundId", { length: 255 }).unique(),
+  amountCents: int("amountCents").notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("pending"), // pending | completed | failed | rejected
+  actor: varchar("actor", { length: 20 }).notNull().default("owner"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export type Refund = typeof refunds.$inferSelect;
+
+/**
+ * Verified webhook events received while the payments kill switch was ON.
+ * The full raw payload is persisted so the same idempotent handler can
+ * replay it when the switch is lifted.
+ */
+export const heldWebhookEvents = mysqlTable("heldWebhookEvents", {
+  id: int("id").autoincrement().primaryKey(),
+  provider: varchar("provider", { length: 50 }).notNull(),
+  eventId: varchar("eventId", { length: 255 }).notNull().unique(),
+  eventType: varchar("eventType", { length: 100 }).notNull(),
+  payload: longtext("payload").notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("held"), // held | replayed | failed
+  lastError: text("lastError"),
+  replayedAt: timestamp("replayedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (t) => [index("heldWebhookEvents_status_idx").on(t.status)]);
+export type HeldWebhookEvent = typeof heldWebhookEvents.$inferSelect;
