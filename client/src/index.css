@@ -43,6 +43,24 @@
   --color-gold: var(--gold);
   --color-gold-bright: var(--gold-bright);
   --color-gold-deep: var(--gold-deep);
+  /* LEGZ design tokens (/workspace/legz-mockups/src/tokens.css), as Tailwind colours */
+  --color-ink-950: var(--ink-950);
+  --color-ink-900: var(--ink-900);
+  --color-ink-800: var(--ink-800);
+  --color-ink-700: var(--ink-700);
+  --color-line-700: var(--line-700);
+  --color-line-500: var(--line-500);
+  --color-text-100: var(--text-100);
+  --color-text-300: var(--text-300);
+  --color-text-500: var(--text-500);
+  --color-gold-300: var(--gold-300);
+  --color-gold-400: var(--gold-400);
+  --color-gold-500: var(--gold-500);
+  --color-gold-700: var(--gold-700);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
   --font-sans: "Inter", ui-sans-system, system-ui, sans-serif;
   --font-display: "Playfair Display", Georgia, serif;
 }
@@ -86,6 +104,26 @@
   --sidebar-accent-foreground: oklch(0.90 0.11 88);
   --sidebar-border: oklch(0.78 0.14 85 / 18%);
   --sidebar-ring: oklch(0.85 0.15 88);
+
+  /* LEGZ design-system tokens (mockup tokens.css hex -> oklch). Status colours are
+     never used alone: every status also has a shape, an icon and a word. */
+  --ink-950: oklch(0.145 0.005 85.9); /* #0B0A08 */
+  --ink-900: oklch(0.183 0.007 78.1); /* #14120F */
+  --ink-800: oklch(0.220 0.009 75.1); /* #1D1A16 */
+  --ink-700: oklch(0.253 0.017 86.9); /* #262219 */
+  --line-700: oklch(0.287 0.014 81.7); /* #2E2A23 */
+  --line-500: oklch(0.514 0.021 78.1); /* #6E665A */
+  --text-100: oklch(0.954 0.013 82.4); /* #F4EFE6 */
+  --text-300: oklch(0.814 0.021 81.8); /* #C9C1B3 */
+  --text-500: oklch(0.663 0.022 81.8); /* #9A9284 */
+  --gold-300: oklch(0.879 0.099 90.4); /* #F0D58A */
+  --gold-400: oklch(0.810 0.124 88.2); /* #E2BC5A */
+  --gold-500: oklch(0.755 0.133 86.6); /* #D4A93C */
+  --gold-700: oklch(0.543 0.098 84.4); /* #8A6A1F */
+  --success: oklch(0.761 0.135 157.3); /* #5CCB8F */
+  --warning: oklch(0.785 0.146 73.8); /* #F0A93B */
+  --danger: oklch(0.686 0.173 20.7); /* #F2666B */
+  --info: oklch(0.754 0.115 255.4); /* #7DB2F7 */
 }
 
 @layer base {
@@ -205,4 +243,244 @@
       scroll-behavior: auto !important;
     }
   }
+}
+
+/* ==========================================================================
+   LEGZ design-system primitives (client/src/components/legz/*)
+   Motion: transform + opacity only, custom expo-out easing, and a static
+   path under prefers-reduced-motion. Money, totals and status are never
+   faded in from invisible (see .legz-reveal--solid).
+   ========================================================================== */
+:root {
+  --legz-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --legz-ease-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --legz-dur-micro: 220ms;
+  --legz-dur-reveal: 900ms;
+  --legz-stagger: 60ms;
+  --legz-sh-gold: 0 0 0 1px oklch(0.755 0.133 86.6 / 35%), 0 10px 30px oklch(0.755 0.133 86.6 / 12%);
+  --legz-sh-2: 0 8px 24px oklch(0 0 0 / 45%);
+  /* Depth: stacked shadows (contact, ambient, long throw) + inner top light. */
+  --legz-sh-depth: inset 0 1px 0 oklch(0.95 0.05 95 / 7%), 0 1px 2px oklch(0 0 0 / 50%), 0 10px 24px -6px oklch(0 0 0 / 50%), 0 32px 64px -24px oklch(0 0 0 / 70%);
+  /* Card surfaces: faint top light falling to ink. Lightest stop keeps text-500 at ~5:1. */
+  --legz-surface: linear-gradient(180deg, oklch(0.235 0.010 80) 0%, var(--ink-900) 40%, oklch(0.165 0.006 80) 100%);
+  --legz-surface-raised: linear-gradient(180deg, oklch(0.26 0.012 80) 0%, var(--ink-800) 42%, oklch(0.19 0.008 80) 100%);
+  /* Hairline gold border, brighter at the lit (top-left) edge. */
+  --legz-hairline: linear-gradient(155deg, oklch(0.755 0.133 86.6 / 60%) 0%, var(--line-700) 32%, var(--line-700) 68%, oklch(0.543 0.098 84.4 / 50%) 100%);
+  --legz-cta: linear-gradient(180deg, var(--gold-300) 0%, var(--gold-500) 52%, var(--gold-700) 100%);
+}
+
+@layer components {
+  .legz-scope { color: var(--text-100); }
+  .legz-scope :focus-visible { outline: 2px solid var(--gold-300); outline-offset: 3px; }
+  .legz-display { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; }
+  .legz-h1 { font: 700 clamp(2.25rem, 5vw, 3.5rem)/1.05 var(--font-display); }
+  .legz-h2 { font: 700 clamp(1.75rem, 3.4vw, 2.25rem)/1.15 var(--font-display); }
+  .legz-h3 { font: 600 clamp(1.3rem, 2.4vw, 1.5rem)/1.25 var(--font-display); }
+  .legz-eyebrow { font: 600 12px/1 var(--font-sans); letter-spacing: .28em; text-transform: uppercase; color: var(--gold-400); }
+  .legz-muted { color: var(--text-300); }
+  .legz-faint { color: var(--text-500); }
+  .legz-num { font-variant-numeric: tabular-nums; }
+
+  /* Page backdrop: ink-950 -> ink-800 with a soft gold glow. Static (never animated). */
+  .legz-backdrop {
+    background-color: var(--ink-950);
+    background-image:
+      radial-gradient(ellipse 75% 42% at 50% -6%, oklch(0.755 0.133 86.6 / 15%), transparent 70%),
+      radial-gradient(ellipse 45% 35% at 100% 105%, oklch(0.543 0.098 84.4 / 12%), transparent 70%),
+      radial-gradient(ellipse 40% 30% at 0% 60%, oklch(0.543 0.098 84.4 / 6%), transparent 70%),
+      linear-gradient(180deg, var(--ink-950) 0%, var(--ink-900) 55%, var(--ink-800) 100%);
+  }
+  /* Gradient text for display headings only (text-100 -> gold-300, both >12:1 on ink). */
+  .legz-gradient-text { color: var(--text-100); }
+  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    .legz-gradient-text {
+      background-image: linear-gradient(175deg, var(--text-100) 20%, var(--gold-300) 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+  }
+  @media (forced-colors: active) { .legz-gradient-text { background: none; color: CanvasText; } }
+
+  .legz-card {
+    position: relative; border-radius: 16px; padding: 24px;
+    border: 1px solid transparent;
+    background: var(--legz-surface) padding-box, var(--legz-hairline) border-box;
+    background-color: var(--ink-900);
+    box-shadow: var(--legz-sh-depth);
+  }
+  .legz-card--raised { background: var(--legz-surface-raised) padding-box, var(--legz-hairline) border-box; background-color: var(--ink-800); }
+
+  /* Hover tilt (see Tilt.tsx). Static unless a fine pointer hovers. */
+  .legz-tilt { transform-style: preserve-3d; will-change: transform; }
+  .legz-tilt__glare { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; z-index: 0; }
+  .legz-tilt__spec {
+    position: absolute; inset: -50%; opacity: 0;
+    background: radial-gradient(circle at center, oklch(0.95 0.06 92 / 10%), transparent 38%);
+    transition: opacity 300ms var(--legz-ease-out);
+  }
+  .legz-tilt > :not(.legz-tilt__glare) { position: relative; z-index: 1; }
+  .legz-z { transform: translateZ(18px); }
+  @media (max-width: 639px) { .legz-card { padding: 18px; } }
+  .legz-rule { height: 1px; background: var(--line-700); border: 0; }
+
+  /* Buttons: 48px primary, 56px large, 44px small. Hover/press move by transform only. */
+  .legz-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 48px; padding: 0 24px; border-radius: 10px; border: 1px solid transparent;
+    font: 600 16px/1 var(--font-sans); white-space: nowrap; text-decoration: none;
+    transition: transform var(--legz-dur-micro) var(--legz-ease-out), opacity var(--legz-dur-micro) var(--legz-ease-out);
+    will-change: transform;
+  }
+  .legz-btn:hover:not(:disabled):not([aria-disabled="true"]) { transform: translate3d(0, -1px, 0); }
+  .legz-btn:active:not(:disabled):not([aria-disabled="true"]) { transform: translate3d(0, 0, 0) scale(0.985); transition-duration: 120ms; }
+  .legz-btn:disabled, .legz-btn[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+  .legz-btn--primary {
+    background-color: var(--gold-500); background-image: var(--legz-cta); color: var(--ink-950);
+    box-shadow: inset 0 1px 0 oklch(0.97 0.05 95 / 55%), inset 0 -1px 0 oklch(0.40 0.08 80 / 50%), var(--legz-sh-gold);
+    text-shadow: 0 1px 0 oklch(0.95 0.06 92 / 35%);
+  }
+  .legz-btn--secondary { background: transparent; color: var(--gold-300); border-color: var(--gold-700); }
+  .legz-btn--ghost { background: transparent; color: var(--text-300); border-color: var(--line-700); }
+  .legz-btn--danger { background: transparent; color: var(--danger); border-color: var(--danger); }
+  .legz-btn--lg { min-height: 56px; }
+  .legz-btn--sm { min-height: 44px; padding: 0 16px; font-size: 14px; }
+  .legz-btn--icon { min-width: 44px; min-height: 44px; padding: 0; }
+  .legz-btn--block { width: 100%; }
+  .legz-link { color: var(--gold-300); text-underline-offset: 3px; }
+  .legz-link:hover { text-decoration: underline; }
+
+  /* Placeholder chip: a value awaiting the owner. Never replaced by invented copy. */
+  .legz-ph {
+    display: inline-block; padding: 1px 6px; border: 1px dashed var(--gold-700); border-radius: 4px;
+    color: var(--gold-300); font: 600 11px/1.6 var(--font-sans); letter-spacing: .04em;
+    vertical-align: middle; white-space: nowrap;
+  }
+
+  .legz-badge {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 999px;
+    font: 600 12px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase;
+    border: 1px solid var(--line-500); color: var(--text-300);
+  }
+  .legz-badge--lg { min-height: 32px; font-size: 13px; padding: 0 12px; }
+  .legz-badge--ok { border-color: oklch(0.761 0.135 157.3 / 50%); color: var(--success); }
+  .legz-badge--warn { border-color: oklch(0.785 0.146 73.8 / 50%); border-style: dashed; color: var(--warning); }
+  .legz-badge--bad { border-color: oklch(0.686 0.173 20.7 / 55%); color: var(--danger); border-width: 2px; }
+  .legz-badge--info { border-color: oklch(0.754 0.115 255.4 / 50%); color: var(--info); }
+  .legz-badge--gold { border-color: var(--gold-700); color: var(--gold-300); background: oklch(0.755 0.133 86.6 / 8%); }
+
+  /* Mode system (OFF / DRAFT / AUTO): shape + icon + word, never colour alone. */
+  .legz-mode {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; border-radius: 999px;
+    font: 700 12px/1 var(--font-sans); letter-spacing: .12em; text-transform: uppercase;
+  }
+  .legz-mode--off { border: 2px solid var(--line-500); color: var(--text-300); background: transparent; }
+  .legz-mode--draft { border: 2px dashed var(--warning); color: var(--warning);
+    background: repeating-linear-gradient(135deg, oklch(0.785 0.146 73.8 / 12%) 0 6px, transparent 6px 12px); }
+  .legz-mode--auto { border: 2px solid var(--success); background: var(--success); color: var(--ink-950); }
+  .legz-seg { display: inline-flex; border: 1px solid var(--line-500); border-radius: 10px; overflow: hidden; }
+  .legz-seg__opt {
+    min-width: 96px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    font: 600 13px/1 var(--font-sans); letter-spacing: .06em; color: var(--text-500); background: transparent;
+    border: 0; border-right: 1px solid var(--line-700);
+  }
+  .legz-seg__opt:last-child { border-right: 0; }
+  .legz-seg__opt[aria-pressed="true"].legz-seg__opt--off { background: var(--ink-700); color: var(--text-100); box-shadow: inset 0 -3px 0 var(--text-300); }
+  .legz-seg__opt[aria-pressed="true"].legz-seg__opt--draft { background: repeating-linear-gradient(135deg, oklch(0.785 0.146 73.8 / 16%) 0 6px, oklch(0.785 0.146 73.8 / 6%) 6px 12px); color: var(--warning); box-shadow: inset 0 -3px 0 var(--warning); }
+  .legz-seg__opt[aria-pressed="true"].legz-seg__opt--auto { background: var(--success); color: var(--ink-950); }
+  @media (max-width: 639px) { .legz-seg { display: flex; width: 100%; } .legz-seg__opt { min-width: 0; flex: 1; padding: 0 6px; } }
+
+  /* Kill switch: LIVE = solid green border; PAUSED = red hatched border. */
+  .legz-kill { border-radius: 16px; padding: 20px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .legz-kill--live { border: 2px solid var(--success); background: oklch(0.761 0.135 157.3 / 6%); }
+  .legz-kill--paused { border: 2px dashed var(--danger); background: repeating-linear-gradient(135deg, oklch(0.686 0.173 20.7 / 12%) 0 10px, oklch(0.686 0.173 20.7 / 3%) 10px 20px); }
+  @media (max-width: 639px) { .legz-kill { flex-direction: column; align-items: flex-start; } }
+
+  /* Checkout stepper: done = check icon, on = filled number, pending = outlined number. */
+  .legz-stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; row-gap: 8px; list-style: none; margin: 0; padding: 0; font: 600 13px/1 var(--font-sans); color: var(--text-500); }
+  .legz-stepper__step { display: flex; align-items: center; gap: 8px; }
+  .legz-stepper__n { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line-500); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .legz-stepper__step--on { color: var(--gold-300); }
+  .legz-stepper__step--on .legz-stepper__n { background: var(--gold-500); color: var(--ink-950); border-color: var(--gold-500); }
+  .legz-stepper__step--done { color: var(--text-300); }
+  .legz-stepper__step--done .legz-stepper__n { border-color: var(--success); color: var(--success); }
+  .legz-stepper__bar { width: 40px; height: 1px; background: var(--line-500); flex: none; }
+  @media (max-width: 639px) { .legz-stepper__bar { width: 14px; } }
+
+  .legz-cutoff { background: linear-gradient(90deg, oklch(0.755 0.133 86.6 / 16%), oklch(0.755 0.133 86.6 / 4%)); border-bottom: 1px solid var(--gold-700); color: var(--gold-300); font: 500 14px/1.5 var(--font-sans); text-align: center; padding: 9px 16px; }
+  .legz-trust { display: flex; flex-wrap: wrap; gap: 12px 24px; color: var(--text-300); font-size: 13px; list-style: none; margin: 0; padding: 0; }
+  .legz-trust li { display: inline-flex; align-items: center; gap: 8px; }
+  .legz-trust li::before { content: "\25C6"; color: var(--gold-500); font-size: 10px; }
+
+  .legz-input { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .legz-input > label { font: 600 13px/1.2 var(--font-sans); color: var(--text-300); }
+  .legz-field {
+    height: 48px; width: 100%; border: 1px solid var(--line-500); background: var(--ink-950); border-radius: 10px;
+    padding: 0 14px; color: var(--text-100); font-size: 16px;
+  }
+  .legz-field::placeholder { color: var(--text-500); }
+  .legz-field:focus { border-color: var(--gold-400); box-shadow: 0 0 0 3px oklch(0.810 0.124 88.2 / 25%); }
+  .legz-scope .legz-field:focus-visible { outline: 2px solid var(--gold-300); outline-offset: 3px; }
+  .legz-field[aria-invalid="true"] { border-color: var(--danger); }
+  .legz-err { display: flex; align-items: center; gap: 6px; color: var(--danger); font-size: 13px; }
+
+  .legz-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line-700); background: var(--ink-800); }
+  .legz-option--selected { border-color: var(--gold-400); }
+
+  .legz-tee {
+    aspect-ratio: 1 / 1; border-radius: 16px; position: relative; overflow: hidden; border: 1px solid var(--line-700);
+    background: radial-gradient(circle at 50% 35%, oklch(0.27 0.02 80), var(--ink-900) 70%);
+    display: flex; align-items: center; justify-content: center; isolation: isolate;
+  }
+  .legz-tee--sm { width: 72px; border-radius: 12px; flex: none; }
+  .legz-tee--lg { width: min(168px, 44vw); }
+  .legz-tee__art { width: 72%; height: auto; position: relative; z-index: 1; filter: drop-shadow(0 10px 14px oklch(0 0 0 / 55%)); }
+  .legz-tee--3d { perspective: 600px; }
+  .legz-tee__plane { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; transform-style: preserve-3d; will-change: transform; }
+  .legz-tee__lift { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; transform: translateZ(26px); transform-style: preserve-3d; }
+  .legz-tee__floor { position: absolute; left: 22%; right: 22%; bottom: 9%; height: 8%; border-radius: 50%; background: radial-gradient(closest-side, oklch(0 0 0 / 55%), transparent); z-index: 0; }
+  .legz-tee__lbl { position: absolute; left: 10px; bottom: 10px; }
+  .legz-tee__spec { position: absolute; inset: -40%; pointer-events: none; opacity: 0; mix-blend-mode: screen;
+    background: radial-gradient(circle at center, oklch(0.95 0.05 95 / 22%), transparent 45%);
+    transition: opacity 300ms var(--legz-ease-out); }
+  .legz-tee__spec { z-index: 2; }
+
+  .legz-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 40px 24px; }
+  .legz-state__icon { width: 56px; height: 56px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line-500); color: var(--text-300); }
+  .legz-state--error .legz-state__icon { border: 2px solid var(--danger); color: var(--danger); }
+
+  .legz-qty { display: inline-flex; align-items: center; gap: 4px; }
+  .legz-qty__v { min-width: 32px; text-align: center; font-weight: 600; }
+
+  /* Mobile sticky total + CTA. The page keeps room for it. */
+  .legz-stickybar { display: none; }
+  @media (max-width: 639px) {
+    .legz-stickybar { display: flex; position: fixed; inset: auto 0 0 0; z-index: 30; gap: 12px; align-items: center;
+      padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: oklch(0.145 0.005 85.9 / 96%); border-top: 1px solid var(--line-700); }
+    .legz-has-sticky { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
+    .legz-desktop-only { display: none !important; }
+  }
+
+  /* Section reveal: rise + fade, staggered by --legz-i. --solid rises only, so
+     prices, totals and status are readable from the first frame. */
+  .legz-reveal, .legz-reveal--solid {
+    animation: legz-rise var(--legz-dur-reveal) var(--legz-ease-out) both;
+    animation-delay: calc(var(--legz-i, 0) * var(--legz-stagger));
+  }
+  .legz-reveal--solid { animation-name: legz-rise-solid; }
+}
+
+/* Unlayered on purpose: must beat the launchers' bottom-4 utility. Keeps the
+   global chat launchers clear of the mobile sticky total + CTA. */
+@media (max-width: 639px) {
+  body:has(.legz-stickybar) [data-legz-float] { bottom: calc(88px + env(safe-area-inset-bottom)); }
+}
+
+@keyframes legz-rise { from { opacity: 0; transform: translate3d(0, 18px, 0); } to { opacity: 1; transform: none; } }
+@keyframes legz-rise-solid { from { transform: translate3d(0, 12px, 0); } to { transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .legz-reveal, .legz-reveal--solid { animation: none; }
+  .legz-btn, .legz-tee__spec, .legz-tilt__spec { transition: none; }
+  .legz-tilt, .legz-tee__plane { transform: none !important; }
+  .legz-tilt__spec, .legz-tee__spec { display: none; }
+  .legz-btn:hover:not(:disabled), .legz-btn:active:not(:disabled) { transform: none; }
 }

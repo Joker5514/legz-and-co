@@ -1,17 +1,30 @@
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { useRoute, useLocation } from "wouter";
-import { CheckCircle, Clock, Info, PauseCircle, Loader2 } from "lucide-react";
+import { Link, useRoute } from "wouter";
+import { CheckCircle2, Circle, Hourglass, Loader2, RotateCcw, SearchX, XCircle } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { ResumePaymentButton } from "@/components/ResumePaymentButton";
+import { CheckoutStepper } from "@/components/legz/CheckoutStepper";
+import { CutoffBanner } from "@/components/legz/CutoffBanner";
+import { EmptyState } from "@/components/legz/EmptyState";
+import { ErrorState } from "@/components/legz/ErrorState";
+import { MoneyText } from "@/components/legz/MoneyText";
+import { decimalToCents } from "@/components/legz/money";
+import { Placeholder } from "@/components/legz/Placeholder";
+import { Reveal } from "@/components/legz/Reveal";
+import { StoreHeader } from "@/components/legz/StoreHeader";
+import { TeeStage } from "@/components/legz/TeeStage";
+import { Tilt } from "@/components/legz/Tilt";
+import { paymentView, progressSteps } from "./orderConfirmationState";
+
+const ICONS = { check: CheckCircle2, hourglass: Hourglass, circle: Circle, x: XCircle, refund: RotateCcw };
+const TONE: Record<string, string> = { ok: "legz-badge--ok", warn: "legz-badge--warn", neutral: "", bad: "legz-badge--bad", info: "legz-badge--info" };
 
 /**
- * M8: the confirmation page shows the order's REAL payment state instead of
- * always saying "Order Confirmed! Thank you for your purchase".
+ * Order confirmation (mockup c07). Shows the order's REAL payment state from
+ * payment.getPaymentStatus (paymentStatus, refundedCents). Arriving here from
+ * Square's redirect is never treated as proof of payment (M8).
  */
 export default function OrderConfirmation() {
   const [, params] = useRoute("/order-confirmation/:id");
-  const [, navigate] = useLocation();
   const orderId = Number(params?.id);
   const valid = Number.isInteger(orderId) && orderId > 0;
   const status = trpc.payment.getPaymentStatus.useQuery(
@@ -23,61 +36,109 @@ export default function OrderConfirmation() {
       refetchInterval: (q) => (q.state.data?.paymentStatus === "awaiting_payment" ? 4000 : false),
     }
   );
+  // Order number, email and total are nice-to-have; payment state never depends on them.
+  const order = trpc.orders.getById.useQuery({ id: orderId }, { enabled: valid, retry: false });
 
   const s = status.data;
-  let icon = <Loader2 className="w-16 h-16 mx-auto mb-4 animate-spin" aria-hidden="true" />;
-  let title = "Checking your order…";
-  let body = "";
-  if (!valid) { icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />; title = "Order not found"; }
-  // Only show the error when nothing is loaded; a failed background refetch keeps the last good status.
-  else if (!s && status.error) { icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />; title = "We couldn't load this order"; body = "Sign in with the account you ordered with, or check My Orders."; }
-  else if (s) {
-    if (s.paymentStatus === "paid") {
-      icon = <CheckCircle className="w-16 h-16 mx-auto mb-4 text-emerald-400" aria-hidden="true" />;
-      title = "Payment received"; body = "Thank you. Your order is confirmed and queued for production.";
-    } else if (s.paymentStatus === "awaiting_payment") {
-      icon = <Clock className="w-16 h-16 mx-auto mb-4 text-amber-300" aria-hidden="true" />;
-      title = "Waiting for payment confirmation"; body = "We haven't recorded a payment for this order yet. If you paid, it will appear here once it's processed; this page updates automatically and you won't be charged twice.";
-    } else if (s.paymentStatus === "refunded" || s.paymentStatus === "partially_refunded") {
-      icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />;
-      title = s.paymentStatus === "refunded" ? "Order refunded" : "Order partly refunded"; body = "See your order details for the refund amount.";
-    } else if (s.paymentsPaused) {
-      icon = <PauseCircle className="w-16 h-16 mx-auto mb-4 text-amber-300" aria-hidden="true" />;
-      title = "Order recorded - not charged"; body = "Online payments are paused right now. Your order was saved and no charge was made; the owner will follow up.";
-    } else {
-      icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />;
-      title = "Order recorded - not charged"; body = s.mode === "demo" ? "This site is in demo mode, so no payment was taken." : "Payment wasn't completed. You can finish paying from your order.";
-    }
+  const o = order.data;
+  const totalCents = decimalToCents(o?.total ?? null);
+
+  let content: React.ReactNode;
+  if (!valid) {
+    content = <div className="legz-card"><EmptyState headingLevel={1} icon={SearchX} title="Order not found" body="Check the link in your receipt, or open My Orders." action={<Link href="/orders" className="legz-btn legz-btn--secondary">My orders</Link>} /></div>;
+  } else if (!s && status.isLoading) {
+    content = (
+      <div className="legz-card flex min-h-[320px] items-center justify-center" role="status">
+        <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <span className="sr-only">Checking your order…</span>
+      </div>
+    );
+  } else if (!s) {
+    // Only when nothing is loaded; a failed background refetch keeps the last good status.
+    content = <div className="legz-card"><ErrorState headingLevel={1} title="We couldn't load this order" body="Sign in with the account you ordered with, or check My Orders." onRetry={() => void status.refetch()} retrying={status.isFetching} /></div>;
+  } else {
+    const v = paymentView(s);
+    const Icon = ICONS[v.icon];
+    const canResume = s.paymentStatus === "unpaid" && s.mode !== "demo" && !s.paymentsPaused && s.status === "pending";
+    content = (
+      <>
+        <Reveal i={1} solid as="section" aria-labelledby="conf-h">
+          <Tilt max={4} className="legz-card flex flex-col items-center gap-4 px-5 py-10 text-center sm:px-8">
+          {v.showProgress && <TeeStage size="lg" interactive className="legz-z" />}
+          <div role="status" aria-live="polite" className="flex flex-col items-center gap-4">
+            <span className={"legz-badge legz-badge--lg " + TONE[v.tone]} data-payment={s.paymentStatus}>
+              <Icon className="h-4 w-4" aria-hidden="true" /> {v.badge}
+            </span>
+            <h1 id="conf-h" className="legz-h2 legz-gradient-text">{v.title}</h1>
+          </div>
+          <p className="legz-muted max-w-xl">{v.body}</p>
+          <p className="legz-muted">
+            Order <b style={{ color: "var(--gold-400)" }}>{o?.orderNumber ?? "#" + orderId}</b>
+            {o?.contactEmail && <> · Receipt sent to {o.contactEmail}</>}
+          </p>
+          {s.refundedCents > 0 && (
+            <p className="text-sm">
+              Refunded: <MoneyText cents={s.refundedCents} className="font-semibold" />
+            </p>
+          )}
+          {v.showProgress && s.status !== "cancelled" && s.status !== "refunded" && (
+            <>
+              <CheckoutStepper steps={progressSteps(s.status)} label="Order progress" className="justify-center my-2" />
+              <p className="text-sm legz-muted">
+                Estimated delivery:{" "}
+                {/* TODO(owner): delivery estimate (date range) shown after payment. */}
+                <Placeholder>DATE RANGE</Placeholder>
+              </p>
+            </>
+          )}
+          <div className="mt-2 flex flex-col items-center gap-3">
+            {canResume && <ResumePaymentButton orderId={orderId} />}
+            <Link href={"/orders/" + orderId} className="legz-btn legz-btn--primary">Track this order</Link>
+            <Link href="/products" className="legz-link text-sm inline-flex min-h-11 items-center">Continue shopping</Link>
+          </div>
+        </Tilt>
+        </Reveal>
+
+        <Reveal i={2} as="section" className="legz-card mt-5 flex flex-col gap-3" aria-labelledby="next-h">
+          <h2 id="next-h" className="legz-h3">What happens next</h2>
+          <ol className="flex list-decimal flex-col gap-2 pl-5 legz-muted">
+            <li>Once payment is confirmed, your order goes into production.</li>
+            <li>You'll see every status change on your order page.</li>
+            <li>
+              Turnaround and shipping times:{" "}
+              {/* TODO(owner): production turnaround and shipping times - not stated until the owner sets them. */}
+              <Placeholder>set by the owner</Placeholder>
+            </li>
+          </ol>
+          {totalCents !== null && (
+            <div className="mt-1 flex items-baseline justify-between border-t pt-3" style={{ borderColor: "var(--line-700)" }}>
+              <span className="font-semibold">Order total</span>
+              <MoneyText cents={totalCents} className="text-lg font-bold" />
+            </div>
+          )}
+        </Reveal>
+      </>
+    );
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-12">
-        <div className="max-w-2xl mx-auto">
-          <div className="text-center mb-10" role="status" aria-live="polite">
-            {icon}
-            <h1 className="text-4xl font-bold mb-2">{title}</h1>
-            {body && <p className="text-lg text-muted-foreground mb-2">{body}</p>}
-            {valid && <p className="text-sm text-muted-foreground">Order ID: <span className="font-mono font-semibold">#{orderId}</span></p>}
-          </div>
-
-          <Card className="p-8 mb-6">
-            <h2 className="text-2xl font-bold mb-4">What's next?</h2>
-            <ol className="list-decimal pl-5 space-y-2 text-muted-foreground">
-              <li>Once payment is confirmed, your order goes into production.</li>
-              <li>You'll see status changes on your order page.</li>
-              {/* TODO(owner): production turnaround and shipping times - not stated until the owner sets them. */}
-              <li>Turnaround and shipping times: [placeholder - set by the owner].</li>
-            </ol>
-          </Card>
-
-          <div className="flex flex-wrap gap-4 justify-center">
-            {valid && s && s.paymentStatus === "unpaid" && s.mode !== "demo" && !s.paymentsPaused && s.status === "pending" && <ResumePaymentButton orderId={orderId} />}
-            {valid && <Button variant="outline" className="min-h-11" onClick={() => navigate("/orders/" + orderId)}>View order details</Button>}
-            <Button className="min-h-11" onClick={() => navigate("/products")}>Continue shopping</Button>
-          </div>
+    <div className="legz-scope legz-backdrop min-h-screen">
+      <CutoffBanner />
+      <StoreHeader />
+      <main className="mx-auto max-w-[880px] px-4 pb-16 pt-8 sm:px-10 sm:pt-10">{content}</main>
+      <footer className="mt-8 border-t py-8 text-[13px] legz-faint" style={{ borderColor: "var(--line-700)" }}>
+        <div className="mx-auto flex max-w-[1280px] flex-wrap justify-between gap-4 px-4 sm:px-10">
+          <span>Legz &amp; Co. · Custom apparel &amp; design · Mobile, Alabama</span>
+          <span>
+            {/* TODO(owner): public contact email and phone. */}
+            Contact: <Placeholder>email — owner provides</Placeholder> <Placeholder>phone — owner provides</Placeholder>
+          </span>
+          <span>
+            {/* TODO(owner): returns policy and shipping policy pages. */}
+            Returns policy <Placeholder>owner writes</Placeholder> · Shipping policy <Placeholder>owner confirms</Placeholder>
+          </span>
         </div>
-      </div>
+      </footer>
     </div>
   );
 }

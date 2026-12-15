@@ -12,9 +12,11 @@ export default defineConfig({
       "@assets": path.resolve(templateRoot, "attached_assets"),
     },
   },
+  // Client component tests render with react-dom/server (no DOM needed).
+  esbuild: { jsx: "automatic" },
   test: {
     environment: "node",
-    include: ["server/**/*.test.ts", "server/**/*.spec.ts"],
+    include: ["server/**/*.test.ts", "server/**/*.spec.ts", "client/src/**/*.test.{ts,tsx}"],
     // DB-backed suites run with "pnpm test:integration" (vitest.integration.config.ts).
     exclude: ["server/**/*.integration.test.ts", "node_modules/**"],
   },

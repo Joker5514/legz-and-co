@@ -32,12 +32,12 @@ export default function ChatWidget() {
   };
   if (!open)
     return (
-      <Button className="fixed bottom-4 right-4 z-50 rounded-full shadow-lg" onClick={() => setOpen(true)}>
+      <Button data-legz-float className="fixed bottom-4 right-4 z-50 rounded-full shadow-lg" onClick={() => setOpen(true)}>
         💬 Chat with us
       </Button>
     );
   return (
-    <div className="fixed bottom-4 right-4 z-50 w-[92vw] max-w-sm rounded-2xl border bg-background shadow-2xl flex flex-col overflow-hidden">
+    <div data-legz-float className="fixed bottom-4 right-4 z-50 w-[92vw] max-w-sm rounded-2xl border bg-background shadow-2xl flex flex-col overflow-hidden">
       <div className="flex items-center justify-between px-4 py-3 border-b">
         <div className="flex items-center gap-2">
           <img src={BRAND.logoDark} alt="" className="h-8 w-auto" />

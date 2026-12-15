@@ -51,7 +51,7 @@ import {
   createOrderWithItems,
   getAddressById,
 } from "./db";
-import { computeTotals, formatCents, resolvePaymentMode } from "./pricing";
+import { buildCartQuote, computeTotals, formatCents, resolvePaymentMode } from "./pricing";
 import { TRPCError } from "@trpc/server";
 
 const shippingAddressSchema = z.object({
@@ -132,6 +132,29 @@ export const appRouter = router({
       const cart = await getOrCreateCart(customer.id);
       if (!cart) throw new Error("Failed to create cart");
       return getCartItems(cart.id);
+    }),
+
+    /**
+     * Server-priced cart summary for the cart and checkout pages (read-only).
+     * Totals come from the same computeTotals that orders.create charges.
+     */
+    quote: protectedProcedure.query(async ({ ctx }) => {
+      const customer = await getOrCreateCustomer(ctx.user.id);
+      if (!customer) throw new Error("Failed to create customer");
+      const cart = await getOrCreateCart(customer.id);
+      if (!cart) throw new Error("Failed to create cart");
+      const items = await getCartItems(cart.id);
+      if (items.length === 0) return buildCartQuote([], null);
+      try {
+        const priced = await priceItems(
+          items.map((i) => ({ productId: i.productId, variantId: i.variantId ?? undefined, quantity: i.quantity }))
+        );
+        return buildCartQuote(items, priced);
+      } catch (e) {
+        // Unavailable product/variant: show the cart with the reason, no totals.
+        if (e instanceof TRPCError && e.code === "BAD_REQUEST") return buildCartQuote(items, null, e.message);
+        throw e;
+      }
     }),
 
     addItem: protectedProcedure
