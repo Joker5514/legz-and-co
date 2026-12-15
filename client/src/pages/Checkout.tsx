@@ -1,56 +1,72 @@
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
-import { useLocation } from "wouter";
-import { Loader2 } from "lucide-react";
-import { useState } from "react";
+import { Link, useLocation } from "wouter";
+import { AlertTriangle, Loader2, ShoppingBag } from "lucide-react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { CheckoutStepper } from "@/components/legz/CheckoutStepper";
+import { CutoffBanner } from "@/components/legz/CutoffBanner";
+import { EmptyState } from "@/components/legz/EmptyState";
+import { ErrorState } from "@/components/legz/ErrorState";
+import { MoneyText } from "@/components/legz/MoneyText";
+import { Placeholder } from "@/components/legz/Placeholder";
+import { Reveal } from "@/components/legz/Reveal";
+import { StoreHeader } from "@/components/legz/StoreHeader";
+import { TrustBar } from "@/components/legz/TrustBar";
+import { EMPTY_FORM, FIELD_ORDER, validateCheckout, type CheckoutForm, type FieldErrors } from "./checkoutValidation";
 
+const STEPS = [
+  { label: "Cart", state: "done" as const },
+  { label: "Shipping", state: "on" as const },
+  { label: "Pay on Square", state: "pending" as const },
+];
+
+/**
+ * Checkout (mockup c06): address + email, then Square's hosted page.
+ * Money shown here is cart.quote (server-priced, integer cents); the order is
+ * re-priced by orders.create, and no money value is ever sent from the client.
+ */
 export default function Checkout() {
   const [, navigate] = useLocation();
   const utils = trpc.useUtils();
-  const { data: cartItems, isLoading: cartLoading } = trpc.cart.getItems.useQuery();
+  const { data: cartItems, isLoading: cartLoading, error: cartError, refetch: refetchCart, isFetching: cartFetching } = trpc.cart.getItems.useQuery(undefined, { retry: false });
+  const quote = trpc.cart.quote.useQuery(undefined, { retry: false });
   const createOrderMutation = trpc.orders.create.useMutation();
   const createCheckoutMutation = trpc.payment.createCheckout.useMutation();
 
-  const [formData, setFormData] = useState({
-    fullName: "",
-    email: "",
-    phone: "",
-    street1: "",
-    street2: "",
-    city: "",
-    state: "",
-    postalCode: "",
-    country: "US",
-  });
+  const [form, setForm] = useState<CheckoutForm>(EMPTY_FORM);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [touched, setTouched] = useState<Partial<Record<keyof CheckoutForm, boolean>>>({});
+  const refs = useRef<Partial<Record<keyof CheckoutForm, HTMLInputElement | HTMLSelectElement | null>>>({});
+  const submitting = createOrderMutation.isPending || createCheckoutMutation.isPending;
 
-  const subtotal = cartItems?.reduce((sum, item) => {
-    const price = typeof item.priceAtTime === "string" 
-      ? parseFloat(item.priceAtTime) 
-      : item.priceAtTime;
-    return sum + price * item.quantity;
-  }, 0) || 0;
+  const totals = quote.data?.totals ?? null;
+  const lines = quote.data?.lines ?? [];
+  const itemCount = lines.reduce((n, l) => n + l.quantity, 0);
 
-  const shippingCost = subtotal > 100 ? 0 : 10;
-  const taxCost = subtotal * 0.08;
-  const total = subtotal + shippingCost + taxCost;
-
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+  const onChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const name = e.target.name as keyof CheckoutForm;
+    const next = { ...form, [name]: e.target.value };
+    setForm(next);
+    // Once a field has been left, keep its message in step with what's typed.
+    if (touched[name]) setErrors((prev) => ({ ...prev, [name]: validateCheckout(next)[name] }));
+  };
+  const onBlur = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const name = e.target.name as keyof CheckoutForm;
+    setTouched((t) => ({ ...t, [name]: true }));
+    setErrors((prev) => ({ ...prev, [name]: validateCheckout(form)[name] }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    const req = ["fullName", "email", "street1", "city", "postalCode"] as const;
-    if (req.some((k) => !formData[k].trim())) {
-      toast.error("Please fill in all required fields");
+    if (submitting) return;
+    const found = validateCheckout(form);
+    setErrors(found);
+    setTouched(Object.fromEntries(FIELD_ORDER.map((k) => [k, true])));
+    const first = FIELD_ORDER.find((k) => found[k]);
+    if (first) {
+      refs.current[first]?.focus();
       return;
     }
-
     if (!cartItems || cartItems.length === 0) {
       toast.error("Your cart is empty");
       return;
@@ -64,16 +80,16 @@ export default function Checkout() {
       // the cart is cleared in the same server transaction.
       order = await createOrderMutation.mutateAsync({
         fromCart: true,
-        contactEmail: formData.email.trim(),
+        contactEmail: form.email.trim(),
         shippingAddress: {
-          fullName: formData.fullName.trim(),
-          street1: formData.street1.trim(),
-          street2: formData.street2.trim() || undefined,
-          city: formData.city.trim(),
-          state: formData.state.trim() || undefined,
-          postalCode: formData.postalCode.trim(),
-          country: formData.country.trim() || "US",
-          phone: formData.phone.trim() || undefined,
+          fullName: form.fullName.trim(),
+          street1: form.street1.trim(),
+          street2: form.street2.trim() || undefined,
+          city: form.city.trim(),
+          state: form.state.trim() || undefined,
+          postalCode: form.postalCode.trim(),
+          country: form.country.trim() || "US",
+          phone: form.phone.trim() || undefined,
         },
         items: cartItems.map((item) => ({
           productId: item.productId,
@@ -82,7 +98,6 @@ export default function Checkout() {
           customizationData: item.customizationData,
         })),
       });
-
     } catch (error: any) {
       // Only validation messages are shown to shoppers; anything else stays generic.
       const msg = error?.data?.code === "BAD_REQUEST" && error?.message ? "Couldn't place your order: " + error.message : "Failed to place order. Please try again.";
@@ -91,210 +106,196 @@ export default function Checkout() {
     }
     // The order now exists and the ordered lines left the cart. Refresh the
     // cart only after checkout so this form stays on screen while it runs.
+    const refreshCart = () => Promise.all([utils.cart.getItems.invalidate(), utils.cart.quote.invalidate()]);
     try {
       const checkout = await createCheckoutMutation.mutateAsync({ orderId: order.id });
-      await utils.cart.getItems.invalidate();
+      await refreshCart();
       if (checkout.mode === "square" && checkout.checkoutUrl) {
         toast.success("Redirecting to Square checkout…");
         window.location.href = checkout.checkoutUrl;
         return;
       }
       toast.success(checkout.message ?? "Order recorded — no charge was made.");
-      navigate(`/order-confirmation/${order.id}`);
+      navigate("/order-confirmation/" + order.id);
     } catch {
-      await utils.cart.getItems.invalidate();
-      toast.error(`Order ${order.orderNumber} was saved, but payment couldn't start. You can pay from the order page.`);
-      navigate(`/orders/${order.id}`);
+      await refreshCart();
+      toast.error("Order " + order.orderNumber + " was saved, but payment couldn't start. You can pay from the order page.");
+      navigate("/orders/" + order.id);
     }
   };
 
-  if (cartLoading) {
+  const field = (name: keyof CheckoutForm, label: string, opts: { type?: string; autoComplete?: string; maxLength: number; required?: boolean; inputMode?: "numeric" | "email" | "tel" | "text"; className?: string }) => {
+    const id = "chk-" + name;
+    const err = touched[name] ? errors[name] : undefined;
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="animate-spin w-8 h-8" />
+      <div className={"legz-input " + (opts.className ?? "")}>
+        <label htmlFor={id}>
+          {label}
+          {!opts.required && <span className="legz-faint font-normal"> (optional)</span>}
+        </label>
+        <input
+          id={id}
+          ref={(el) => { refs.current[name] = el; }}
+          className="legz-field"
+          name={name}
+          type={opts.type ?? "text"}
+          inputMode={opts.inputMode}
+          autoComplete={opts.autoComplete}
+          maxLength={opts.maxLength}
+          value={form[name]}
+          onChange={onChange}
+          onBlur={onBlur}
+          aria-required={opts.required || undefined}
+          aria-invalid={err ? true : undefined}
+          aria-describedby={err ? id + "-err" : undefined}
+        />
+        {err && (
+          <span id={id + "-err"} className="legz-err">
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {err}
+          </span>
+        )}
       </div>
     );
-  }
+  };
 
-  if (!cartItems || cartItems.length === 0) {
-    return (
-      <div className="min-h-screen bg-background">
-        <div className="container mx-auto px-4 py-12">
-          <h1 className="text-4xl font-bold mb-8">Checkout</h1>
-          <div className="text-center py-12">
-            <p className="text-xl text-muted-foreground mb-6">Your cart is empty</p>
-            <Button onClick={() => navigate("/products")}>Continue Shopping</Button>
+  let content: React.ReactNode;
+  if (cartLoading || quote.isLoading) {
+    content = (
+      <div className="flex min-h-[40vh] items-center justify-center" role="status">
+        <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <span className="sr-only">Loading checkout…</span>
+      </div>
+    );
+  } else if ((cartError && !cartItems) || (quote.error && !quote.data)) {
+    content = (
+      <div className="legz-card mt-8">
+        <ErrorState
+          title="We couldn't load checkout"
+          body="Your cart is safe. Check your connection and try again."
+          onRetry={() => { void refetchCart(); void quote.refetch(); }}
+          retrying={cartFetching || quote.isFetching}
+        />
+      </div>
+    );
+  } else if (!cartItems || cartItems.length === 0) {
+    content = (
+      <div className="legz-card mt-8">
+        <EmptyState icon={ShoppingBag} title="Your cart is empty" body="Add something to your cart to check out." action={<Link href="/products" className="legz-btn legz-btn--primary">Shop the collection</Link>} />
+      </div>
+    );
+  } else {
+    content = (
+      <form id="checkout-form" onSubmit={handleSubmit} noValidate className="mt-6 grid items-start gap-6 lg:grid-cols-[1.3fr_.8fr] lg:gap-8">
+        <Reveal i={2} as="section" className="legz-card flex flex-col gap-5" aria-labelledby="ship-h">
+          <h2 id="ship-h" className="legz-h3">Where should we send it?</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {field("fullName", "Full name", { autoComplete: "name", maxLength: 255, required: true })}
+            {field("email", "Email (for receipt & tracking)", { type: "email", inputMode: "email", autoComplete: "email", maxLength: 320, required: true })}
           </div>
-        </div>
-      </div>
+          {field("street1", "Street address", { autoComplete: "address-line1", maxLength: 255, required: true })}
+          {field("street2", "Apartment, suite, etc.", { autoComplete: "address-line2", maxLength: 255 })}
+          <div className="grid gap-4 sm:grid-cols-[2fr_1fr_1fr]">
+            {field("city", "City", { autoComplete: "address-level2", maxLength: 100, required: true })}
+            {field("state", "State", { autoComplete: "address-level1", maxLength: 100, required: form.country === "US" })}
+            {field("postalCode", form.country === "US" ? "ZIP" : "Postal code", { autoComplete: "postal-code", inputMode: form.country === "US" ? "numeric" : "text", maxLength: 20, required: true })}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="legz-input">
+              <label htmlFor="chk-country">Country</label>
+              <select id="chk-country" ref={(el) => { refs.current.country = el; }} name="country" className="legz-field" value={form.country} onChange={onChange} autoComplete="country">
+                <option value="US">United States</option>
+                <option value="CA">Canada</option>
+                <option value="GB">United Kingdom</option>
+                <option value="AU">Australia</option>
+              </select>
+            </div>
+            {field("phone", "Phone", { type: "tel", inputMode: "tel", autoComplete: "tel", maxLength: 20 })}
+          </div>
+
+          <fieldset className="flex flex-col gap-3">
+            <legend className="mb-1 font-semibold">Delivery</legend>
+            <div className="legz-option legz-option--selected">
+              <span>
+                Standard shipping — arrives by{" "}
+                {/* TODO(owner): delivery estimate (date or business-day range) for standard shipping. */}
+                <Placeholder>DATE</Placeholder>
+              </span>
+              <MoneyText cents={totals?.shippingCents} className="font-semibold" />
+            </div>
+            <p className="text-sm legz-faint">
+              Local pickup in Mobile, AL{" "}
+              {/* TODO(owner): say whether local pickup is offered; the server has no pickup option yet. */}
+              <Placeholder>if owner offers</Placeholder>
+            </p>
+            {/* Shipping/tax wording comes only from server/pricing.ts shippingPolicyText() via cart.quote. */}
+            {quote.data?.shippingPolicy && <p className="text-sm legz-muted">{quote.data.shippingPolicy}</p>}
+          </fieldset>
+          <p className="text-sm legz-faint">Next you'll pay on Square's secure page. We never see your card number.</p>
+        </Reveal>
+
+        <Reveal i={3} solid as="aside" className="legz-card legz-card--raised flex flex-col gap-3 lg:sticky lg:top-24" aria-label="Order summary">
+          <h2 className="legz-h3">Order summary</h2>
+          <ul className="flex flex-col gap-2 text-sm">
+            {lines.map((l) => (
+              <li key={l.cartItemId} className="flex justify-between gap-3">
+                <span className="min-w-0 truncate legz-muted">{(l.name ?? "Product #" + l.productId) + " × " + l.quantity}</span>
+                <MoneyText cents={l.lineCents} />
+              </li>
+            ))}
+          </ul>
+          <hr className="legz-rule" />
+          <Row label={"Subtotal (" + itemCount + (itemCount === 1 ? " item)" : " items)")}><MoneyText cents={totals?.subtotalCents} /></Row>
+          <Row label="Shipping"><MoneyText cents={totals?.shippingCents} /></Row>
+          <Row label="Tax"><MoneyText cents={totals?.taxCents} /></Row>
+          <hr className="legz-rule" />
+          <div className="flex items-baseline justify-between">
+            <span className="font-bold">Total</span>
+            <MoneyText cents={totals?.totalCents} className="text-[22px] font-bold" />
+          </div>
+          {quote.data?.issue && <p className="text-sm" role="alert" style={{ color: "var(--danger)" }}>{quote.data.issue}</p>}
+          <p className="text-xs legz-faint">Totals are priced on the server; you pay exactly this on Square.</p>
+          <button type="submit" className="legz-btn legz-btn--primary legz-btn--lg legz-btn--block legz-desktop-only" disabled={submitting || !totals} aria-busy={submitting || undefined}>
+            {submitting ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Placing your order…</> : "Continue to secure payment"}
+          </button>
+          <Link href="/cart" className="legz-btn legz-btn--ghost legz-btn--sm legz-btn--block">Back to cart</Link>
+          <TrustBar items={["Square secure checkout", "Card details never touch this site"]} />
+        </Reveal>
+      </form>
     );
   }
 
+  const ready = !!cartItems && cartItems.length > 0 && !cartLoading;
   return (
-    <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-12">
-        <h1 className="text-4xl font-bold mb-8">Checkout</h1>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Checkout Form */}
-          <div className="lg:col-span-2">
-            <form onSubmit={handleSubmit} className="space-y-8">
-              {/* Shipping Information */}
-              <Card className="p-6">
-                <h2 className="text-2xl font-bold mb-6">Shipping Address</h2>
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <Input
-                      placeholder="Full Name *"
-                      name="fullName"
-                      maxLength={255}
-                      value={formData.fullName}
-                      onChange={handleInputChange}
-                      required
-                    />
-                    <Input
-                      placeholder="Email *"
-                      type="email"
-                      name="email"
-                      maxLength={320}
-                      value={formData.email}
-                      onChange={handleInputChange}
-                      required
-                    />
-                  </div>
-                  <Input
-                    placeholder="Phone"
-                    name="phone"
-                      maxLength={20}
-                    value={formData.phone}
-                    onChange={handleInputChange}
-                  />
-                  <Input
-                    placeholder="Street Address *"
-                    name="street1"
-                      maxLength={255}
-                    value={formData.street1}
-                    onChange={handleInputChange}
-                    required
-                  />
-                  <Input
-                    placeholder="Apartment, suite, etc. (optional)"
-                    name="street2"
-                      maxLength={255}
-                    value={formData.street2}
-                    onChange={handleInputChange}
-                  />
-                  <div className="grid grid-cols-2 gap-4">
-                    <Input
-                      placeholder="City *"
-                      name="city"
-                      maxLength={100}
-                      value={formData.city}
-                      onChange={handleInputChange}
-                      required
-                    />
-                    <Input
-                      placeholder="State"
-                      name="state"
-                      maxLength={100}
-                      value={formData.state}
-                      onChange={handleInputChange}
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <Input
-                      placeholder="Postal Code *"
-                      name="postalCode"
-                      maxLength={20}
-                      value={formData.postalCode}
-                      onChange={handleInputChange}
-                      required
-                    />
-                    <select
-                      name="country"
-                      value={formData.country}
-                      onChange={handleInputChange}
-                      className="border rounded px-3 py-2"
-                    >
-                      <option value="US">United States</option>
-                      <option value="CA">Canada</option>
-                      <option value="GB">United Kingdom</option>
-                      <option value="AU">Australia</option>
-                    </select>
-                  </div>
-                </div>
-              </Card>
-
-              {/* Payment — hosted by Square, card data never touches this site */}
-              <Card className="p-6">
-                <h2 className="text-2xl font-bold mb-6">Payment</h2>
-                <p className="text-sm text-muted-foreground">
-                  You'll be redirected to Square's secure hosted checkout to pay.
-                  If Square isn't connected yet, your order is recorded in demo
-                  mode and no charge is made.
-                </p>
-              </Card>
-
-              <Button
-                type="submit"
-                size="lg"
-                className="w-full"
-                disabled={createOrderMutation.isPending || createCheckoutMutation.isPending}
-              >
-                {createOrderMutation.isPending || createCheckoutMutation.isPending ? "Processing..." : "Place Order"}
-              </Button>
-            </form>
+    <div className="legz-scope min-h-screen bg-background">
+      <CutoffBanner />
+      <StoreHeader secure />
+      <main className={"mx-auto max-w-[1280px] px-4 pb-16 pt-7 sm:px-10" + (ready ? " legz-has-sticky" : "")}>
+        <Reveal i={0} as="header" className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="legz-h2">Checkout</h1>
+          <CheckoutStepper steps={STEPS} />
+        </Reveal>
+        {content}
+      </main>
+      {ready && (
+        <div className="legz-stickybar">
+          <div className="flex flex-col">
+            <span className="text-xs legz-faint">Total</span>
+            <MoneyText cents={totals?.totalCents} className="font-bold" />
           </div>
-
-          {/* Order Summary */}
-          <div>
-            <Card className="p-6 sticky top-20">
-              <h2 className="text-xl font-bold mb-6">Order Summary</h2>
-
-              <div className="space-y-3 mb-6 max-h-96 overflow-y-auto">
-                {cartItems.map((item) => {
-                  const price = typeof item.priceAtTime === "string" 
-                    ? parseFloat(item.priceAtTime) 
-                    : item.priceAtTime;
-                  return (
-                    <div key={item.id} className="flex justify-between text-sm pb-3 border-b">
-                      <span>Product {item.productId} × {item.quantity}</span>
-                      <span>${(price * item.quantity).toFixed(2)}</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="space-y-3 mb-6">
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Subtotal</span>
-                  <span>${subtotal.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Shipping</span>
-                  <span>{shippingCost === 0 ? "FREE" : `$${shippingCost.toFixed(2)}`}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Tax</span>
-                  <span>${taxCost.toFixed(2)}</span>
-                </div>
-                <div className="border-t pt-3 flex justify-between font-bold">
-                  <span>Total</span>
-                  <span>${total.toFixed(2)}</span>
-                </div>
-              </div>
-
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={() => navigate("/cart")}
-              >
-                Back to Cart
-              </Button>
-            </Card>
-          </div>
+          <button type="submit" form="checkout-form" className="legz-btn legz-btn--primary flex-1" disabled={submitting || !totals}>
+            {submitting ? "Placing order…" : "Pay on Square"}
+          </button>
         </div>
-      </div>
+      )}
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between text-sm">
+      <span className="legz-muted">{label}</span>
+      {children}
     </div>
   );
 }
