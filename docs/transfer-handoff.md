@@ -14,9 +14,8 @@ GitHub repository.
 2. **Brand assets** — `client/public/legz-co-logo-dark.png` and
    `client/public/legz-co-logo-light.png`, brand config in `shared/brand.ts`.
 3. **Database** — MySQL. Export with `mysqldump`, import into the new host,
-   apply migrations in order: `drizzle/0002_legz_square.sql`,
-   `drizzle/0003_*.sql`, `drizzle/0004_*.sql` (check `drizzle/` for the exact
-   filenames present). Customer/order/review data moves with the dump —
+   then run `pnpm db:migrate` (one journaled baseline; see
+   `docs/database.md`). Customer/order/review data moves with the dump —
    handle it as private business data.
 4. **Configuration** — copy `.env.example` to the new host's environment
    settings and fill in real values there. Never commit real secrets.

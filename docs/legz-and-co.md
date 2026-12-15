@@ -120,7 +120,7 @@ connect to Square. Implemented on `legz-and-co-website` only.
   new `processedWebhookEvents` table; handles `refund.updated`.
 - Schema: orders gain `paymentProvider`, `paymentStatus`,
   `squarePaymentId`, `squarePaymentLinkId`, `squareOrderId`,
-  `squareCheckoutUrl`. **Apply `drizzle/0002_legz_square.sql` manually**
+  `squareCheckoutUrl`. **Run `pnpm db:migrate`** (one baseline, see docs/database.md)
   before deploying (migration history has duplicate 0000 files; no
   migration was run against any real DB).
 - `.env.example` rewritten to what code actually reads (Manus OAuth/Forge
@@ -137,7 +137,7 @@ connect to Square. Implemented on `legz-and-co-website` only.
    `payment.created`, `payment.updated`, `refund.updated`.
    Copy its **Signature Key** → `SQUARE_WEBHOOK_SIGNATURE_KEY`, and set
    `SQUARE_WEBHOOK_NOTIFICATION_URL` to that exact URL.
-4. Apply `drizzle/0002_legz_square.sql` to MySQL.
+4. Run `pnpm db:migrate` against MySQL (docs/database.md).
 5. Test in sandbox (Square test card 4111 1111 1111 1111), confirm order
    flips to confirmed/paid only after webhook.
 6. Production: swap in production token/location,
@@ -183,6 +183,6 @@ credentials queue as `queued_not_connected`, never fake sent/published.
 - Owner Command Center `/admin/command-center`: digest, inbox one-tap
   approve, escalations, calls, posts, automation toggles, kill switch.
   Admin router fixed/mounted (was fake + unmounted).
-- Schema `drizzle/0003_legz_ai_ops.sql` (apply manually); in-memory demo
+- Schema in the baseline migration (`pnpm db:migrate`); in-memory demo
   mode clearly labeled when no DB.
 - Full setup/costs/gaps: `docs/ai-operations.md`.
