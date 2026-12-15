@@ -24,6 +24,7 @@ import {
 } from "../drizzle/schema";
 import { toCents, type PricedLine } from "./pricing";
 import { ENV } from "./_core/env";
+import { TRPCError } from "@trpc/server";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
@@ -329,7 +330,8 @@ export async function priceItems(
       .limit(1);
     const product = productRows[0];
     if (!product || product.status !== "active") {
-      throw new Error(`Product ${item.productId} not available`);
+      // Shopper-facing: BAD_REQUEST so the checkout can show the reason.
+      throw new TRPCError({ code: "BAD_REQUEST", message: `Product ${item.productId} is not available` });
     }
     let unitCents = toCents(product.basePrice);
     let name = product.name;
@@ -341,7 +343,7 @@ export async function priceItems(
         .limit(1);
       const variant = variantRows[0];
       if (!variant || variant.productId !== item.productId) {
-        throw new Error(`Variant ${item.variantId} does not belong to product ${item.productId}`);
+        throw new TRPCError({ code: "BAD_REQUEST", message: `Variant ${item.variantId} does not belong to product ${item.productId}` });
       }
       unitCents += toCents(variant.priceModifier);
       name = `${product.name} (${variant.name})`;

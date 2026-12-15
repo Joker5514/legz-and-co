@@ -121,6 +121,11 @@ describe("C3: checkout stores the shipping address and clears the cart", () => {
     expect(detail.shippingAddress?.postalCode).toBe("36602");
   });
 
+  it("rejects an unavailable product with a shopper-readable BAD_REQUEST", async () => {
+    await expect(asCustomer().orders.create({ items: [{ productId: 987654, quantity: 1 }], shippingAddress: ADDRESS }))
+      .rejects.toMatchObject({ code: "BAD_REQUEST", message: "Product 987654 is not available" });
+  });
+
   it("rejects an order without a shipping address", async () => {
     await expect(asCustomer().orders.create({ items: [{ productId, quantity: 1 }] } as any)).rejects.toThrow(/shipping address/i);
   });

@@ -15,7 +15,7 @@ export default function AdminAuditLogs() {
   const [search, setSearch] = useState("");
   const [action, setAction] = useState("");
   const actions = trpc.admin.auditLogActions.useQuery();
-  const { data, isLoading, error } = trpc.admin.auditLogs.useQuery({ limit: PAGE, offset, search: search || undefined, action: action || undefined },
+  const { data, isLoading, error, isPlaceholderData } = trpc.admin.auditLogs.useQuery({ limit: PAGE, offset, search: search || undefined, action: action || undefined },
     // Keep the current rows while the next search runs (no "Loading…" flash per keystroke).
     { placeholderData: keepPreviousData });
   return (
@@ -59,8 +59,8 @@ export default function AdminAuditLogs() {
             </ul>
           )}
         <div className="flex gap-2">
-          <Button variant="outline" className="min-h-11" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Newer</Button>
-          <Button variant="outline" className="min-h-11" disabled={(data?.length ?? 0) < PAGE} onClick={() => setOffset(offset + PAGE)}>Older</Button>
+          <Button variant="outline" className="min-h-11" disabled={offset === 0 || isPlaceholderData} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Newer</Button>
+          <Button variant="outline" className="min-h-11" disabled={isPlaceholderData || (data?.length ?? 0) < PAGE} onClick={() => setOffset(offset + PAGE)}>Older</Button>
         </div>
       </div>
     </AdminLayout>
