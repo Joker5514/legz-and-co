@@ -13,3 +13,5 @@ export { TeeArt } from "./TeeArt";
 export { EmptyState } from "./EmptyState";
 export { ErrorState } from "./ErrorState";
 export { Reveal } from "./Reveal";
+export { Tilt } from "./Tilt";
+export { canTilt, readTiltEnv, tiltFromPointer } from "./tilt";

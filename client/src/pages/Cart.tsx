@@ -9,6 +9,7 @@ import { MoneyText } from "@/components/legz/MoneyText";
 import { Reveal } from "@/components/legz/Reveal";
 import { StoreHeader } from "@/components/legz/StoreHeader";
 import { TeeStage } from "@/components/legz/TeeStage";
+import { Tilt } from "@/components/legz/Tilt";
 import { TrustBar } from "@/components/legz/TrustBar";
 
 /**
@@ -94,7 +95,7 @@ export default function Cart() {
               const name = l.name ?? "Product #" + l.productId;
               return (
                 <li key={l.cartItemId} className="flex flex-wrap items-center gap-4 py-4 sm:flex-nowrap" style={idx > 0 ? { borderTop: "1px solid var(--line-700)" } : undefined}>
-                  <TeeStage size="sm" />
+                  <TeeStage size="sm" interactive />
                   <div className="min-w-0 flex-1">
                     <h2 className="line-clamp-2 font-sans text-base font-semibold">{name}</h2>
                     <p className="text-sm legz-muted">
@@ -135,8 +136,10 @@ export default function Cart() {
           )}
         </Reveal>
 
-        <Reveal i={2} solid as="aside" className="legz-card legz-card--raised flex flex-col gap-3 lg:sticky lg:top-24" aria-label="Order summary">
-          <h2 className="legz-h3">Order summary</h2>
+        <Reveal i={2} solid as="aside" className="lg:sticky lg:top-24" aria-label="Order summary">
+          {/* Gentle tilt (max 4°) so totals stay easy to read; amounts never animate. */}
+          <Tilt max={4} className="legz-card legz-card--raised flex flex-col gap-3">
+          <h2 className="legz-h3 legz-z">Order summary</h2>
           <SummaryRow label={"Subtotal (" + itemCount + (itemCount === 1 ? " item)" : " items)")}><MoneyText cents={totals?.subtotalCents} /></SummaryRow>
           <SummaryRow label="Shipping"><MoneyText cents={totals?.shippingCents} /></SummaryRow>
           <SummaryRow label="Tax"><MoneyText cents={totals?.taxCents} /></SummaryRow>
@@ -152,18 +155,19 @@ export default function Cart() {
           <Link href="/products" className="legz-btn legz-btn--ghost legz-btn--sm legz-btn--block">Continue shopping</Link>
           {/* Only facts that are true today; policy copy waits for the owner. */}
           <TrustBar items={["Square secure checkout", "Card details never touch this site"]} />
+        </Tilt>
         </Reveal>
       </div>
     );
   }
 
   return (
-    <div className="legz-scope min-h-screen bg-background">
+    <div className="legz-scope legz-backdrop min-h-screen">
       <CutoffBanner />
       <StoreHeader cartCount={itemCount || undefined} />
       <main className={"mx-auto max-w-[1280px] px-4 pb-16 pt-8 sm:px-10" + (lines.length ? " legz-has-sticky" : "")}>
         <Reveal i={0} as="header">
-          <h1 className="legz-h1">Your cart</h1>
+          <h1 className="legz-h1 legz-gradient-text">Your cart</h1>
         </Reveal>
         {body}
       </main>

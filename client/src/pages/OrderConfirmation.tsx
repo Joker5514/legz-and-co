@@ -11,6 +11,8 @@ import { decimalToCents } from "@/components/legz/money";
 import { Placeholder } from "@/components/legz/Placeholder";
 import { Reveal } from "@/components/legz/Reveal";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { TeeStage } from "@/components/legz/TeeStage";
+import { Tilt } from "@/components/legz/Tilt";
 import { paymentView, progressSteps } from "./orderConfirmationState";
 
 const ICONS = { check: CheckCircle2, hourglass: Hourglass, circle: Circle, x: XCircle, refund: RotateCcw };
@@ -60,12 +62,14 @@ export default function OrderConfirmation() {
     const canResume = s.paymentStatus === "unpaid" && s.mode !== "demo" && !s.paymentsPaused && s.status === "pending";
     content = (
       <>
-        <Reveal i={1} solid as="section" className="legz-card flex flex-col items-center gap-4 px-5 py-10 text-center sm:px-8" aria-labelledby="conf-h">
+        <Reveal i={1} solid as="section" aria-labelledby="conf-h">
+          <Tilt max={4} className="legz-card flex flex-col items-center gap-4 px-5 py-10 text-center sm:px-8">
+          {v.showProgress && <TeeStage size="lg" interactive className="legz-z" />}
           <div role="status" aria-live="polite" className="flex flex-col items-center gap-4">
             <span className={"legz-badge legz-badge--lg " + TONE[v.tone]} data-payment={s.paymentStatus}>
               <Icon className="h-4 w-4" aria-hidden="true" /> {v.badge}
             </span>
-            <h1 id="conf-h" className="legz-h2">{v.title}</h1>
+            <h1 id="conf-h" className="legz-h2 legz-gradient-text">{v.title}</h1>
           </div>
           <p className="legz-muted max-w-xl">{v.body}</p>
           <p className="legz-muted">
@@ -92,6 +96,7 @@ export default function OrderConfirmation() {
             <Link href={"/orders/" + orderId} className="legz-btn legz-btn--primary">Track this order</Link>
             <Link href="/products" className="legz-link text-sm inline-flex min-h-11 items-center">Continue shopping</Link>
           </div>
+        </Tilt>
         </Reveal>
 
         <Reveal i={2} as="section" className="legz-card mt-5 flex flex-col gap-3" aria-labelledby="next-h">
@@ -117,7 +122,7 @@ export default function OrderConfirmation() {
   }
 
   return (
-    <div className="legz-scope min-h-screen bg-background">
+    <div className="legz-scope legz-backdrop min-h-screen">
       <CutoffBanner />
       <StoreHeader />
       <main className="mx-auto max-w-[880px] px-4 pb-16 pt-8 sm:px-10 sm:pt-10">{content}</main>

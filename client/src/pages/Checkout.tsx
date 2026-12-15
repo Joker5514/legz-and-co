@@ -11,6 +11,7 @@ import { MoneyText } from "@/components/legz/MoneyText";
 import { Placeholder } from "@/components/legz/Placeholder";
 import { Reveal } from "@/components/legz/Reveal";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { Tilt } from "@/components/legz/Tilt";
 import { TrustBar } from "@/components/legz/TrustBar";
 import { EMPTY_FORM, FIELD_ORDER, validateCheckout, type CheckoutForm, type FieldErrors } from "./checkoutValidation";
 
@@ -233,8 +234,9 @@ export default function Checkout() {
           <p className="text-sm legz-faint">Next you'll pay on Square's secure page. We never see your card number.</p>
         </Reveal>
 
-        <Reveal i={3} solid as="aside" className="legz-card legz-card--raised flex flex-col gap-3 lg:sticky lg:top-24" aria-label="Order summary">
-          <h2 className="legz-h3">Order summary</h2>
+        <Reveal i={3} solid as="aside" className="lg:sticky lg:top-24" aria-label="Order summary">
+          <Tilt max={4} className="legz-card legz-card--raised flex flex-col gap-3">
+          <h2 className="legz-h3 legz-z">Order summary</h2>
           <ul className="flex flex-col gap-2 text-sm">
             {lines.map((l) => (
               <li key={l.cartItemId} className="flex justify-between gap-3">
@@ -259,6 +261,7 @@ export default function Checkout() {
           </button>
           <Link href="/cart" className="legz-btn legz-btn--ghost legz-btn--sm legz-btn--block">Back to cart</Link>
           <TrustBar items={["Square secure checkout", "Card details never touch this site"]} />
+        </Tilt>
         </Reveal>
       </form>
     );
@@ -266,12 +269,12 @@ export default function Checkout() {
 
   const ready = !!cartItems && cartItems.length > 0 && !cartLoading;
   return (
-    <div className="legz-scope min-h-screen bg-background">
+    <div className="legz-scope legz-backdrop min-h-screen">
       <CutoffBanner />
       <StoreHeader secure />
       <main className={"mx-auto max-w-[1280px] px-4 pb-16 pt-7 sm:px-10" + (ready ? " legz-has-sticky" : "")}>
         <Reveal i={0} as="header" className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="legz-h2">Checkout</h1>
+          <h1 className="legz-h2 legz-gradient-text">Checkout</h1>
           <CheckoutStepper steps={STEPS} />
         </Reveal>
         {content}

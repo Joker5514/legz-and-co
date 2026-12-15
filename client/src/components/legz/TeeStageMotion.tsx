@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
+import { pointerTilts, stepToward, tiltFromPointer } from "./tilt";
 
 /**
- * Pointer tilt with a specular highlight. Lazy chunk; transform/opacity only.
- * A critically-damped follow (no overshoot) keeps the motion weighty, and the
- * rAF loop stops as soon as the stage settles.
+ * Lazy 3D layer for TeeStage: the tee floats on its own plane (translateZ)
+ * inside a preserve-3d stage, tilts toward a mouse/pen pointer and catches a
+ * specular highlight. Transform/opacity only; the rAF loop stops once settled.
+ * TeeStage only loads this for fine pointers without reduced motion.
  */
-export default function TeeStageMotion({ children }: { children: React.ReactNode }) {
+export default function TeeStageMotion({ children, max = 12 }: { children: React.ReactNode; max?: number }) {
   const wrap = useRef<HTMLDivElement>(null);
   const spec = useRef<HTMLSpanElement>(null);
 
@@ -13,39 +15,46 @@ export default function TeeStageMotion({ children }: { children: React.ReactNode
     const el = wrap.current;
     const host = el?.parentElement;
     if (!el || !host) return;
-    const target = { x: 0, y: 0 };
-    const cur = { x: 0, y: 0 };
+    const cur = { rx: 0, ry: 0 };
+    const tgt = { rx: 0, ry: 0 };
     let raf = 0;
-    const MAX = 8; // degrees
     const tick = () => {
-      // Exponential approach: ~expo-out feel, never overshoots.
-      cur.x += (target.x - cur.x) * 0.12;
-      cur.y += (target.y - cur.y) * 0.12;
-      el.style.transform = "perspective(900px) rotateX(" + (-cur.y * MAX).toFixed(3) + "deg) rotateY(" + (cur.x * MAX).toFixed(3) + "deg)";
-      if (spec.current) spec.current.style.transform = "translate3d(" + (cur.x * 30).toFixed(2) + "%," + (cur.y * 30).toFixed(2) + "%,0)";
-      raf = Math.abs(target.x - cur.x) + Math.abs(target.y - cur.y) > 0.001 ? requestAnimationFrame(tick) : 0;
+      cur.rx = stepToward(cur.rx, tgt.rx, 0.12);
+      cur.ry = stepToward(cur.ry, tgt.ry, 0.12);
+      el.style.transform = "rotateX(" + cur.rx.toFixed(3) + "deg) rotateY(" + cur.ry.toFixed(3) + "deg)";
+      raf = cur.rx === tgt.rx && cur.ry === tgt.ry ? 0 : requestAnimationFrame(tick);
     };
     const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
     const move = (e: PointerEvent) => {
-      const r = host.getBoundingClientRect();
-      target.x = ((e.clientX - r.left) / r.width - 0.5) * 2;
-      target.y = ((e.clientY - r.top) / r.height - 0.5) * 2;
+      if (!pointerTilts(e.pointerType)) return;
+      const t = tiltFromPointer(e.clientX, e.clientY, host.getBoundingClientRect(), max);
+      tgt.rx = t.rx; tgt.ry = t.ry;
+      if (spec.current) {
+        spec.current.style.opacity = "1";
+        spec.current.style.transform = "translate3d(" + ((t.fx - 0.5) * 60).toFixed(1) + "%," + ((t.fy - 0.5) * 60).toFixed(1) + "%,0)";
+      }
       kick();
     };
-    const leave = () => { target.x = 0; target.y = 0; kick(); };
-    host.addEventListener("pointermove", move);
-    host.addEventListener("pointerleave", leave);
+    const leave = () => {
+      tgt.rx = 0; tgt.ry = 0;
+      if (spec.current) spec.current.style.opacity = "0";
+      kick();
+    };
+    // Track the pointer over the nearest card so the tee responds before it is reached.
+    const zone = (host.closest(".legz-tilt") as HTMLElement | null) ?? host;
+    zone.addEventListener("pointermove", move);
+    zone.addEventListener("pointerleave", leave);
     return () => {
-      host.removeEventListener("pointermove", move);
-      host.removeEventListener("pointerleave", leave);
+      zone.removeEventListener("pointermove", move);
+      zone.removeEventListener("pointerleave", leave);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, []);
+  }, [max]);
 
   return (
     <>
-      <div ref={wrap} style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", willChange: "transform" }}>
-        {children}
+      <div ref={wrap} className="legz-tee__plane" data-tee-motion="on">
+        <div className="legz-tee__lift">{children}</div>
       </div>
       <span ref={spec} className="legz-tee__spec" aria-hidden="true" />
     </>

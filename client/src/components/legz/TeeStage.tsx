@@ -1,12 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { TeeArt } from "./TeeArt";
+import { canTilt, readTiltEnv } from "./tilt";
 
 const TeeStageMotion = lazy(() => import("./TeeStageMotion"));
-
-function prefersReducedMotion() {
-  return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-}
 
 type Props = {
   /** Optional product/preview image; the SVG tee is the fallback. */
@@ -16,7 +13,7 @@ type Props = {
   label?: React.ReactNode;
   /** Pointer tilt + specular light. Off for thumbnails and under reduced motion. */
   interactive?: boolean;
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
   className?: string;
 };
 
@@ -30,7 +27,8 @@ export function TeeStage({ src, alt = "", label, interactive = false, size = "md
   const [enhance, setEnhance] = useState(false);
 
   useEffect(() => {
-    if (!interactive || prefersReducedMotion() || typeof IntersectionObserver === "undefined") return;
+    // No motion chunk for reduced motion or coarse/touch-only pointers.
+    if (!interactive || !canTilt(readTiltEnv()) || typeof IntersectionObserver === "undefined") return;
     const el = ref.current;
     if (!el) return;
     const io = new IntersectionObserver((entries) => {
@@ -50,7 +48,7 @@ export function TeeStage({ src, alt = "", label, interactive = false, size = "md
   );
 
   return (
-    <div ref={ref} className={cn("legz-tee", size === "sm" && "legz-tee--sm", className)}>
+    <div ref={ref} className={cn("legz-tee", size === "sm" && "legz-tee--sm", size === "lg" && "legz-tee--lg", interactive && "legz-tee--3d", className)}>
       {enhance ? (
         <Suspense fallback={art}>
           <TeeStageMotion>{art}</TeeStageMotion>
@@ -58,6 +56,7 @@ export function TeeStage({ src, alt = "", label, interactive = false, size = "md
       ) : (
         art
       )}
+      <span className="legz-tee__floor" aria-hidden="true" />
       {label && <span className="legz-tee__lbl">{label}</span>}
     </div>
   );
