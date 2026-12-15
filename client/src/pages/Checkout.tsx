@@ -9,6 +9,7 @@ import { toast } from "sonner";
 
 export default function Checkout() {
   const [, navigate] = useLocation();
+  const utils = trpc.useUtils();
   const { data: cartItems, isLoading: cartLoading } = trpc.cart.getItems.useQuery();
   const createOrderMutation = trpc.orders.create.useMutation();
   const createCheckoutMutation = trpc.payment.createCheckout.useMutation();
@@ -57,7 +58,21 @@ export default function Checkout() {
     try {
       // Server computes all pricing from product/variant IDs — no money
       // values are sent from the client.
+      // C3: the address collected here is sent, stored and linked to the order;
+      // the cart is cleared in the same server transaction.
       const order = await createOrderMutation.mutateAsync({
+        fromCart: true,
+        contactEmail: formData.email.trim(),
+        shippingAddress: {
+          fullName: formData.fullName.trim(),
+          street1: formData.street1.trim(),
+          street2: formData.street2.trim() || undefined,
+          city: formData.city.trim(),
+          state: formData.state.trim() || undefined,
+          postalCode: formData.postalCode.trim(),
+          country: formData.country.trim() || "US",
+          phone: formData.phone.trim() || undefined,
+        },
         items: cartItems.map((item) => ({
           productId: item.productId,
           variantId: item.variantId || undefined,
@@ -66,6 +81,7 @@ export default function Checkout() {
         })),
       });
 
+      await utils.cart.getItems.invalidate();
       const checkout = await createCheckoutMutation.mutateAsync({ orderId: order.id });
       if (checkout.mode === "square" && checkout.checkoutUrl) {
         toast.success("Redirecting to Square checkout…");

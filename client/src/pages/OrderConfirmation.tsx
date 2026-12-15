@@ -1,102 +1,77 @@
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useRoute, useLocation } from "wouter";
-import { CheckCircle, Download, Share2 } from "lucide-react";
+import { CheckCircle, Clock, Info, PauseCircle, Loader2 } from "lucide-react";
+import { trpc } from "@/lib/trpc";
 
+/**
+ * M8: the confirmation page shows the order's REAL payment state instead of
+ * always saying "Order Confirmed! Thank you for your purchase".
+ */
 export default function OrderConfirmation() {
-  const [match, params] = useRoute("/order-confirmation/:id");
+  const [, params] = useRoute("/order-confirmation/:id");
   const [, navigate] = useLocation();
-  const orderId = params?.id;
+  const orderId = Number(params?.id);
+  const valid = Number.isInteger(orderId) && orderId > 0;
+  const status = trpc.payment.getPaymentStatus.useQuery(
+    { orderId },
+    {
+      enabled: valid,
+      retry: false,
+      // Square redirects here before its webhook lands; poll briefly while awaiting.
+      refetchInterval: (q) => (q.state.data?.paymentStatus === "awaiting_payment" ? 4000 : false),
+    }
+  );
+
+  const s = status.data;
+  let icon = <Loader2 className="w-16 h-16 mx-auto mb-4 animate-spin" aria-hidden="true" />;
+  let title = "Checking your order…";
+  let body = "";
+  if (!valid) { icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />; title = "Order not found"; }
+  else if (status.error) { icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />; title = "We couldn't load this order"; body = "Sign in with the account you ordered with, or check My Orders."; }
+  else if (s) {
+    if (s.paymentStatus === "paid") {
+      icon = <CheckCircle className="w-16 h-16 mx-auto mb-4 text-emerald-400" aria-hidden="true" />;
+      title = "Payment received"; body = "Thank you. Your order is confirmed and queued for production.";
+    } else if (s.paymentStatus === "awaiting_payment") {
+      icon = <Clock className="w-16 h-16 mx-auto mb-4 text-amber-300" aria-hidden="true" />;
+      title = "Waiting for payment confirmation"; body = "Square hasn't confirmed your payment yet. This page updates automatically; you won't be charged twice.";
+    } else if (s.paymentStatus === "refunded" || s.paymentStatus === "partially_refunded") {
+      icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />;
+      title = s.paymentStatus === "refunded" ? "Order refunded" : "Order partly refunded"; body = "See your order details for the refund amount.";
+    } else if (s.paymentsPaused) {
+      icon = <PauseCircle className="w-16 h-16 mx-auto mb-4 text-amber-300" aria-hidden="true" />;
+      title = "Order recorded - not charged"; body = "Online payments are paused right now. Your order was saved and no charge was made; the owner will follow up.";
+    } else {
+      icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />;
+      title = "Order recorded - not charged"; body = s.mode === "demo" ? "This site is in demo mode, so no payment was taken." : "Payment wasn't completed. You can finish paying from your order.";
+    }
+  }
 
   return (
     <div className="min-h-screen bg-background">
       <div className="container mx-auto px-4 py-12">
         <div className="max-w-2xl mx-auto">
-          {/* Success Message */}
-          <div className="text-center mb-12">
-            <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
-            <h1 className="text-4xl font-bold mb-2">Order Confirmed!</h1>
-            <p className="text-xl text-muted-foreground mb-2">
-              Thank you for your purchase
-            </p>
-            <p className="text-sm text-muted-foreground">
-              Order ID: <span className="font-mono font-semibold">#{orderId}</span>
-            </p>
+          <div className="text-center mb-10" role="status" aria-live="polite">
+            {icon}
+            <h1 className="text-4xl font-bold mb-2">{title}</h1>
+            {body && <p className="text-lg text-muted-foreground mb-2">{body}</p>}
+            {valid && <p className="text-sm text-muted-foreground">Order ID: <span className="font-mono font-semibold">#{orderId}</span></p>}
           </div>
 
-          {/* Order Details */}
           <Card className="p-8 mb-6">
-            <h2 className="text-2xl font-bold mb-6">What's Next?</h2>
-            <div className="space-y-4">
-              <div className="flex gap-4">
-                <div className="flex-shrink-0 w-8 h-8 bg-primary text-primary-foreground rounded-full flex items-center justify-center font-bold">
-                  1
-                </div>
-                <div>
-                  <h3 className="font-semibold mb-1">Order Processing</h3>
-                  <p className="text-sm text-muted-foreground">
-                    We're preparing your custom shirts for production. You'll receive a confirmation email shortly.
-                  </p>
-                </div>
-              </div>
-              <div className="flex gap-4">
-                <div className="flex-shrink-0 w-8 h-8 bg-primary text-primary-foreground rounded-full flex items-center justify-center font-bold">
-                  2
-                </div>
-                <div>
-                  <h3 className="font-semibold mb-1">Production</h3>
-                  <p className="text-sm text-muted-foreground">
-                    Your designs are being printed and quality checked. This typically takes 2-3 business days.
-                  </p>
-                </div>
-              </div>
-              <div className="flex gap-4">
-                <div className="flex-shrink-0 w-8 h-8 bg-primary text-primary-foreground rounded-full flex items-center justify-center font-bold">
-                  3
-                </div>
-                <div>
-                  <h3 className="font-semibold mb-1">Shipping</h3>
-                  <p className="text-sm text-muted-foreground">
-                    Once shipped, you'll receive tracking information. Standard shipping takes 5-7 business days.
-                  </p>
-                </div>
-              </div>
-            </div>
+            <h2 className="text-2xl font-bold mb-4">What's next?</h2>
+            <ol className="list-decimal pl-5 space-y-2 text-muted-foreground">
+              <li>Once payment is confirmed, your order goes into production.</li>
+              <li>You'll see status changes on your order page.</li>
+              {/* TODO(owner): production turnaround and shipping times - not stated until the owner sets them. */}
+              <li>Turnaround and shipping times: [placeholder - set by the owner].</li>
+            </ol>
           </Card>
 
-          {/* Actions */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => navigate(`/orders/${orderId}`)}
-            >
-              View Order Details
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => {}}
-            >
-              <Download className="w-4 h-4 mr-2" />
-              Download Invoice
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => {}}
-            >
-              <Share2 className="w-4 h-4 mr-2" />
-              Share Order
-            </Button>
-          </div>
-
-          {/* Continue Shopping */}
-          <div className="text-center mt-12">
-            <p className="text-muted-foreground mb-4">Ready to create more?</p>
-            <Button onClick={() => navigate("/products")}>
-              Continue Shopping
-            </Button>
+          <div className="flex flex-wrap gap-4 justify-center">
+            {valid && <Button variant="outline" className="min-h-11" onClick={() => navigate("/orders/" + orderId)}>View order details</Button>}
+            <Button className="min-h-11" onClick={() => navigate("/products")}>Continue shopping</Button>
           </div>
         </div>
       </div>

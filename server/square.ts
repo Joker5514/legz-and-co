@@ -101,6 +101,8 @@ export async function createSquareRefund(opts: {
   squarePaymentId: string;
   amountCents: number;
   orderId: number;
+  /** Unique per refund attempt (H1). Square limit: 45 chars. */
+  idempotencyKey: string;
   env?: NodeJS.ProcessEnv;
   fetchFn?: typeof fetch;
 }): Promise<{ refundId: string; status: string }> {
@@ -110,7 +112,7 @@ export async function createSquareRefund(opts: {
     method: "POST",
     headers: squareHeaders(env),
     body: JSON.stringify({
-      idempotency_key: `legz-refund-${opts.orderId}-${opts.amountCents}`.slice(0, 45),
+      idempotency_key: opts.idempotencyKey.slice(0, 45),
       payment_id: opts.squarePaymentId,
       amount_money: { amount: opts.amountCents, currency: "USD" },
       reason: "Requested by customer",

@@ -64,7 +64,8 @@ export default function OrderHistory() {
                       {new Date(order.createdAt).toLocaleDateString()}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      {order.status === 'delivered' ? 'Delivered' : 'In Transit'}
+                      {/* M8: say what the order actually is, not "In Transit" for everything */}
+                      {({ pending: order.paymentStatus === 'awaiting_payment' ? 'Awaiting payment' : 'Not paid yet', confirmed: 'Paid - queued for production', processing: 'In production', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled', refunded: 'Refunded' } as Record<string, string>)[order.status ?? 'pending'] ?? order.status}
                     </p>
                   </div>
                   <div className="text-right">

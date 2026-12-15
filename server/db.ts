@@ -2,6 +2,8 @@ import { eq, and, desc, asc, like, gte, lte, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   InsertUser,
+  type InsertOrder,
+  type InsertOrderItem,
   users,
   customers,
   products,
@@ -383,6 +385,66 @@ export async function createOrder(
   const insertId = result?.[0]?.insertId ?? result?.insertId;
   if (!insertId) throw new Error("Order creation failed");
   return { id: Number(insertId), orderNumber };
+}
+
+export interface ShippingAddressInput {
+  fullName: string;
+  street1: string;
+  street2?: string;
+  city: string;
+  state?: string;
+  postalCode: string;
+  country: string;
+  phone?: string;
+}
+
+/**
+ * C3 + M5: create the order, its items, the shipping address (when given
+ * inline) and clear the customer's active cart in ONE transaction, so a
+ * failure can't leave an order without items or a paid order without a
+ * destination.
+ */
+export async function createOrderWithItems(
+  customerId: number,
+  input: {
+    orderData: Omit<InsertOrder, "customerId" | "orderNumber" | "shippingAddressId">;
+    shippingAddressId?: number;
+    shippingAddress?: ShippingAddressInput;
+    items: Omit<InsertOrderItem, "orderId">[];
+    clearCart?: boolean;
+  }
+): Promise<{ id: number; orderNumber: string; shippingAddressId: number }> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.transaction(async (tx) => {
+    let shippingAddressId = input.shippingAddressId;
+    if (!shippingAddressId) {
+      if (!input.shippingAddress) throw new Error("Shipping address is required");
+      const a: any = await tx.insert(addresses).values({ customerId, type: "shipping", ...input.shippingAddress });
+      shippingAddressId = Number(a?.[0]?.insertId ?? 0);
+      if (!shippingAddressId) throw new Error("Address creation failed");
+    }
+    const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+    const result: any = await tx.insert(orders).values({ ...input.orderData, customerId, orderNumber, shippingAddressId });
+    const id = Number(result?.[0]?.insertId ?? 0);
+    if (!id) throw new Error("Order creation failed");
+    await tx.insert(orderItems).values(input.items.map((i) => ({ ...i, orderId: id })));
+    if (input.clearCart) {
+      const active = await tx.select().from(carts).where(and(eq(carts.customerId, customerId), eq(carts.status, "active")));
+      for (const c of active) {
+        await tx.delete(cartItems).where(eq(cartItems.cartId, c.id));
+        await tx.update(carts).set({ status: "converted" }).where(eq(carts.id, c.id));
+      }
+    }
+    return { id, orderNumber, shippingAddressId };
+  });
+}
+
+export async function getAddressById(addressId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(addresses).where(eq(addresses.id, addressId)).limit(1);
+  return rows[0] ?? null;
 }
 
 export async function getOrdersByCustomer(customerId: number) {
