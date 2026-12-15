@@ -27,8 +27,6 @@ import {
   getOrdersByCustomer,
   getOrderById,
   getOrderItems,
-  createOrder,
-  createOrderItems,
   addToWishlist,
   removeFromWishlist,
   getWishlist,
@@ -50,8 +48,28 @@ import {
   getOrCreateCustomer,
   priceItems,
   assertAddressOwned,
+  createOrderWithItems,
+  getAddressById,
 } from "./db";
 import { computeTotals, formatCents, resolvePaymentMode } from "./pricing";
+import { TRPCError } from "@trpc/server";
+
+const shippingAddressSchema = z.object({
+  fullName: z.string().trim().min(1).max(255),
+  street1: z.string().trim().min(1).max(255),
+  street2: z.string().trim().max(255).optional(),
+  city: z.string().trim().min(1).max(100),
+  state: z.string().trim().max(100).optional(),
+  postalCode: z.string().trim().min(1).max(20),
+  country: z.string().trim().min(2).max(100),
+  phone: z.string().trim().max(20).optional(),
+});
+const customizationSchema = z
+  .unknown()
+  .optional()
+  .refine((v) => v === undefined || JSON.stringify(v).length <= 20_000, {
+    message: "Customization data is too large",
+  });
 
 export const appRouter = router({
   system: systemRouter,
@@ -178,36 +196,53 @@ export const appRouter = router({
     }),
 
     getById: protectedProcedure
-      .input(z.object({ id: z.number() }))
+      .input(z.object({ id: z.number().int().positive() }))
       .query(async ({ input, ctx }) => {
         const order = await getOrderById(input.id);
-        if (order.length === 0) throw new Error("Order not found");
+        if (order.length === 0) throw new TRPCError({ code: "NOT_FOUND", message: "Order not found" });
 
-        const customer = await getOrCreateCustomer(ctx.user.id);
-        if (order[0].customerId !== customer?.id) {
-          throw new Error("Unauthorized");
+        // L5: owner/admins may open any order (docs/legz-and-co.md).
+        const isAdmin = ["management_admin", "super_admin"].includes(ctx.user.role);
+        if (!isAdmin) {
+          const customer = await getOrCreateCustomer(ctx.user.id);
+          if (order[0].customerId !== customer?.id) {
+            throw new TRPCError({ code: "FORBIDDEN", message: "Unauthorized" });
+          }
         }
 
         const items = await getOrderItems(input.id);
-        return { ...order[0], items };
+        const shippingAddress = order[0].shippingAddressId ? await getAddressById(order[0].shippingAddressId) : null;
+        return { ...order[0], items, shippingAddress };
       }),
 
     create: protectedProcedure
       .input(
-        z.object({
-          shippingAddressId: z.number().int().positive().optional(),
-          billingAddressId: z.number().int().positive().optional(),
-          items: z
-            .array(
-              z.object({
-                productId: z.number().int().positive(),
-                variantId: z.number().int().positive().optional(),
-                quantity: z.number().int().min(1).max(999),
-                customizationData: z.any().optional(),
-              })
-            )
-            .min(1),
-        })
+        z
+          .object({
+            shippingAddressId: z.number().int().positive().optional(),
+            // C3: checkout sends the address it collects; it is stored and linked.
+            shippingAddress: shippingAddressSchema.optional(),
+            contactEmail: z.string().trim().email().max(320).optional(),
+            billingAddressId: z.number().int().positive().optional(),
+            // Clear the customer's active cart in the same transaction (C3).
+            fromCart: z.boolean().default(false),
+            items: z
+              .array(
+                z.object({
+                  productId: z.number().int().positive(),
+                  variantId: z.number().int().positive().optional(),
+                  quantity: z.number().int().min(1).max(999),
+                  // M6: bounded, JSON-serialisable customization payload.
+                  customizationData: customizationSchema,
+                })
+              )
+              .min(1)
+              .max(50),
+          })
+          .refine((v) => !!v.shippingAddressId || !!v.shippingAddress, {
+            message: "A shipping address is required",
+            path: ["shippingAddress"],
+          })
       )
       .mutation(async ({ ctx, input }) => {
         const customer = await getOrCreateCustomer(ctx.user.id);
@@ -220,31 +255,32 @@ export const appRouter = router({
         const totals = computeTotals(lines);
         const mode = resolvePaymentMode();
 
-        const created = await createOrder(customer.id, {
-          subtotal: formatCents(totals.subtotalCents),
-          shippingCost: formatCents(totals.shippingCents),
-          taxCost: formatCents(totals.taxCents),
-          discountAmount: formatCents(totals.discountCents),
-          total: formatCents(totals.totalCents),
+        const created = await createOrderWithItems(customer.id, {
+          orderData: {
+            subtotal: formatCents(totals.subtotalCents),
+            shippingCost: formatCents(totals.shippingCents),
+            taxCost: formatCents(totals.taxCents),
+            discountAmount: formatCents(totals.discountCents),
+            total: formatCents(totals.totalCents),
+            billingAddressId: input.billingAddressId,
+            contactEmail: input.contactEmail ?? ctx.user.email ?? null,
+            status: "pending",
+            paymentProvider: mode === "demo" ? "demo" : "square",
+            paymentStatus: "unpaid",
+            notes: mode === "demo" ? "Demo order — no charge made." : undefined,
+          },
           shippingAddressId: input.shippingAddressId,
-          billingAddressId: input.billingAddressId,
-          status: "pending",
-          paymentProvider: mode === "demo" ? "demo" : "square",
-          paymentStatus: "unpaid",
-          notes: mode === "demo" ? "Demo order — no charge made." : undefined,
-        });
-
-        await createOrderItems(
-          lines.map((line, i) => ({
-            orderId: created.id,
+          shippingAddress: input.shippingAddress,
+          clearCart: input.fromCart,
+          items: lines.map((line, i) => ({
             productId: line.productId,
             variantId: line.variantId,
             quantity: line.quantity,
-            customizationData: input.items[i].customizationData,
+            customizationData: input.items[i].customizationData ?? null,
             pricePerUnit: formatCents(line.unitCents),
             totalPrice: formatCents(line.totalCents),
-          }))
-        );
+          })),
+        });
 
         await logAuditAction(ctx.user.id, "CREATE_ORDER", "order", created.id, {
           items: input.items,

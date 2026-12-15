@@ -13,7 +13,7 @@ import {
   updatePost, lookupOrder, todayStats, notifyOwner, persistence,
   addReceipt, listReceipts, recordOptOut, isOptedOut, listOptOuts,
   addOutreach, listOutreach, updateOutreach, listProduction, upsertProduction,
-  legworkData, listReviews, addReview, updateReview, verifyReviewOrder,
+  legworkData, listReviews, addReview, updateReview, verifyReviewOrder, findInboxByExternalId,
   type OpsSettings,
 } from "../opsStore";
 import {
@@ -28,16 +28,47 @@ const failures = new FailureTracker();
 import { getProducts, getOrCreateCustomer } from "../db";
 import { resolvePaymentMode } from "../pricing";
 import { connectionStatus } from "../connections";
+import { replayHeldSquareEvents } from "../payments";
 
-// Simple per-session/IP rate limit for public AI (in-memory; Redis at scale)
+// Rate limits for public AI (in-memory, per process; move to DB/Redis when
+// running more than one instance - see PR notes, M1).
 const hits = new Map<string, { count: number; reset: number }>();
+const MAX_BUCKETS = 50_000;
+let lastSweep = 0;
 export function rateLimited(key: string, limit = 30, windowMs = 10 * 60 * 1000): boolean {
   const now = Date.now();
+  // Sweep expired buckets at most once a second (not a full scan per request).
+  if (hits.size > MAX_BUCKETS && now - lastSweep > 1000) {
+    lastSweep = now;
+    hits.forEach((v, k) => { if (now > v.reset) hits.delete(k); });
+  }
   const h = hits.get(key);
+  // Hard bound: never allocate past the cap; a new key fails closed.
+  if (!h && hits.size >= MAX_BUCKETS) return true;
   if (!h || now > h.reset) { hits.set(key, { count: 1, reset: now + windowMs }); return false; }
   h.count += 1;
   return h.count > limit;
 }
+function positiveIntEnv(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+/**
+ * M1: three buckets - per IP+session, per IP (rotating session ids no longer
+ * bypass it), and a global daily cap on AI chat calls.
+ */
+export function chatRateLimited(ip: string, sessionId: string): boolean {
+  // IP bucket first: a limited caller cannot allocate new per-session buckets.
+  // TODO(owner): behind a proxy/load balancer set Express "trust proxy" so req.ip is the visitor, and tune AI_CHAT_IP_LIMIT for shared (NAT/office) addresses.
+  if (rateLimited("ip:" + ip, positiveIntEnv("AI_CHAT_IP_LIMIT", 60))) return true;
+  if (rateLimited("s:" + ip + ":" + sessionId, 30)) return true;
+  return rateLimited("global", positiveIntEnv("AI_CHAT_DAILY_CAP", 2000), 24 * 60 * 60 * 1000);
+}
+export function resetRateLimitsForTests() { hits.clear(); }
+
+/** Shown on the website while the website channel is in DRAFT or OFF (H5). */
+export const WEBSITE_HOLDING_REPLY =
+  "Thanks for your message. The owner reviews website chats and will follow up. If you'd like a reply, include your email or phone number.";
 
 async function catalog() {
   try { return (await getProducts(20, 0)) as any[]; } catch { return []; }
@@ -48,6 +79,15 @@ export async function handleCustomerMessage(input: {
   senderId?: string; senderName?: string; externalId?: string;
   orderRef?: string; email?: string; customerId?: number;
 }) {
+  // M3: a redelivered provider message (same externalId) is a no-op, before any AI call or send.
+  if (input.externalId) {
+    const prior = await findInboxByExternalId(input.externalId);
+    if (prior) {
+      return { intent: (prior.intent ?? "other") as any, reply: prior.aiReply ?? "", confidence: 1, escalate: false,
+        source: "kb" as const, ticketId: prior.ticketId ?? undefined, inboxId: prior.id, gate: "none" as const,
+        sendStatus: "duplicate", mode: "draft" as const, customerReply: WEBSITE_HOLDING_REPLY, duplicate: true };
+    }
+  }
   const settings = await getSettings();
   const mode = settings.modes[input.channel] ?? "draft";
   // Phase 4 consent: STOP/unsubscribe honored immediately, before AI.
@@ -63,7 +103,7 @@ export async function handleCustomerMessage(input: {
       senderId: input.senderId, senderName: input.senderName, body: input.message,
       direction: "inbound", intent: consent, aiReply: reply, status: "resolved" });
     return { intent: "other" as const, reply, confidence: 1, escalate: false, source: "kb" as const,
-      ticketId: undefined, inboxId: record.id, gate: "send" as const, sendStatus: sent.status, mode };
+      ticketId: undefined, inboxId: record.id, gate: "send" as const, sendStatus: sent.status, mode, customerReply: reply };
   }
   const kb = await getKb();
   const products = await catalog();
@@ -83,7 +123,8 @@ export async function handleCustomerMessage(input: {
       input.message.slice(0, 300), "ticket", ticketId);
   }
   const conversationId = await recordConversation(input.sessionId, input.channel, answer.intent, answer.escalate, ticketId);
-  const gate = input.channel === "website" ? "send" : gateReply(mode, answer.escalate);
+  // H5: the website goes through the same OFF/DRAFT/AUTO gate as every channel.
+  const gate = gateReply(mode, answer.escalate);
   let sendStatus = "draft";
   if (gate === "send" && input.channel !== "website" && input.senderId) {
     if (CONSENT_CHANNELS.includes(input.channel) && await isOptedOut(input.channel, input.senderId)) {
@@ -107,7 +148,10 @@ export async function handleCustomerMessage(input: {
     status: answer.escalate ? "escalated" : gate === "draft" ? "awaiting_approval" : sendStatus,
     ticketId,
   });
-  return { ...answer, ticketId, inboxId: record.id, gate, sendStatus, mode };
+  // What the customer sees right now. Only AUTO ("send") shows the AI's answer;
+  // deterministic escalation/handoff text is safe to show in any mode.
+  const customerReply = gate === "send" || answer.source === "escalation" ? answer.reply : WEBSITE_HOLDING_REPLY;
+  return { ...answer, ticketId, inboxId: record.id, gate, sendStatus, mode, customerReply };
 }
 
 export const opsRouter = router({
@@ -121,12 +165,12 @@ export const opsRouter = router({
     }))
     .mutation(async ({ input, ctx }) => {
       const ip = (ctx.req as any)?.ip ?? "unknown";
-      if (rateLimited(`${ip}:${input.sessionId}`))
+      if (chatRateLimited(ip, input.sessionId))
         return { reply: "You're sending messages a little fast — give it a minute and try again, or leave your number and the owner will follow up.", intent: "other", escalate: false, rateLimited: true };
       let customerId: number | undefined;
       if (ctx.user) { try { customerId = (await getOrCreateCustomer(ctx.user.id))?.id; } catch { /* guest */ } }
       const r = await handleCustomerMessage({ channel: "website", sessionId: input.sessionId, message: input.message, orderRef: input.orderRef, email: input.email, customerId });
-      return { reply: r.reply, intent: r.intent, escalate: r.escalate, ticketId: r.ticketId, rateLimited: false };
+      return { reply: r.customerReply, intent: r.intent, escalate: r.escalate, ticketId: r.ticketId, rateLimited: false, held: r.gate !== "send" };
     }),
 
   // ---- Owner command center ----
@@ -179,7 +223,14 @@ export const opsRouter = router({
     .mutation(async ({ input }) => {
       const current = await getSettings();
       const next: OpsSettings = { ...current, ...input, modes: { ...current.modes, ...(input.modes ?? {}) } };
-      return saveSettings(next);
+      const saved = await saveSettings(next);
+      // C1: lifting the payments kill switch replays the Square events held meanwhile.
+      let replay: { replayed: number; failed: number; outcomes: Record<string, number> } | { error: string } | null = null;
+      if (current.paymentsKillSwitch && input.paymentsKillSwitch === false && !paymentsKillSwitchEnv()) {
+        try { replay = await replayHeldSquareEvents(); }
+        catch (err) { replay = { error: String((err as Error)?.message ?? err) }; }
+      }
+      return { ...saved, replay };
     }),
 
   inboxApprove: adminProcedure

@@ -5,6 +5,7 @@ import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { lazy, Suspense } from "react";
+import SignInUnavailableNotice from "./components/SignInUnavailableNotice";
 
 // Eagerly loaded (critical path)
 import Home from "./pages/Home";
@@ -107,6 +108,7 @@ function App() {
       >
         <TooltipProvider>
           <Toaster />
+          <SignInUnavailableNotice />
           <Router />
           <ChatWidget />
           <DesignChat />

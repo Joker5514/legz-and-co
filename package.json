@@ -10,7 +10,12 @@
     "check": "tsc --noEmit",
     "format": "prettier --write .",
     "test": "vitest run",
-    "db:push": "drizzle-kit generate && drizzle-kit migrate"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:push": "drizzle-kit migrate",
+    "db:check": "node scripts/check-migrations.mjs",
+    "db:drift": "drizzle-kit generate && git diff --exit-code -- drizzle/meta && test -z \"$(git status --porcelain --untracked-files=all -- drizzle/meta drizzle/0*.sql)\""
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.693.0",

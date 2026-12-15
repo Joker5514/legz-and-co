@@ -26,7 +26,9 @@ export interface OpsSettings {
 }
 export const DEFAULT_SETTINGS: OpsSettings = {
   aiEnabled: true,
-  modes: { website: "auto", email: "draft", messenger: "draft", instagram: "draft", whatsapp: "draft", sms: "draft", tiktok: "draft", x: "draft", phone: "auto", social: "draft" },
+  // H5: everything outbound starts in DRAFT (docs/transfer-handoff.md). The owner
+  // opts a channel into AUTO explicitly from Settings.
+  modes: { website: "draft", email: "draft", messenger: "draft", instagram: "draft", whatsapp: "draft", sms: "draft", tiktok: "draft", x: "draft", phone: "draft", social: "draft" },
   businessHours: { start: "09:00", end: "18:00", timezone: "America/Chicago" },
   ownerNotifyEmail: "",
   digestEnabled: true,
@@ -57,12 +59,56 @@ export async function getSettings(): Promise<OpsSettings> {
   const d = await db();
   if (d) {
     const rows = await d.select().from(systemSettings).where(eq(systemSettings.key, "ops_settings")).limit(1);
-    if (rows[0]?.value) { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(rows[0].value) }; } catch { /* fall through */ } }
+    if (rows[0]) {
+      try {
+        // A present but empty/null value is unreadable, not "use defaults".
+        if (!rows[0].value || !rows[0].value.trim()) throw new Error("ops_settings row is empty");
+        return upgradeSettings(validateSavedSettings(JSON.parse(rows[0].value)));
+      } catch (err) {
+        // H9: corrupt settings must not silently resume payments or AUTO replies.
+        console.error("[ops] ops_settings is unreadable - failing closed (payments paused, AI off)", err);
+        return { ...DEFAULT_SETTINGS, aiEnabled: false, paymentsKillSwitch: true };
+      }
+    }
     return DEFAULT_SETTINGS;
   }
   return mem.settings ?? DEFAULT_SETTINGS;
 }
+/**
+ * Settings saved before settingsVersion 2 may carry the old AUTO defaults for
+ * website/phone. Those are downgraded to DRAFT once; the owner re-enables AUTO
+ * explicitly (H5). Anything saved through saveSettings is version 2.
+ */
+export const SETTINGS_VERSION = 2;
+const MODES = new Set(["off", "draft", "auto"]);
+/**
+ * Type-check persisted settings. Anything malformed (an array, "false" as a
+ * string, an unknown mode) throws so getSettings fails CLOSED (payments
+ * paused, AI off) instead of letting a truthy string enable AI or payments.
+ */
+export function validateSavedSettings(saved: unknown): Record<string, any> {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("ops_settings is not an object");
+  const s = saved as Record<string, any>;
+  for (const k of ["aiEnabled", "digestEnabled", "paymentsKillSwitch"]) {
+    if (k in s && typeof s[k] !== "boolean") throw new Error("ops_settings." + k + " is not a boolean");
+  }
+  if ("modes" in s) {
+    if (!s.modes || typeof s.modes !== "object" || Array.isArray(s.modes)) throw new Error("ops_settings.modes is not an object");
+    for (const [ch, m] of Object.entries(s.modes)) if (!MODES.has(m as string)) throw new Error("ops_settings.modes." + ch + " is invalid");
+  }
+  if ("ownerNotifyEmail" in s && typeof s.ownerNotifyEmail !== "string") throw new Error("ops_settings.ownerNotifyEmail is not a string");
+  if ("businessHours" in s && (!s.businessHours || typeof s.businessHours !== "object" || Array.isArray(s.businessHours))) throw new Error("ops_settings.businessHours is not an object");
+  return s;
+}
+export function upgradeSettings(saved: any): OpsSettings {
+  const modes = { ...DEFAULT_SETTINGS.modes, ...(saved?.modes ?? {}) };
+  if (saved?.settingsVersion !== SETTINGS_VERSION) {
+    for (const ch of ["website", "phone"]) if (modes[ch] === "auto") modes[ch] = "draft";
+  }
+  return { ...DEFAULT_SETTINGS, ...saved, modes };
+}
 export async function saveSettings(s: OpsSettings) {
+  s = { ...s, settingsVersion: SETTINGS_VERSION } as OpsSettings;
   const d = await db();
   if (d) {
     const existing = await d.select().from(systemSettings).where(eq(systemSettings.key, "ops_settings")).limit(1);
@@ -72,14 +118,20 @@ export async function saveSettings(s: OpsSettings) {
   return s;
 }
 
+function withCurrentShipping(entries: KbEntry[]): KbEntry[] {
+  const shipping = DEFAULT_KB.find((k) => k.slug === "shipping");
+  return entries.map((r) => (r.slug === "shipping" && shipping ? { ...r, body: shipping.body } : r));
+}
 export async function getKb(): Promise<KbEntry[]> {
   const d = await db();
   if (d) {
     const rows = await d.select().from(kbEntries);
-    if (rows.length) return rows as KbEntry[];
+    // Shipping wording always comes from server/pricing.ts so a stored row can
+    // never quote stale thresholds.
+    if (rows.length) return withCurrentShipping(rows as KbEntry[]);
     return DEFAULT_KB;
   }
-  return mem.kb.length ? mem.kb : DEFAULT_KB;
+  return mem.kb.length ? withCurrentShipping(mem.kb) : DEFAULT_KB;
 }
 export async function upsertKb(entry: KbEntry) {
   const d = await db();
@@ -128,6 +180,14 @@ export async function addInbox(row: Row): Promise<Row> {
   const rec = { id: nextId(), ...values };
   mem.inbox.unshift(rec);
   return rec;
+}
+export async function findInboxByExternalId(externalId: string): Promise<Row | null> {
+  const d = await db();
+  if (d) {
+    const rows = await d.select().from(inboxMessages).where(eq(inboxMessages.externalId, externalId)).limit(1);
+    return (rows[0] as Row) ?? null;
+  }
+  return mem.inbox.find((x) => x.externalId === externalId) ?? null;
 }
 export async function listInbox(limit = 100): Promise<Row[]> {
   const d = await db();
@@ -181,9 +241,10 @@ export async function markNotificationRead(id: number) {
 /** Escalation ticket: real supportTickets row when a customer exists, else ops ticket record. */
 export async function createEscalationTicket(subject: string, description: string, category: string, customerId?: number): Promise<number> {
   const d = await db();
-  if (d && customerId) {
-    const ticketNumber = `TKT-${Date.now()}`;
-    const r: any = await d.insert(supportTickets).values({ customerId, ticketNumber, subject, description, category, priority: "high", status: "open", aiHandled: true, escalatedToHuman: true });
+  if (d) {
+    // Guest escalations (no customer account) are persisted too; customerId is nullable.
+    const ticketNumber = `TKT-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const r: any = await d.insert(supportTickets).values({ customerId: customerId ?? null, ticketNumber, subject, description, category, priority: "high", status: "open", aiHandled: true, escalatedToHuman: true });
     return Number(r[0]?.insertId ?? 0);
   }
   const rec = { id: nextId(), subject, description, category, status: "open", priority: "high", escalatedToHuman: true, createdAt: new Date() };

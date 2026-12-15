@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import {
+  canStartCheckout, canMarkPaid, canTransitionOrderStatus, deriveRefundState,
+  refundableRemainder, mapSquareRefundStatus, canUpdateRefundStatus,
+} from "./orderState";
+
+describe("order state machine (C2/H2)", () => {
+  it("allows checkout only for pending + unpaid/awaiting orders (H2)", () => {
+    expect(canStartCheckout({ status: "pending", paymentStatus: "unpaid" }).ok).toBe(true);
+    expect(canStartCheckout({ status: "pending", paymentStatus: "awaiting_payment" }).ok).toBe(true);
+    expect(canStartCheckout({ status: "refunded", paymentStatus: "refunded" }).ok).toBe(false);
+    expect(canStartCheckout({ status: "cancelled", paymentStatus: "unpaid" }).ok).toBe(false);
+    expect(canStartCheckout({ status: "confirmed", paymentStatus: "paid" }).ok).toBe(false);
+    expect(canStartCheckout({ status: "pending", paymentStatus: "partially_refunded" }).ok).toBe(false);
+  });
+
+  it("marks paid only from pending/unpaid - never from shipped or refunded (C2)", () => {
+    expect(canMarkPaid({ status: "pending", paymentStatus: "awaiting_payment" })).toBe(true);
+    expect(canMarkPaid({ status: "shipped", paymentStatus: "paid" })).toBe(false);
+    expect(canMarkPaid({ status: "refunded", paymentStatus: "refunded" })).toBe(false);
+    expect(canMarkPaid({ status: "confirmed", paymentStatus: "partially_refunded" })).toBe(false);
+  });
+
+  it("only moves fulfilment forward and never leaves a terminal state", () => {
+    const paid = (status: string) => ({ status, paymentStatus: "paid" });
+    expect(canTransitionOrderStatus(paid("confirmed"), "processing").ok).toBe(true);
+    expect(canTransitionOrderStatus(paid("processing"), "shipped").ok).toBe(true);
+    expect(canTransitionOrderStatus(paid("shipped"), "delivered").ok).toBe(true);
+    expect(canTransitionOrderStatus(paid("shipped"), "confirmed").ok).toBe(false);
+    expect(canTransitionOrderStatus(paid("delivered"), "processing").ok).toBe(false);
+    expect(canTransitionOrderStatus({ status: "refunded", paymentStatus: "refunded" }, "shipped").ok).toBe(false);
+    expect(canTransitionOrderStatus(paid("confirmed"), "refunded").ok).toBe(false); // refunds drive this
+    expect(canTransitionOrderStatus({ status: "pending", paymentStatus: "unpaid" }, "shipped").ok).toBe(false);
+    expect(canTransitionOrderStatus({ status: "pending", paymentStatus: "unpaid" }, "cancelled").ok).toBe(true);
+    expect(canTransitionOrderStatus(paid("confirmed"), "cancelled").ok).toBe(false); // refund instead
+    // A live checkout link could still be paid after cancelling (PR #5 review).
+    expect(canTransitionOrderStatus({ status: "pending", paymentStatus: "awaiting_payment" }, "cancelled").ok).toBe(false);
+  });
+});
+
+describe("refund bookkeeping (H1)", () => {
+  it("derives partial and full refund state from COMPLETED refunds only", () => {
+    const order = { status: "shipped", paymentStatus: "paid", totalCents: 6400 };
+    expect(deriveRefundState(order, 0)).toEqual({ status: "shipped", paymentStatus: "paid", refundedCents: 0 });
+    expect(deriveRefundState(order, 2000)).toEqual({ status: "shipped", paymentStatus: "partially_refunded", refundedCents: 2000 });
+    expect(deriveRefundState(order, 6400)).toEqual({ status: "refunded", paymentStatus: "refunded", refundedCents: 6400 });
+  });
+
+  it("lets the owner refund the remainder after a partial refund", () => {
+    expect(refundableRemainder(6400, [{ amountCents: 2000, status: "completed" }])).toBe(4400);
+    expect(refundableRemainder(6400, [{ amountCents: 2000, status: "pending" }, { amountCents: 1000, status: "failed" }])).toBe(4400);
+    expect(refundableRemainder(6400, [{ amountCents: 6400, status: "completed" }])).toBe(0);
+  });
+
+  it("maps Square refund statuses and never reopens a final refund", () => {
+    expect(mapSquareRefundStatus("COMPLETED")).toBe("completed");
+    expect(mapSquareRefundStatus("PENDING")).toBe("pending");
+    expect(mapSquareRefundStatus("REJECTED")).toBe("rejected");
+    expect(mapSquareRefundStatus("FAILED")).toBe("failed");
+    expect(canUpdateRefundStatus("pending", "completed")).toBe(true);
+    expect(canUpdateRefundStatus("completed", "pending")).toBe(false);
+    expect(canUpdateRefundStatus("failed", "completed")).toBe(false);
+  });
+});

@@ -4,18 +4,35 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { BRAND } from "@shared/brand";
+import { toast } from "sonner";
 
 const CHANNELS = ["website", "email", "messenger", "instagram", "whatsapp", "sms", "tiktok", "x", "phone", "social"];
 const MODES = ["off", "draft", "auto"] as const;
 
 export default function CommandCenter() {
   const utils = trpc.useUtils();
-  const { data, isLoading, error } = trpc.ops.commandCenter.useQuery();
+  // L3: a FORBIDDEN answer is final - don't retry it into an endless "Loading…".
+  // Transient failures (network, 5xx) still get a few retries.
+  const retryUnlessForbidden = (count: number, err: any) => err?.data?.code !== "FORBIDDEN" && err?.data?.code !== "UNAUTHORIZED" && count < 3;
+  const { data, isLoading, error } = trpc.ops.commandCenter.useQuery(undefined, { retry: retryUnlessForbidden });
   const [topic, setTopic] = useState("");
   const [productName, setProductName] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const refresh = () => utils.ops.commandCenter.invalidate();
-  const updateSettings = trpc.ops.updateSettings.useMutation({ onSuccess: refresh });
+  const updateSettings = trpc.ops.updateSettings.useMutation({
+    onSuccess: (res: any) => {
+      refresh(); held.refetch();
+      // C1: lifting the kill switch replays stored Square events - tell the owner what happened.
+      if (res?.replay && "replayed" in res.replay) toast.success("Replayed " + res.replay.replayed + " held payment event(s)" + (res.replay.failed ? ", " + res.replay.failed + " failed" : ""));
+      else if (res?.replay?.error) toast.error("Held payment events were not replayed: " + res.replay.error);
+    },
+  });
+  const held = trpc.payment.heldEvents.useQuery(undefined, { retry: retryUnlessForbidden });
+  const replayHeld = trpc.payment.replayHeldEvents.useMutation({
+    onSuccess: (r) => { toast.success("Replayed " + r.replayed + " event(s)" + (r.failed ? ", " + r.failed + " failed" : "")); held.refetch(); refresh(); },
+    onError: (e) => toast.error(e.message),
+  });
+  const pendingHeld = (held.data ?? []).filter((h) => h.status === "held" || h.status === "failed");
   const approve = trpc.ops.inboxApprove.useMutation({ onSuccess: refresh });
   const dismiss = trpc.ops.inboxDismiss.useMutation({ onSuccess: refresh });
   const ticketUpdate = trpc.ops.ticketUpdate.useMutation({ onSuccess: refresh });
@@ -56,6 +73,17 @@ export default function CommandCenter() {
           </Button>
         </div>
       </header>
+
+      {pendingHeld.length > 0 && (
+        <Card className="p-4 border-amber-400/60" role="status">
+          <h2 className="font-semibold mb-1">Held payment events: {pendingHeld.length}</h2>
+          <p className="text-sm text-muted-foreground mb-2">Square events received while payments were paused. They replay automatically when you resume payments; failed ones can be retried here.</p>
+          <Button className="min-h-11" variant="outline" disabled={data.paymentsPaused || replayHeld.isPending}
+            onClick={() => replayHeld.mutate({ confirm: true })}>
+            {data.paymentsPaused ? "Resume payments to replay" : "Replay held events now"}
+          </Button>
+        </Card>
+      )}
 
       <Card className="p-4 whitespace-pre-wrap"><h2 className="font-semibold mb-2">📋 Daily digest</h2>{data.digest}</Card>
 

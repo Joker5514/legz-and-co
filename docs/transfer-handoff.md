@@ -13,10 +13,16 @@ GitHub repository.
    account. Merge to `main` only on the owner's word.
 2. **Brand assets** — `client/public/legz-co-logo-dark.png` and
    `client/public/legz-co-logo-light.png`, brand config in `shared/brand.ts`.
-3. **Database** — MySQL. Export with `mysqldump`, import into the new host,
-   apply migrations in order: `drizzle/0002_legz_square.sql`,
-   `drizzle/0003_*.sql`, `drizzle/0004_*.sql` (check `drizzle/` for the exact
-   filenames present). Customer/order/review data moves with the dump —
+3. **Database** — MySQL. On the new host, create an **empty** database and
+   run `pnpm db:migrate` first (one journaled baseline that creates every
+   table; see `docs/database.md`). Then export only the **data** from the
+   old database with column names (`mysqldump --no-create-info --complete-insert`;
+   the baseline's column order differs from the legacy tables) and import it
+   into the new one. Before importing, check for duplicate customers
+   (`SELECT userId, COUNT(*) FROM customers GROUP BY userId HAVING COUNT(*) > 1`):
+   the baseline makes `customers.userId` unique, so duplicates and the rows
+   that reference them must be merged first. Never run the baseline against a database that already has the
+   legacy tables. Customer/order/review data moves with the dump —
    handle it as private business data.
 4. **Configuration** — copy `.env.example` to the new host's environment
    settings and fill in real values there. Never commit real secrets.

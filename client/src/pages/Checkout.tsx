@@ -9,6 +9,7 @@ import { toast } from "sonner";
 
 export default function Checkout() {
   const [, navigate] = useLocation();
+  const utils = trpc.useUtils();
   const { data: cartItems, isLoading: cartLoading } = trpc.cart.getItems.useQuery();
   const createOrderMutation = trpc.orders.create.useMutation();
   const createCheckoutMutation = trpc.payment.createCheckout.useMutation();
@@ -44,7 +45,8 @@ export default function Checkout() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.fullName || !formData.email || !formData.street1 || !formData.city || !formData.postalCode) {
+    const req = ["fullName", "email", "street1", "city", "postalCode"] as const;
+    if (req.some((k) => !formData[k].trim())) {
       toast.error("Please fill in all required fields");
       return;
     }
@@ -54,10 +56,25 @@ export default function Checkout() {
       return;
     }
 
+    let order: { id: number; orderNumber: string };
     try {
       // Server computes all pricing from product/variant IDs — no money
       // values are sent from the client.
-      const order = await createOrderMutation.mutateAsync({
+      // C3: the address collected here is sent, stored and linked to the order;
+      // the cart is cleared in the same server transaction.
+      order = await createOrderMutation.mutateAsync({
+        fromCart: true,
+        contactEmail: formData.email.trim(),
+        shippingAddress: {
+          fullName: formData.fullName.trim(),
+          street1: formData.street1.trim(),
+          street2: formData.street2.trim() || undefined,
+          city: formData.city.trim(),
+          state: formData.state.trim() || undefined,
+          postalCode: formData.postalCode.trim(),
+          country: formData.country.trim() || "US",
+          phone: formData.phone.trim() || undefined,
+        },
         items: cartItems.map((item) => ({
           productId: item.productId,
           variantId: item.variantId || undefined,
@@ -66,16 +83,28 @@ export default function Checkout() {
         })),
       });
 
+    } catch (error: any) {
+      // Only validation messages are shown to shoppers; anything else stays generic.
+      const msg = error?.data?.code === "BAD_REQUEST" && error?.message ? "Couldn't place your order: " + error.message : "Failed to place order. Please try again.";
+      toast.error(msg);
+      return;
+    }
+    // The order now exists and the ordered lines left the cart. Refresh the
+    // cart only after checkout so this form stays on screen while it runs.
+    try {
       const checkout = await createCheckoutMutation.mutateAsync({ orderId: order.id });
+      await utils.cart.getItems.invalidate();
       if (checkout.mode === "square" && checkout.checkoutUrl) {
         toast.success("Redirecting to Square checkout…");
         window.location.href = checkout.checkoutUrl;
         return;
       }
-      toast.success("Demo order recorded — no charge was made.");
+      toast.success(checkout.message ?? "Order recorded — no charge was made.");
       navigate(`/order-confirmation/${order.id}`);
-    } catch (error) {
-      toast.error("Failed to place order. Please try again.");
+    } catch {
+      await utils.cart.getItems.invalidate();
+      toast.error(`Order ${order.orderNumber} was saved, but payment couldn't start. You can pay from the order page.`);
+      navigate(`/orders/${order.id}`);
     }
   };
 
@@ -118,6 +147,7 @@ export default function Checkout() {
                     <Input
                       placeholder="Full Name *"
                       name="fullName"
+                      maxLength={255}
                       value={formData.fullName}
                       onChange={handleInputChange}
                       required
@@ -126,6 +156,7 @@ export default function Checkout() {
                       placeholder="Email *"
                       type="email"
                       name="email"
+                      maxLength={320}
                       value={formData.email}
                       onChange={handleInputChange}
                       required
@@ -134,12 +165,14 @@ export default function Checkout() {
                   <Input
                     placeholder="Phone"
                     name="phone"
+                      maxLength={20}
                     value={formData.phone}
                     onChange={handleInputChange}
                   />
                   <Input
                     placeholder="Street Address *"
                     name="street1"
+                      maxLength={255}
                     value={formData.street1}
                     onChange={handleInputChange}
                     required
@@ -147,6 +180,7 @@ export default function Checkout() {
                   <Input
                     placeholder="Apartment, suite, etc. (optional)"
                     name="street2"
+                      maxLength={255}
                     value={formData.street2}
                     onChange={handleInputChange}
                   />
@@ -154,6 +188,7 @@ export default function Checkout() {
                     <Input
                       placeholder="City *"
                       name="city"
+                      maxLength={100}
                       value={formData.city}
                       onChange={handleInputChange}
                       required
@@ -161,6 +196,7 @@ export default function Checkout() {
                     <Input
                       placeholder="State"
                       name="state"
+                      maxLength={100}
                       value={formData.state}
                       onChange={handleInputChange}
                     />
@@ -169,6 +205,7 @@ export default function Checkout() {
                     <Input
                       placeholder="Postal Code *"
                       name="postalCode"
+                      maxLength={20}
                       value={formData.postalCode}
                       onChange={handleInputChange}
                       required

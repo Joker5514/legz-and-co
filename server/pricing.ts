@@ -38,6 +38,16 @@ export const FREE_SHIPPING_THRESHOLD_CENTS = 10_000;
 export const FLAT_SHIPPING_CENTS = 1_000;
 export const TAX_RATE = 0.08;
 
+/**
+ * M7: the customer-facing shipping/tax sentence is generated from the same
+ * constants computeTotals uses, so the AI can't promise something checkout
+ * doesn't charge. (Threshold and rates are owner decisions - TODO(owner).)
+ */
+export function shippingPolicyText(): string {
+  const dollars = (c: number) => "$" + (c / 100).toFixed(2).replace(/\.00$/, "");
+  return `Shipping is ${dollars(FLAT_SHIPPING_CENTS)}.00 on orders of ${dollars(FREE_SHIPPING_THRESHOLD_CENTS)} or less and free on orders over ${dollars(FREE_SHIPPING_THRESHOLD_CENTS)}. Tax is calculated at checkout (${Math.round(TAX_RATE * 1000) / 10}%).`;
+}
+
 export function computeTotals(lines: PricedLine[]): OrderTotals {
   if (lines.length === 0) throw new Error("Order must contain at least one item");
   let subtotalCents = 0;

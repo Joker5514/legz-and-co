@@ -5,15 +5,8 @@
     {
       "idx": 0,
       "version": "5",
-      "when": 1775608298535,
-      "tag": "0000_cool_speed",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "5",
-      "when": 1775608434638,
-      "tag": "0001_next_stryfe",
+      "when": 1797299937883,
+      "tag": "0000_baseline",
       "breakpoints": true
     }
   ]

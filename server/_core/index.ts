@@ -9,6 +9,7 @@ import { registerOpsWebhooks } from "../opsWebhooks";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
+import { csrfGuard, securityHeaders, validateServerSecrets } from "./security";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -30,20 +31,29 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
 }
 
 async function startServer() {
+  if (process.env.NODE_ENV === "production") {
+    const problems = validateServerSecrets();
+    if (problems.length) {
+      throw new Error("Refusing to start: " + problems.join("; "));
+    }
+  }
   const app = express();
+  app.disable("x-powered-by");
+  app.use(securityHeaders());
   const server = createServer(app);
   // Square webhook MUST be registered before the JSON parser (raw body
   // needed for HMAC signature verification).
   registerSquareWebhook(app);
   registerOpsWebhooks(app);
-  // Configure body parser with larger size limit for file uploads
-  app.use(express.json({ limit: "50mb" }));
-  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  // M6: no tRPC route accepts file bytes; uploads go to storage separately.
+  app.use(express.json({ limit: "1mb" }));
+  app.use(express.urlencoded({ limit: "1mb", extended: true }));
   // OAuth callback under /api/oauth/callback
   registerOAuthRoutes(app);
   // tRPC API
   app.use(
     "/api/trpc",
+    csrfGuard(),
     createExpressMiddleware({
       router: appRouter,
       createContext,

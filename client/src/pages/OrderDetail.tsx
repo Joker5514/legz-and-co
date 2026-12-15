@@ -3,6 +3,7 @@ import { Card } from "@/components/ui/card";
 import { trpc } from "@/lib/trpc";
 import { useRoute, useLocation } from "wouter";
 import { Loader2, Truck } from "lucide-react";
+import { ResumePaymentButton, canResumePayment } from "@/components/ResumePaymentButton";
 
 export default function OrderDetail() {
   const [match, params] = useRoute("/orders/:id");
@@ -39,8 +40,9 @@ export default function OrderDetail() {
     return '0.00';
   };
 
-  const statusColor = order.status === 'delivered' ? 'bg-green-100 text-green-800' :
-    order.status === 'shipped' ? 'bg-blue-100 text-blue-800' :
+  // L6: dark-theme-safe badges (light text on tinted background, >= 4.5:1).
+  const statusColor = order.status === 'delivered' ? 'bg-emerald-500/15 text-emerald-200' :
+    order.status === 'shipped' ? 'bg-sky-500/15 text-sky-200' :
     order.status === 'processing' ? 'bg-amber-500/15 text-amber-300' :
     'bg-white/10 text-neutral-300';
 
@@ -67,6 +69,12 @@ export default function OrderDetail() {
                   {statusText}
                 </span>
               </div>
+              {canResumePayment(order as any) && (
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <p className="text-sm text-muted-foreground">This order is saved but hasn't been paid.</p>
+                  <ResumePaymentButton orderId={order.id} />
+                </div>
+              )}
             </Card>
 
             <Card className="p-6">

@@ -5,9 +5,11 @@ import { getDb, getOrCreateCustomer, getOrderItems, priceItems } from "../db";
 import { orders } from "../../drizzle/schema";
 import { eq } from "drizzle-orm";
 import { resolvePaymentMode, toCents, computeTotals } from "../pricing";
-import { getSettings, addReceipt } from "../opsStore";
-import { paymentsKillSwitchEnv, PAYMENTS_PAUSED_MESSAGE } from "../phase4";
-import { createSquarePaymentLink, createSquareRefund } from "../square";
+import { addReceipt } from "../opsStore";
+import { PAYMENTS_PAUSED_MESSAGE } from "../phase4";
+import { createSquarePaymentLink } from "../square";
+import { canStartCheckout } from "../orderState";
+import { isPaymentsPaused, requestRefund, replayHeldSquareEvents, listHeldSquareEvents } from "../payments";
 
 /**
  * Square checkout (replaces Stripe). The old Stripe procedures
@@ -36,13 +38,15 @@ export const paymentRouter = router({
       if (order.customerId !== customer.id) {
         throw new TRPCError({ code: "FORBIDDEN", message: "Unauthorized" });
       }
-      if (order.paymentStatus === "paid") {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Order already paid" });
+      // H2: only open, unpaid orders can (re)start checkout.
+      const allowed = canStartCheckout(order);
+      if (!allowed.ok) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: allowed.reason ?? "Checkout not available" });
       }
 
-      const settings = await getSettings().catch(() => null);
-      const paused = !!settings?.paymentsKillSwitch || paymentsKillSwitchEnv();
-      const mode = resolvePaymentMode(process.env, !!settings?.paymentsKillSwitch);
+      // H9: fail closed - unreadable settings count as paused.
+      const paused = await isPaymentsPaused();
+      const mode = resolvePaymentMode(process.env, paused);
       if (mode === "demo") {
         await addReceipt({ kind: "square_checkout", channel: "square", target: String(order.id),
           status: paused ? "held" : "not_connected", actor: "system",
@@ -124,20 +128,22 @@ export const paymentRouter = router({
       if (!isAdmin && order.customerId !== customer?.id) {
         throw new TRPCError({ code: "FORBIDDEN", message: "Unauthorized" });
       }
-      const settings = await getSettings().catch(() => null);
+      const paused = await isPaymentsPaused();
       return {
         orderId: order.id,
         status: order.status,
         paymentStatus: order.paymentStatus ?? "unpaid",
         paymentProvider: order.paymentProvider ?? null,
-        mode: resolvePaymentMode(process.env, !!settings?.paymentsKillSwitch),
-        paymentsPaused: !!settings?.paymentsKillSwitch || paymentsKillSwitchEnv(),
+        refundedCents: order.refundedCents ?? 0,
+        mode: resolvePaymentMode(process.env, paused),
+        paymentsPaused: paused,
       };
     }),
 
   /**
-   * Refund — ADMIN ONLY. Verifies the Square payment belongs to this
-   * order (stored squarePaymentId) and caps at the order total.
+   * Refund - ADMIN ONLY (H1). Allowed up to the remaining refundable amount
+   * (total minus pending/completed refunds). The order only becomes
+   * refunded / partially_refunded when Square reports the refund COMPLETED.
    */
   refundPayment: adminProcedure
     .input(
@@ -146,36 +152,13 @@ export const paymentRouter = router({
         amountCents: z.number().int().positive().optional(),
       })
     )
-    .mutation(async ({ input }) => {
-      const db = await getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database connection failed" });
-      const rows = await db.select().from(orders).where(eq(orders.id, input.orderId)).limit(1);
-      const order = rows[0];
-      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Order not found" });
-      if (order.paymentStatus !== "paid" || !order.squarePaymentId) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Order has no completed Square payment to refund" });
-      }
-      const paidCents = toCents(order.total);
-      const amountCents = input.amountCents ?? paidCents;
-      if (amountCents > paidCents) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Refund exceeds paid amount" });
-      }
-      const refund = await createSquareRefund({
-        squarePaymentId: order.squarePaymentId,
-        amountCents,
-        orderId: order.id,
-      });
-      await db
-        .update(orders)
-        .set({
-          status: amountCents === paidCents ? "refunded" : order.status,
-          paymentStatus: amountCents === paidCents ? "refunded" : "partially_refunded",
-          updatedAt: new Date(),
-        })
-        .where(eq(orders.id, order.id));
-      await addReceipt({ kind: "square_refund", channel: "square", target: String(order.id),
-        status: "sent", providerId: refund.refundId, actor: "owner",
-        relatedType: "order", relatedId: order.id, detail: `Refund ${amountCents} cents (${refund.status})` });
-      return { success: true, refundId: refund.refundId, status: refund.status, amountCents };
-    }),
+    .mutation(async ({ input }) => requestRefund(input)),
+
+  /** C1: Square events stored while the payments kill switch was ON. */
+  heldEvents: adminProcedure.query(async () => listHeldSquareEvents(200)),
+
+  /** C1: replay held events through the same idempotent handler (switch must be OFF). */
+  replayHeldEvents: adminProcedure
+    .input(z.object({ confirm: z.literal(true) }))
+    .mutation(async () => replayHeldSquareEvents()),
 });

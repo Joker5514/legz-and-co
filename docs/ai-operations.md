@@ -28,7 +28,7 @@ webhooks refuse unverified events (503/401), demo orders are never paid.
 - **Social draft engine**: one topic → formatted drafts for Facebook,
   Instagram, TikTok, X, Threads, Pinterest, YouTube Shorts, queued for
   approval/scheduling. Nothing posts until approved AND connected.
-- **Persistence**: with `DATABASE_URL` + `drizzle/0003_legz_ai_ops.sql`
+- **Persistence**: with `DATABASE_URL` + `pnpm db:migrate`
   applied, conversations/inbox/calls/posts/KB/settings persist in MySQL.
   Without a DB it runs in clearly-labeled in-memory demo mode (resets on
   restart) — the Command Center shows which mode you're in.
@@ -131,8 +131,7 @@ JSON `{from, name, subject, body, messageId}`. Outbound via Resend:
 `RESEND_API_KEY`, `EMAIL_FROM` (verified domain).
 
 ### 7. Square (from phase 1)
-See `docs/legz-and-co.md`. Apply `drizzle/0002_legz_square.sql` +
-`drizzle/0003_legz_ai_ops.sql` before deploying.
+See `docs/legz-and-co.md`. Run `pnpm db:migrate` (docs/database.md) before deploying.
 
 ## Monthly cost estimate (small volume)
 | Item | Estimate |
@@ -209,8 +208,8 @@ posts, calls, messages, or charges without credentials + owner approval.
   approve/reject/feature in Command Center; links/profanity are
   flagged for the owner, never auto-published. **No fake/seeded
   reviews** — empty state says "No reviews yet."
-- **Migration**: apply `drizzle/0004_legz_phase4.sql` after 0002+0003
+- **Migration**: run `pnpm db:migrate` (single baseline; docs/database.md)
   (receipts/opt-outs/outreach/production/reviews tables). Without DB
-  or before 0004, these run in labeled in-memory demo storage.
+  or before the baseline is applied, these run in labeled in-memory demo storage.
 - Tests: `server/phase4.test.ts` (handoff, kill switch, receipts,
   opt-out, draft defaults, production gating, review validation).
