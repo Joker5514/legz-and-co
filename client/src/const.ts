@@ -13,7 +13,7 @@ export const getLoginUrl = (): string => {
   if (!url) {
     if (!warnedMissingAuthEnv) {
       warnedMissingAuthEnv = true;
-      console.warn("[auth] VITE_OAUTH_PORTAL_URL / VITE_APP_ID not set at build time; sign-in is unavailable");
+      console.warn("[auth] VITE_OAUTH_PORTAL_URL / VITE_APP_ID missing or invalid at build time; sign-in is unavailable");
     }
     return LOGIN_UNAVAILABLE_PATH;
   }

@@ -26,7 +26,7 @@ const dbName = parsed.pathname.replace(/^\//, "");
 // The database is DROPPED. Only an exact throwaway name is accepted: it must
 // end in "_migrate_check" (e.g. legz_migrate_check). Substring matches such as
 // "legz_production_ci" are refused.
-if (!/^[a-z0-9_]+_migrate_check$/.test(dbName) || /prod|live|main/i.test(dbName)) {
+if (!/^[a-z0-9_]+_migrate_check$/.test(dbName) || /(^|_)(prod|production|live|main)(_|$)/i.test(dbName)) {
   console.error("Refusing to drop '" + dbName + "': name must match ^[a-z0-9_]+_migrate_check$ and must not mention prod/live/main");
   process.exit(2);
 }

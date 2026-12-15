@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS } from "./opsStore";
+import { DEFAULT_SETTINGS, validateSavedSettings, upgradeSettings } from "./opsStore";
 import { chatRateLimited, resetRateLimitsForTests } from "./routers/ops";
 import { parseDailyLimit } from "./routers/designGeneration";
 import { computeTotals, shippingPolicyText, FREE_SHIPPING_THRESHOLD_CENTS } from "./pricing";
@@ -27,10 +27,10 @@ describe("public chat rate limits (M1)", () => {
 });
 
 describe("AI design quota (M2)", () => {
-  it("never disables the cap on a bad env value", () => {
+  it("falls back to 20 on a bad env value, and treats 0 as a deliberate off switch", () => {
     expect(parseDailyLimit(undefined)).toBe(20);
     expect(parseDailyLimit("abc")).toBe(20);
-    expect(parseDailyLimit("0")).toBe(0); // 0 = AI generation switched off (stricter: was silently 20)
+    expect(parseDailyLimit("0")).toBe(0); // 0 = AI generation switched off
     expect(parseDailyLimit("")).toBe(20);
     expect(parseDailyLimit("-5")).toBe(20);
     expect(parseDailyLimit("50")).toBe(50);
@@ -45,5 +45,20 @@ describe("shipping policy text matches pricing (M7)", () => {
     const kb = DEFAULT_KB.find((e) => e.slug === "shipping")!;
     expect(kb.body).toContain(shippingPolicyText());
     expect(kb.body).not.toContain("$100 or more");
+  });
+});
+
+describe("persisted settings validation (H9 follow-up)", () => {
+  it("rejects mistyped values instead of letting a truthy string enable AI or payments", () => {
+    expect(() => validateSavedSettings({ aiEnabled: "false" })).toThrow(/aiEnabled/);
+    expect(() => validateSavedSettings({ paymentsKillSwitch: "true" })).toThrow(/paymentsKillSwitch/);
+    expect(() => validateSavedSettings([])).toThrow();
+    expect(() => validateSavedSettings({ modes: { website: "yes" } })).toThrow(/modes.website/);
+    expect(() => validateSavedSettings({ modes: [] })).toThrow(/modes/);
+  });
+  it("accepts well-typed settings and downgrades legacy AUTO defaults", () => {
+    const ok = validateSavedSettings({ aiEnabled: true, modes: { website: "auto" } });
+    expect(upgradeSettings(ok).modes.website).toBe("draft");
+    expect(upgradeSettings({ ...ok, settingsVersion: 2 }).modes.website).toBe("auto");
   });
 });

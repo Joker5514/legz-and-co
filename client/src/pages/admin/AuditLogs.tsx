@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { keepPreviousData } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +15,9 @@ export default function AdminAuditLogs() {
   const [search, setSearch] = useState("");
   const [action, setAction] = useState("");
   const actions = trpc.admin.auditLogActions.useQuery();
-  const { data, isLoading, error } = trpc.admin.auditLogs.useQuery({ limit: PAGE, offset, search: search || undefined, action: action || undefined });
+  const { data, isLoading, error } = trpc.admin.auditLogs.useQuery({ limit: PAGE, offset, search: search || undefined, action: action || undefined },
+    // Keep the current rows while the next search runs (no "Loading…" flash per keystroke).
+    { placeholderData: keepPreviousData });
   return (
     <AdminLayout>
       <div className="space-y-6">
@@ -25,7 +28,7 @@ export default function AdminAuditLogs() {
         <div className="flex flex-wrap gap-4 items-end">
           <div className="max-w-sm flex-1">
             <Label htmlFor="audit-search">Search action or entity</Label>
-            <Input id="audit-search" value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} className="mt-1 min-h-11" />
+            <Input id="audit-search" maxLength={100} value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} className="mt-1 min-h-11" />
           </div>
           <div>
             <Label htmlFor="audit-action">Action</Label>

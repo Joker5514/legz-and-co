@@ -11,7 +11,7 @@ export default async function setup() {
   const dbName = parsed.pathname.replace(/^\//, "");
   // Dropped and rebuilt: only names ending in "_test" (e.g. legz_integration_test)
   // are accepted, so "legz_latest" or "contest_orders" can never be reset.
-  if (!/^[a-z0-9_]+_test$/.test(dbName) || /prod|live|main/i.test(dbName)) {
+  if (!/^[a-z0-9_]+_test$/.test(dbName) || /(^|_)(prod|production|live|main)(_|$)/i.test(dbName)) {
     throw new Error("Refusing to reset database '" + dbName + "': name must match ^[a-z0-9_]+_test$ and must not mention prod/live/main");
   }
   const server = new URL(url);

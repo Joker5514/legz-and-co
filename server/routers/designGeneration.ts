@@ -7,8 +7,8 @@ import { ENV } from "../_core/env";
 
 // Simple per-user daily cap on AI generation (cost exposure fix).
 // In-memory: resets on restart / per instance. Move to DB/Redis before scale.
-// M2: an invalid env value (NaN, 0, negative) falls back to 20 instead of disabling the cap.
-/** "0" is a valid cap (switches AI generation off); unset, NaN or negative falls back. */
+// M2: an invalid env value (unset, empty, NaN, negative) falls back to 20 instead of
+// removing the cap. "0" is a deliberate value that switches AI generation off.
 export function parseDailyLimit(raw: string | undefined, fallback = 20): number {
   if (raw === undefined || raw.trim() === "") return fallback;
   const n = Number(raw);
@@ -91,7 +91,8 @@ export const designGenerationRouter = router({
     .input(
       z.object({
         prompt: z.string().min(1).max(1000).describe("Base description for the design"),
-        count: z.number().min(1).max(4).default(3).describe("Number of variations to generate (1-4)"),
+        // Integer only: the quota is charged per generated variation.
+        count: z.number().int().min(1).max(4).default(3).describe("Number of variations to generate (1-4)"),
         style: z.string().optional(),
       })
     )

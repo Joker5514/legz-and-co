@@ -447,6 +447,17 @@ describe("PR #5 review fixes: orders, settings, customers", () => {
     expect(await isPaymentsPaused()).toBe(true);
   });
 
+  it("mistyped or array settings fail closed (AI off, payments paused)", async () => {
+    await setSettings({ settingsVersion: 2, aiEnabled: "false", paymentsKillSwitch: false, modes: { website: "auto" } });
+    let s = await getSettings();
+    expect([s.aiEnabled, s.paymentsKillSwitch, s.modes.website]).toEqual([false, true, "draft"]);
+    await setSettings([]);
+    expect(await isPaymentsPaused()).toBe(true);
+    await setSettings({ settingsVersion: 2, modes: { website: "yes" } });
+    s = await getSettings();
+    expect(s.paymentsKillSwitch).toBe(true);
+  });
+
   it("legacy settings with website/phone AUTO are downgraded to DRAFT until the owner opts in again", async () => {
     await setSettings({ modes: { website: "auto", phone: "auto", email: "auto" } });
     const legacy = await getSettings();

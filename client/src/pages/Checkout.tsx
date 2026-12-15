@@ -84,7 +84,9 @@ export default function Checkout() {
       });
 
     } catch (error: any) {
-      toast.error(error?.message ? "Couldn't place your order: " + error.message : "Failed to place order. Please try again.");
+      // Only validation messages are shown to shoppers; anything else stays generic.
+      const msg = error?.data?.code === "BAD_REQUEST" && error?.message ? "Couldn't place your order: " + error.message : "Failed to place order. Please try again.";
+      toast.error(msg);
       return;
     }
     // The order now exists and the ordered lines left the cart. Refresh the

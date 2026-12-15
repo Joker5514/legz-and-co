@@ -63,9 +63,7 @@ export async function getSettings(): Promise<OpsSettings> {
       try {
         // A present but empty/null value is unreadable, not "use defaults".
         if (!rows[0].value || !rows[0].value.trim()) throw new Error("ops_settings row is empty");
-        const saved = JSON.parse(rows[0].value);
-        if (!saved || typeof saved !== "object") throw new Error("ops_settings is not an object");
-        return upgradeSettings(saved);
+        return upgradeSettings(validateSavedSettings(JSON.parse(rows[0].value)));
       } catch (err) {
         // H9: corrupt settings must not silently resume payments or AUTO replies.
         console.error("[ops] ops_settings is unreadable - failing closed (payments paused, AI off)", err);
@@ -82,6 +80,26 @@ export async function getSettings(): Promise<OpsSettings> {
  * explicitly (H5). Anything saved through saveSettings is version 2.
  */
 export const SETTINGS_VERSION = 2;
+const MODES = new Set(["off", "draft", "auto"]);
+/**
+ * Type-check persisted settings. Anything malformed (an array, "false" as a
+ * string, an unknown mode) throws so getSettings fails CLOSED (payments
+ * paused, AI off) instead of letting a truthy string enable AI or payments.
+ */
+export function validateSavedSettings(saved: unknown): Record<string, any> {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("ops_settings is not an object");
+  const s = saved as Record<string, any>;
+  for (const k of ["aiEnabled", "digestEnabled", "paymentsKillSwitch"]) {
+    if (k in s && typeof s[k] !== "boolean") throw new Error("ops_settings." + k + " is not a boolean");
+  }
+  if ("modes" in s) {
+    if (!s.modes || typeof s.modes !== "object" || Array.isArray(s.modes)) throw new Error("ops_settings.modes is not an object");
+    for (const [ch, m] of Object.entries(s.modes)) if (!MODES.has(m as string)) throw new Error("ops_settings.modes." + ch + " is invalid");
+  }
+  if ("ownerNotifyEmail" in s && typeof s.ownerNotifyEmail !== "string") throw new Error("ops_settings.ownerNotifyEmail is not a string");
+  if ("businessHours" in s && (!s.businessHours || typeof s.businessHours !== "object" || Array.isArray(s.businessHours))) throw new Error("ops_settings.businessHours is not an object");
+  return s;
+}
 export function upgradeSettings(saved: any): OpsSettings {
   const modes = { ...DEFAULT_SETTINGS.modes, ...(saved?.modes ?? {}) };
   if (saved?.settingsVersion !== SETTINGS_VERSION) {
@@ -100,17 +118,20 @@ export async function saveSettings(s: OpsSettings) {
   return s;
 }
 
+function withCurrentShipping(entries: KbEntry[]): KbEntry[] {
+  const shipping = DEFAULT_KB.find((k) => k.slug === "shipping");
+  return entries.map((r) => (r.slug === "shipping" && shipping ? { ...r, body: shipping.body } : r));
+}
 export async function getKb(): Promise<KbEntry[]> {
   const d = await db();
   if (d) {
     const rows = await d.select().from(kbEntries);
     // Shipping wording always comes from server/pricing.ts so a stored row can
     // never quote stale thresholds.
-    const shipping = DEFAULT_KB.find((k) => k.slug === "shipping");
-    if (rows.length) return (rows as KbEntry[]).map((r) => (r.slug === "shipping" && shipping ? { ...r, body: shipping.body } : r));
+    if (rows.length) return withCurrentShipping(rows as KbEntry[]);
     return DEFAULT_KB;
   }
-  return mem.kb.length ? mem.kb : DEFAULT_KB;
+  return mem.kb.length ? withCurrentShipping(mem.kb) : DEFAULT_KB;
 }
 export async function upsertKb(entry: KbEntry) {
   const d = await db();

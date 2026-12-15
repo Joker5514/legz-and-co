@@ -96,7 +96,6 @@ export async function createSquarePaymentLink(opts: {
   };
 }
 
-/** Admin-only refund via Square Refunds API. Amount capped by caller. */
 /**
  * Thrown by createSquareRefund. definitive=true only when Square answered with
  * a 4xx rejection (the refund was certainly NOT created). Network errors,
@@ -109,6 +108,7 @@ export class SquareRefundError extends Error {
   }
 }
 
+/** Admin-only refund via Square Refunds API. Amount capped by caller. */
 export async function createSquareRefund(opts: {
   squarePaymentId: string;
   amountCents: number;
