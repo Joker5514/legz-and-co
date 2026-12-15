@@ -42,7 +42,9 @@ export function getSessionCookieOptions(
   return {
     httpOnly: true,
     path: "/",
-    sameSite: "none",
+    // H4: Lax blocks the session cookie on cross-site POSTs (CSRF) while keeping
+    // top-level navigations (OAuth callback redirect) working.
+    sameSite: "lax",
     secure: isSecureRequest(req),
   };
 }

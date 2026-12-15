@@ -39,8 +39,9 @@ export default function OrderDetail() {
     return '0.00';
   };
 
-  const statusColor = order.status === 'delivered' ? 'bg-green-100 text-green-800' :
-    order.status === 'shipped' ? 'bg-blue-100 text-blue-800' :
+  // L6: dark-theme-safe badges (light text on tinted background, >= 4.5:1).
+  const statusColor = order.status === 'delivered' ? 'bg-emerald-500/15 text-emerald-200' :
+    order.status === 'shipped' ? 'bg-sky-500/15 text-sky-200' :
     order.status === 'processing' ? 'bg-amber-500/15 text-amber-300' :
     'bg-white/10 text-neutral-300';
 

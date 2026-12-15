@@ -32,16 +32,23 @@ export function registerOpsWebhooks(app: Express) {
     if (!secret) return res.status(503).json({ error: "Meta webhook not configured" });
     if (!verifyMetaSignature(req.body as Buffer, req.get("x-hub-signature-256"), secret))
       return res.status(401).json({ error: "Invalid signature" });
-    res.status(200).json({ received: true }); // ack fast, process after
+    // M3: process first, then acknowledge. A failure returns 500 so Meta
+    // redelivers; duplicates are dropped by externalId in handleCustomerMessage.
+    let payload: any;
+    try { payload = JSON.parse((req.body as Buffer).toString("utf8")); }
+    catch { return res.status(400).json({ error: "Invalid JSON" }); }
     try {
-      const payload = JSON.parse((req.body as Buffer).toString("utf8"));
       for (const msg of normalizeMetaPayload(payload)) {
         await handleCustomerMessage({
           channel: msg.channel, sessionId: `${msg.channel}:${msg.senderId}`,
           message: msg.body, senderId: msg.senderId, senderName: msg.senderName, externalId: msg.externalId,
         });
       }
-    } catch (e) { console.error("[meta webhook]", e); }
+    } catch (e) {
+      console.error("[meta webhook]", e);
+      return res.status(500).json({ error: "Processing failed" });
+    }
+    return res.status(200).json({ received: true });
   });
 
   // Twilio SMS / WhatsApp
@@ -52,10 +59,17 @@ export function registerOpsWebhooks(app: Express) {
     if (!verifyTwilioSignature(url, req.body ?? {}, req.get("x-twilio-signature"), token))
       return res.status(401).send("Invalid signature");
     const msg = normalizeTwilioMessage(req.body ?? {}, channel);
-    const r = await handleCustomerMessage({
-      channel, sessionId: `${channel}:${msg.senderId}`, message: msg.body,
-      senderId: msg.senderId, senderName: msg.senderName, externalId: msg.externalId,
-    });
+    let r;
+    try {
+      r = await handleCustomerMessage({
+        channel, sessionId: `${channel}:${msg.senderId}`, message: msg.body,
+        senderId: msg.senderId, senderName: msg.senderName, externalId: msg.externalId,
+      });
+    } catch (e) {
+      // M3: never leave Twilio hanging; 500 lets it retry.
+      console.error("[twilio webhook]", e);
+      return res.status(500).type("text/xml").send(`<?xml version="1.0" encoding="UTF-8"?><Response></Response>`);
+    }
     // If AUTO sent via API already, ack empty; if draft/escalated, no TwiML reply.
     res.type("text/xml").send(`<?xml version="1.0" encoding="UTF-8"?><Response></Response>`);
     return r;
@@ -70,11 +84,16 @@ export function registerOpsWebhooks(app: Express) {
       return res.status(401).json({ error: "Invalid secret" });
     const { from, name, subject, body, messageId } = req.body ?? {};
     if (!from || !body) return res.status(400).json({ error: "from and body required" });
-    const r = await handleCustomerMessage({
-      channel: "email", sessionId: `email:${from}`, message: `${subject ? subject + "\n" : ""}${body}`.slice(0, 2000),
-      senderId: from, senderName: name, externalId: messageId,
-    });
-    return res.json({ received: true, intent: r.intent, escalated: r.escalate });
+    try {
+      const r = await handleCustomerMessage({
+        channel: "email", sessionId: `email:${from}`, message: `${subject ? subject + "\n" : ""}${body}`.slice(0, 2000),
+        senderId: from, senderName: name, externalId: messageId,
+      });
+      return res.json({ received: true, intent: r.intent, escalated: r.escalate });
+    } catch (e) {
+      console.error("[email webhook]", e);
+      return res.status(500).json({ error: "Processing failed" });
+    }
   });
 
   // ---- Twilio Voice ----
@@ -99,7 +118,8 @@ export function registerOpsWebhooks(app: Express) {
     const kb = await getKb();
     let products: any[] = []; try { products = await getProducts(20, 0) as any[]; } catch { /* demo */ }
     const priorFailures = callFailures.get(req.body.CallSid ?? req.body.From ?? "call");
-    const answer = settings.aiEnabled && (settings.modes.phone ?? "auto") !== "off"
+    // H5: the phone AI speaks answers only in AUTO; DRAFT/OFF take a message for the owner.
+    const answer = settings.aiEnabled && (settings.modes.phone ?? "draft") === "auto"
       ? await answerWithAi(speech, { kb, products, priorFailures })
       : { intent: "human" as const, reply: "Thanks for calling. The owner will follow up.", escalate: true, escalationReason: "Phone AI off", confidence: 1, source: "escalation" as const };
     await addCall({

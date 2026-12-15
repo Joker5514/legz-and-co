@@ -26,7 +26,9 @@ export interface OpsSettings {
 }
 export const DEFAULT_SETTINGS: OpsSettings = {
   aiEnabled: true,
-  modes: { website: "auto", email: "draft", messenger: "draft", instagram: "draft", whatsapp: "draft", sms: "draft", tiktok: "draft", x: "draft", phone: "auto", social: "draft" },
+  // H5: everything outbound starts in DRAFT (docs/transfer-handoff.md). The owner
+  // opts a channel into AUTO explicitly from Settings.
+  modes: { website: "draft", email: "draft", messenger: "draft", instagram: "draft", whatsapp: "draft", sms: "draft", tiktok: "draft", x: "draft", phone: "draft", social: "draft" },
   businessHours: { start: "09:00", end: "18:00", timezone: "America/Chicago" },
   ownerNotifyEmail: "",
   digestEnabled: true,
@@ -57,7 +59,16 @@ export async function getSettings(): Promise<OpsSettings> {
   const d = await db();
   if (d) {
     const rows = await d.select().from(systemSettings).where(eq(systemSettings.key, "ops_settings")).limit(1);
-    if (rows[0]?.value) { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(rows[0].value) }; } catch { /* fall through */ } }
+    if (rows[0]?.value) {
+      try {
+        const saved = JSON.parse(rows[0].value);
+        return { ...DEFAULT_SETTINGS, ...saved, modes: { ...DEFAULT_SETTINGS.modes, ...(saved?.modes ?? {}) } };
+      } catch (err) {
+        // H9: corrupt settings must not silently resume payments or AUTO replies.
+        console.error("[ops] ops_settings is unreadable - failing closed (payments paused, AI off)", err);
+        return { ...DEFAULT_SETTINGS, aiEnabled: false, paymentsKillSwitch: true };
+      }
+    }
     return DEFAULT_SETTINGS;
   }
   return mem.settings ?? DEFAULT_SETTINGS;
@@ -129,6 +140,14 @@ export async function addInbox(row: Row): Promise<Row> {
   mem.inbox.unshift(rec);
   return rec;
 }
+export async function findInboxByExternalId(externalId: string): Promise<Row | null> {
+  const d = await db();
+  if (d) {
+    const rows = await d.select().from(inboxMessages).where(eq(inboxMessages.externalId, externalId)).limit(1);
+    return (rows[0] as Row) ?? null;
+  }
+  return mem.inbox.find((x) => x.externalId === externalId) ?? null;
+}
 export async function listInbox(limit = 100): Promise<Row[]> {
   const d = await db();
   if (d) return d.select().from(inboxMessages).orderBy(desc(inboxMessages.createdAt)).limit(limit) as Promise<Row[]>;
@@ -181,9 +200,10 @@ export async function markNotificationRead(id: number) {
 /** Escalation ticket: real supportTickets row when a customer exists, else ops ticket record. */
 export async function createEscalationTicket(subject: string, description: string, category: string, customerId?: number): Promise<number> {
   const d = await db();
-  if (d && customerId) {
-    const ticketNumber = `TKT-${Date.now()}`;
-    const r: any = await d.insert(supportTickets).values({ customerId, ticketNumber, subject, description, category, priority: "high", status: "open", aiHandled: true, escalatedToHuman: true });
+  if (d) {
+    // Guest escalations (no customer account) are persisted too; customerId is nullable.
+    const ticketNumber = `TKT-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const r: any = await d.insert(supportTickets).values({ customerId: customerId ?? null, ticketNumber, subject, description, category, priority: "high", status: "open", aiHandled: true, escalatedToHuman: true });
     return Number(r[0]?.insertId ?? 0);
   }
   const rec = { id: nextId(), subject, description, category, status: "open", priority: "high", escalatedToHuman: true, createdAt: new Date() };

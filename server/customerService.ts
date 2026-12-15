@@ -8,6 +8,7 @@
  */
 import { BRAND } from "@shared/brand";
 import { handoffDecision, HANDOFF_REPLY } from "./phase4";
+import { shippingPolicyText } from "./pricing";
 
 export type Intent =
   | "order_status" | "pricing" | "custom_design" | "shipping" | "returns"
@@ -21,7 +22,7 @@ export interface CsAnswer {
 }
 
 export const DEFAULT_KB: KbEntry[] = [
-  { slug: "shipping", category: "shipping", title: "Shipping", body: "Shipping is $10.00 on orders under $100 and free on orders of $100 or more. Tax is calculated at checkout (8%). You will get an order confirmation after checkout; tracking is shared once your order ships. Turnaround depends on whether the item is ready-made or custom-printed — custom pieces are made to order, so please allow extra production time before shipping." },
+  { slug: "shipping", category: "shipping", title: "Shipping", body: `${shippingPolicyText()} You will get an order confirmation after checkout; tracking is shared once your order ships. Turnaround depends on whether the item is ready-made or custom-printed — custom pieces are made to order, so please allow extra production time before shipping.` },
   { slug: "returns", category: "returns", title: "Returns & exchanges", body: "If something arrives damaged, misprinted, or wrong, contact us with your order number and a photo and we will make it right. Because custom items are printed to order, we cannot accept returns for change of mind or wrong size ordered — please check the size chart before ordering. Refund decisions are always confirmed by the owner; the assistant cannot approve a refund on its own." },
   { slug: "sizing", category: "sizing", title: "Sizing", body: "Sizes vary by garment. Check the size options on each product page, and if you are between sizes we recommend sizing up for a relaxed fit. Tell us the product name and your usual size and we can help you pick." },
   { slug: "custom", category: "custom_design", title: "Custom designs", body: "Yes — custom apparel is what Legz and Co does. Use the design customizer / AI design generator on the website, or describe your idea (text, colors, placement, garment) and we will help. For group, team, church, or event orders, tell us quantities and your deadline so the owner can quote bulk pricing." },

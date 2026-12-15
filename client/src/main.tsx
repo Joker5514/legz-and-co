@@ -42,6 +42,8 @@ const trpcClient = trpc.createClient({
     httpBatchLink({
       url: "/api/trpc",
       transformer: superjson,
+      // H4: required by the server's CSRF guard on every tRPC POST.
+      headers: () => ({ "x-legz-csrf": "1" }),
       fetch(input, init) {
         return globalThis.fetch(input, {
           ...(init ?? {}),

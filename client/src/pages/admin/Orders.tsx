@@ -1,194 +1,191 @@
 import { useState } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import AdminLayout from "@/components/AdminLayout";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import AdminLayout from "@/components/AdminLayout";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { trpc } from "@/lib/trpc";
-import { Search, Filter, Download, Eye } from "lucide-react";
+import { toast } from "sonner";
+import { Loader2, Search } from "lucide-react";
+import { OrderStatusLabel, PaymentStatusLabel, formatCents, formatMoney } from "@/components/admin/StatusLabel";
 
+const STATUSES = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "refunded"] as const;
+type Status = (typeof STATUSES)[number];
+const NEXT: Record<string, Status[]> = {
+  pending: ["cancelled"],
+  confirmed: ["processing", "shipped"],
+  processing: ["shipped"],
+  shipped: ["delivered"],
+};
+
+/** H6: owner orders screen on real data, with status changes and refunds. */
 export default function AdminOrders() {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [filterStatus, setFilterStatus] = useState("all");
-
-  // Mock orders data - in production, this would come from a dedicated admin router
-  const mockOrders = [
-    { id: 1, customerName: "John Doe", customerEmail: "john@example.com", totalAmount: 99.99, status: "completed", createdAt: new Date() },
-    { id: 2, customerName: "Jane Smith", customerEmail: "jane@example.com", totalAmount: 149.99, status: "pending", createdAt: new Date() },
-    { id: 3, customerName: "Bob Johnson", customerEmail: "bob@example.com", totalAmount: 79.99, status: "processing", createdAt: new Date() },
-  ];
-  const orders = mockOrders;
-  const isLoading = false;
-
-  const filteredOrders = orders.filter((order: any) => {
-    const matchesSearch = 
-      order.id.toString().includes(searchTerm) ||
-      order.customerEmail?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus = filterStatus === "all" || order.status === filterStatus;
-    return matchesSearch && matchesStatus;
-  }) || [];
-
-  const stats = {
-    total: orders?.length || 0,
-    pending: orders?.filter((o: any) => o.status === "pending").length || 0,
-    processing: orders?.filter((o: any) => o.status === "processing").length || 0,
-    completed: orders?.filter((o: any) => o.status === "completed").length || 0,
-    cancelled: orders?.filter((o: any) => o.status === "cancelled").length || 0,
-  };
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<Status | "all">("all");
+  const [openId, setOpenId] = useState<number | null>(null);
+  const list = trpc.admin.orders.list.useQuery({ search: search || undefined, status: status === "all" ? undefined : status, limit: 50, offset: 0 });
 
   return (
     <AdminLayout>
       <div className="space-y-6">
-        {/* Header */}
         <div>
-          <h1 className="text-3xl font-bold mb-2">Orders</h1>
-          <p className="text-muted-foreground">Manage all customer orders</p>
+          <h1 className="text-3xl font-bold mb-1">Orders</h1>
+          <p className="text-muted-foreground">Every order in the database. Status changes only move forward; refunds go through Square.</p>
         </div>
 
-        {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-2xl font-bold">{stats.total}</div>
-              <p className="text-xs text-muted-foreground">Total Orders</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-2xl font-bold text-orange-600">{stats.pending}</div>
-              <p className="text-xs text-muted-foreground">Pending</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-2xl font-bold text-blue-600">{stats.processing}</div>
-              <p className="text-xs text-muted-foreground">Processing</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-2xl font-bold text-green-600">{stats.completed}</div>
-              <p className="text-xs text-muted-foreground">Completed</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-2xl font-bold text-red-600">{stats.cancelled}</div>
-              <p className="text-xs text-muted-foreground">Cancelled</p>
-            </CardContent>
-          </Card>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
+          {(["all", ...STATUSES] as const).map((s) => (
+            <Button key={s} size="sm" variant={status === s ? "default" : "outline"} className="min-h-11" onClick={() => setStatus(s)} aria-pressed={status === s}>
+              {s === "all" ? "All" : s} {s !== "all" && list.data?.byStatus?.[s] ? "(" + list.data.byStatus[s] + ")" : ""}
+            </Button>
+          ))}
         </div>
 
-        {/* Filters and Search */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Search & Filter</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex gap-4 flex-col md:flex-row">
-              <div className="flex-1">
-                <Label htmlFor="search">Search by Order ID or Email</Label>
-                <div className="flex gap-2 mt-2">
-                  <Input
-                    id="search"
-                    placeholder="Search..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                  />
-                  <Button variant="outline" size="icon">
-                    <Search className="w-4 h-4" />
-                  </Button>
-                </div>
-              </div>
+        <div className="flex gap-2 max-w-xl">
+          <Label htmlFor="order-search" className="sr-only">Search orders</Label>
+          <Input id="order-search" placeholder="Order number, email or name" value={search} onChange={(e) => setSearch(e.target.value)} className="min-h-11" />
+          <Search className="w-5 h-5 self-center text-muted-foreground" aria-hidden="true" />
+        </div>
 
-              <div className="flex-1">
-                <Label htmlFor="status">Filter by Status</Label>
-                <select
-                  id="status"
-                  value={filterStatus}
-                  onChange={(e) => setFilterStatus(e.target.value)}
-                  className="w-full border rounded-md px-3 py-2 mt-2 bg-background"
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="pending">Pending</option>
-                  <option value="processing">Processing</option>
-                  <option value="completed">Completed</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
-              </div>
-
-              <div className="flex items-end">
-                <Button variant="outline">
-                  <Download className="w-4 h-4 mr-2" />
-                  Export
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Orders Table */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Orders ({filteredOrders.length})</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <p className="text-muted-foreground">Loading orders...</p>
-            ) : filteredOrders.length === 0 ? (
-              <p className="text-muted-foreground">No orders found</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="border-b">
-                    <tr>
-                      <th className="text-left py-3 px-4">Order ID</th>
-                      <th className="text-left py-3 px-4">Customer</th>
-                      <th className="text-left py-3 px-4">Amount</th>
-                      <th className="text-left py-3 px-4">Status</th>
-                      <th className="text-left py-3 px-4">Date</th>
-                      <th className="text-left py-3 px-4">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredOrders.map((order: any) => (
-                      <tr key={order.id} className="border-b hover:bg-muted/50">
-                        <td className="py-3 px-4 font-semibold">#{order.id}</td>
-                        <td className="py-3 px-4">
-                          <div>
-                            <p className="font-medium">{order.customerName || "Unknown"}</p>
-                            <p className="text-xs text-muted-foreground">{order.customerEmail}</p>
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 font-semibold">${order.totalAmount?.toFixed(2)}</td>
-                        <td className="py-3 px-4">
-                          <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                            order.status === "completed" ? "bg-green-100 text-green-800" :
-                            order.status === "pending" ? "bg-orange-100 text-orange-800" :
-                            order.status === "processing" ? "bg-blue-100 text-blue-800" :
-                            "bg-red-100 text-red-800"
-                          }`}>
-                            {order.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-muted-foreground">
-                          {new Date(order.createdAt).toLocaleDateString()}
-                        </td>
-                        <td className="py-3 px-4">
-                          <Button variant="ghost" size="sm">
-                            <Eye className="w-4 h-4" />
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        {list.isLoading ? (
+          <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin" /> Loading orders…</div>
+        ) : list.error ? (
+          <Card><CardContent className="pt-6 text-destructive">Couldn't load orders: {list.error.message}</CardContent></Card>
+        ) : !list.data?.rows.length ? (
+          <Card><CardContent className="pt-6 text-muted-foreground">No orders match.</CardContent></Card>
+        ) : (
+          <ul className="space-y-2">
+            {list.data.rows.map((o) => (
+              <li key={o.id}>
+                <button type="button" onClick={() => setOpenId(o.id)}
+                  className="w-full text-left rounded-lg border border-border p-4 hover:bg-muted/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-11">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">#{o.id} · {o.orderNumber}</span>
+                    <span className="font-bold">{formatMoney(o.total)}</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    <OrderStatusLabel status={o.status} />
+                    <PaymentStatusLabel status={o.paymentStatus} />
+                    <span className="break-all">{o.customerName ?? "Customer"} · {o.contactEmail ?? o.customerEmail ?? "no email"}</span>
+                    <span>{o.createdAt ? new Date(o.createdAt).toLocaleString() : ""}</span>
+                    {!o.shippingAddressId && <span className="text-amber-300">No shipping address</span>}
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
+      <OrderSheet id={openId} onClose={() => setOpenId(null)} onChanged={() => list.refetch()} />
     </AdminLayout>
+  );
+}
+
+function OrderSheet({ id, onClose, onChanged }: { id: number | null; onClose: () => void; onChanged: () => void }) {
+  const detail = trpc.admin.orders.get.useQuery({ id: id ?? 0 }, { enabled: !!id });
+  const updateStatus = trpc.admin.orders.updateStatus.useMutation();
+  const refund = trpc.payment.refundPayment.useMutation();
+  const [amount, setAmount] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const d = detail.data;
+
+  const changeStatus = async (status: Status) => {
+    try { await updateStatus.mutateAsync({ id: id!, status }); toast.success("Order marked " + status); detail.refetch(); onChanged(); }
+    catch (e: any) { toast.error(e.message); }
+  };
+  const doRefund = async () => {
+    const cents = amount ? Math.round(parseFloat(amount) * 100) : undefined;
+    if (cents !== undefined && (!Number.isFinite(cents) || cents <= 0)) { toast.error("Enter a valid amount"); return; }
+    try {
+      const r = await refund.mutateAsync({ orderId: id!, amountCents: cents });
+      toast.success("Refund " + formatCents(r.amountCents) + " sent to Square (" + r.status + ")");
+      setAmount(""); setConfirming(false); detail.refetch(); onChanged();
+    } catch (e: any) { toast.error(e.message); setConfirming(false); }
+  };
+
+  return (
+    <Sheet open={!!id} onOpenChange={(o) => { if (!o) { onClose(); setConfirming(false); } }}>
+      <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
+        <SheetHeader>
+          <SheetTitle>Order #{id}</SheetTitle>
+          <SheetDescription>{d?.order.orderNumber}</SheetDescription>
+        </SheetHeader>
+        {detail.isLoading || !d ? (
+          <div className="p-4 text-muted-foreground">Loading…</div>
+        ) : (
+          <div className="space-y-5 p-4 text-sm">
+            <div className="flex flex-wrap gap-2"><OrderStatusLabel status={d.order.status} /><PaymentStatusLabel status={d.order.paymentStatus} /></div>
+            <section>
+              <h3 className="font-semibold mb-1">Customer</h3>
+              <p>{d.customer?.name ?? "—"}</p>
+              <p className="break-all">{d.order.contactEmail ?? d.customer?.email ?? "No email on file"}</p>
+            </section>
+            <section>
+              <h3 className="font-semibold mb-1">Ship to</h3>
+              {d.shippingAddress ? (
+                <address className="not-italic">
+                  {d.shippingAddress.fullName}<br />{d.shippingAddress.street1}{d.shippingAddress.street2 ? ", " + d.shippingAddress.street2 : ""}<br />
+                  {d.shippingAddress.city}{d.shippingAddress.state ? ", " + d.shippingAddress.state : ""} {d.shippingAddress.postalCode}<br />{d.shippingAddress.country}
+                  {d.shippingAddress.phone ? <><br />{d.shippingAddress.phone}</> : null}
+                </address>
+              ) : <p className="text-amber-300">No shipping address on this order.</p>}
+            </section>
+            <section>
+              <h3 className="font-semibold mb-1">Items</h3>
+              <ul className="space-y-1">
+                {d.items.map((i) => (
+                  <li key={i.id} className="flex justify-between gap-2"><span>{i.quantity} × {i.productName ?? "Product " + i.productId}{i.variantName ? " (" + i.variantName + ")" : ""}</span><span>{formatMoney(i.totalPrice)}</span></li>
+                ))}
+              </ul>
+              <div className="mt-2 border-t border-border pt-2 space-y-0.5">
+                <div className="flex justify-between"><span>Shipping</span><span>{formatMoney(d.order.shippingCost)}</span></div>
+                <div className="flex justify-between"><span>Tax</span><span>{formatMoney(d.order.taxCost)}</span></div>
+                <div className="flex justify-between font-bold"><span>Total</span><span>{formatMoney(d.order.total)}</span></div>
+                {(d.order.refundedCents ?? 0) > 0 && <div className="flex justify-between"><span>Refunded</span><span>−{formatCents(d.order.refundedCents ?? 0)}</span></div>}
+              </div>
+            </section>
+            {NEXT[d.order.status ?? "pending"]?.length ? (
+              <section>
+                <h3 className="font-semibold mb-2">Move order to</h3>
+                <div className="flex flex-wrap gap-2">
+                  {NEXT[d.order.status ?? "pending"].map((s) => (
+                    <Button key={s} variant="outline" className="min-h-11" disabled={updateStatus.isPending} onClick={() => changeStatus(s)}>{s}</Button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+            {d.refundableCents > 0 && (
+              <section className="rounded-lg border border-border p-3">
+                <h3 className="font-semibold mb-2">Refund (up to {formatCents(d.refundableCents)})</h3>
+                <Label htmlFor="refund-amount">Amount in dollars (leave blank for the full remainder)</Label>
+                <Input id="refund-amount" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setConfirming(false); }} className="mt-1 min-h-11" placeholder={(d.refundableCents / 100).toFixed(2)} />
+                {!confirming ? (
+                  <Button className="mt-2 min-h-11" variant="outline" onClick={() => setConfirming(true)}>Refund…</Button>
+                ) : (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button className="min-h-11" variant="destructive" disabled={refund.isPending} onClick={doRefund}>
+                      Confirm refund of {amount ? "$" + amount : formatCents(d.refundableCents)}
+                    </Button>
+                    <Button className="min-h-11" variant="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
+                  </div>
+                )}
+                <p className="mt-2 text-xs text-muted-foreground">The order shows as refunded only after Square confirms the refund is complete.</p>
+              </section>
+            )}
+            {d.refunds.length > 0 && (
+              <section>
+                <h3 className="font-semibold mb-1">Refund history</h3>
+                <ul className="space-y-1">
+                  {d.refunds.map((r) => (
+                    <li key={r.id} className="flex justify-between gap-2"><span>{formatCents(r.amountCents)} · {r.status}</span><span>{new Date(r.createdAt).toLocaleString()}</span></li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }

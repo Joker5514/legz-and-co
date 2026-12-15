@@ -7,10 +7,18 @@ import { ENV } from "../_core/env";
 
 // Simple per-user daily cap on AI generation (cost exposure fix).
 // In-memory: resets on restart / per instance. Move to DB/Redis before scale.
-const DAILY_AI_LIMIT = Number(process.env.AI_DAILY_LIMIT_PER_USER || 20);
+// M2: an invalid env value (NaN, 0, negative) falls back to 20 instead of disabling the cap.
+export function parseDailyLimit(raw: string | undefined, fallback = 20): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+const DAILY_AI_LIMIT = parseDailyLimit(process.env.AI_DAILY_LIMIT_PER_USER);
 const usage = new Map<string, number>();
 function checkAiQuota(userId: number, cost = 1) {
-  const key = `${userId}:${new Date().toISOString().slice(0, 10)}`;
+  const day = new Date().toISOString().slice(0, 10);
+  // Evict previous days so the map can't grow without bound.
+  usage.forEach((_v, k) => { if (!k.endsWith(":" + day)) usage.delete(k); });
+  const key = `${userId}:${day}`;
   const used = usage.get(key) ?? 0;
   if (used + cost > DAILY_AI_LIMIT) {
     throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Daily AI design limit reached" });
@@ -140,12 +148,14 @@ export const designGenerationRouter = router({
   getDesignSuggestions: protectedProcedure
     .input(
       z.object({
-        productType: z.string().describe("Type of product (e.g., 't-shirt', 'hoodie', 'sweatshirt')"),
-        occasion: z.string().optional().describe("Occasion for the design (e.g., 'casual', 'professional', 'party')"),
-        audience: z.string().optional().describe("Target audience (e.g., 'men', 'women', 'unisex', 'kids')"),
+        productType: z.string().max(100).describe("Type of product (e.g., 't-shirt', 'hoodie', 'sweatshirt')"),
+        occasion: z.string().max(100).optional().describe("Occasion for the design (e.g., 'casual', 'professional', 'party')"),
+        audience: z.string().max(100).optional().describe("Target audience (e.g., 'men', 'women', 'unisex', 'kids')"),
       })
     )
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      // M2: suggestions call the LLM too, so they count against the daily cap.
+      checkAiQuota(ctx.user.id);
       try {
         // Use LLM to generate design suggestions
         const response = await invokeLLM({
@@ -224,8 +234,8 @@ Please provide 5 creative, unique design suggestions that would appeal to this a
     .input(
       z.object({
         originalPrompt: z.string().min(1).max(1000).describe("Original design prompt"),
-        modifications: z.string().describe("Modifications to make to the design"),
-        originalImageUrl: z.string().optional().describe("URL of the original design image"),
+        modifications: z.string().max(1000).describe("Modifications to make to the design"),
+        originalImageUrl: z.string().max(2000).optional().describe("URL of the original design image"),
       })
     )
     .mutation(async ({ input, ctx }) => {

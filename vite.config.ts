@@ -150,7 +150,24 @@ function vitePluginManusDebugCollector(): Plugin {
   };
 }
 
-const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector()];
+// H7: surface missing client env at build time. Set REQUIRE_VITE_ENV=1 in the
+// production build to fail instead of shipping a site where sign-in is unavailable.
+function requiredClientEnv(): Plugin {
+  const required = ["VITE_OAUTH_PORTAL_URL", "VITE_APP_ID"];
+  return {
+    name: "legz-required-client-env",
+    apply: "build",
+    configResolved(config) {
+      const missing = required.filter((k) => !config.env[k]);
+      if (!missing.length) return;
+      const msg = `[legz] Missing build env: ${missing.join(", ")}. Sign-in links will be disabled in this build.`;
+      if (process.env.REQUIRE_VITE_ENV === "1") throw new Error(msg);
+      config.logger.warn(msg);
+    },
+  };
+}
+
+const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), requiredClientEnv()];
 
 export default defineConfig({
   plugins,
