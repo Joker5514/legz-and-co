@@ -97,6 +97,18 @@ export async function createSquarePaymentLink(opts: {
 }
 
 /** Admin-only refund via Square Refunds API. Amount capped by caller. */
+/**
+ * Thrown by createSquareRefund. definitive=true only when Square answered with
+ * a 4xx rejection (the refund was certainly NOT created). Network errors,
+ * timeouts, 408/429 and 5xx are ambiguous: Square may have accepted it.
+ */
+export class SquareRefundError extends Error {
+  constructor(message: string, public readonly definitive: boolean, public readonly httpStatus?: number) {
+    super(message);
+    this.name = "SquareRefundError";
+  }
+}
+
 export async function createSquareRefund(opts: {
   squarePaymentId: string;
   amountCents: number;
@@ -108,7 +120,9 @@ export async function createSquareRefund(opts: {
 }): Promise<{ refundId: string; status: string }> {
   const env = opts.env ?? process.env;
   const fetchFn = opts.fetchFn ?? fetch;
-  const res = await fetchFn(`${squareBaseUrl(env)}/v2/refunds`, {
+  let res: Response;
+  try {
+    res = await fetchFn(`${squareBaseUrl(env)}/v2/refunds`, {
     method: "POST",
     headers: squareHeaders(env),
     body: JSON.stringify({
@@ -117,11 +131,18 @@ export async function createSquareRefund(opts: {
       amount_money: { amount: opts.amountCents, currency: "USD" },
       reason: "Requested by customer",
     }),
-  });
+    });
+  } catch (err) {
+    throw new SquareRefundError("Square refund request did not complete: " + String((err as Error)?.message ?? err).slice(0, 200), false);
+  }
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok || !data.refund?.id) {
-    throw new Error(
-      `Square refund failed (${res.status}): ${JSON.stringify(data.errors ?? data).slice(0, 300)}`
+    // A 2xx without a refund id, 408, 429 and 5xx are ambiguous; only a 4xx rejection is definitive.
+    const definitive = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
+    throw new SquareRefundError(
+      "Square refund failed (" + res.status + "): " + JSON.stringify(data.errors ?? data).slice(0, 300),
+      definitive,
+      res.status
     );
   }
   return { refundId: data.refund.id, status: data.refund.status };

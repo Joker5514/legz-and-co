@@ -30,7 +30,8 @@ describe("AI design quota (M2)", () => {
   it("never disables the cap on a bad env value", () => {
     expect(parseDailyLimit(undefined)).toBe(20);
     expect(parseDailyLimit("abc")).toBe(20);
-    expect(parseDailyLimit("0")).toBe(20);
+    expect(parseDailyLimit("0")).toBe(0); // 0 = AI generation switched off (stricter: was silently 20)
+    expect(parseDailyLimit("")).toBe(20);
     expect(parseDailyLimit("-5")).toBe(20);
     expect(parseDailyLimit("50")).toBe(50);
   });

@@ -12,7 +12,9 @@ const MODES = ["off", "draft", "auto"] as const;
 export default function CommandCenter() {
   const utils = trpc.useUtils();
   // L3: a FORBIDDEN answer is final - don't retry it into an endless "Loading…".
-  const { data, isLoading, error } = trpc.ops.commandCenter.useQuery(undefined, { retry: false });
+  // Transient failures (network, 5xx) still get a few retries.
+  const retryUnlessForbidden = (count: number, err: any) => err?.data?.code !== "FORBIDDEN" && err?.data?.code !== "UNAUTHORIZED" && count < 3;
+  const { data, isLoading, error } = trpc.ops.commandCenter.useQuery(undefined, { retry: retryUnlessForbidden });
   const [topic, setTopic] = useState("");
   const [productName, setProductName] = useState("");
   const [imageUrl, setImageUrl] = useState("");
@@ -25,7 +27,7 @@ export default function CommandCenter() {
       else if (res?.replay?.error) toast.error("Held payment events were not replayed: " + res.replay.error);
     },
   });
-  const held = trpc.payment.heldEvents.useQuery(undefined, { retry: false });
+  const held = trpc.payment.heldEvents.useQuery(undefined, { retry: retryUnlessForbidden });
   const replayHeld = trpc.payment.replayHeldEvents.useMutation({
     onSuccess: (r) => { toast.success("Replayed " + r.replayed + " event(s)" + (r.failed ? ", " + r.failed + " failed" : "")); held.refetch(); refresh(); },
     onError: (e) => toast.error(e.message),

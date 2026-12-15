@@ -51,7 +51,10 @@ export function securityHeaders(env: NodeJS.ProcessEnv = process.env) {
   };
 }
 
-const PLACEHOLDER = /change|example|secret|placeholder|your|xxx|dev|test/i;
+// Whole-word placeholder markers only, so a random secret that happens to
+// contain "dev" or "test" inside it is not rejected.
+const PLACEHOLDER = /(^|[^a-z0-9])(change[-_ ]?me|changeme|example|placeholder|your[-_ ]?secret|secret|xxx+|dev|test)([^a-z0-9]|$)/i;
+const MIN_DISTINCT_CHARS = 12;
 /**
  * M10: refuse to start in production with a missing, short or placeholder
  * session secret (anyone who knows it can mint an owner session).
@@ -61,5 +64,6 @@ export function validateServerSecrets(env: NodeJS.ProcessEnv = process.env): str
   const secret = env.JWT_SECRET ?? "";
   if (secret.length < 32) problems.push("JWT_SECRET must be at least 32 characters of random data");
   else if (PLACEHOLDER.test(secret)) problems.push("JWT_SECRET looks like a placeholder; generate a random value");
+  else if (new Set(secret).size < MIN_DISTINCT_CHARS) problems.push("JWT_SECRET has too little variety to be random; generate a random value");
   return problems;
 }

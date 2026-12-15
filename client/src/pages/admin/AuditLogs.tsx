@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import AdminLayout from "@/components/AdminLayout";
 import { trpc } from "@/lib/trpc";
 
@@ -9,7 +11,10 @@ const PAGE = 50;
 /** H6: audit log from the auditLogs table (was hard-coded sample entries). */
 export default function AdminAuditLogs() {
   const [offset, setOffset] = useState(0);
-  const { data, isLoading, error } = trpc.admin.auditLogs.useQuery({ limit: PAGE, offset });
+  const [search, setSearch] = useState("");
+  const [action, setAction] = useState("");
+  const actions = trpc.admin.auditLogActions.useQuery();
+  const { data, isLoading, error } = trpc.admin.auditLogs.useQuery({ limit: PAGE, offset, search: search || undefined, action: action || undefined });
   return (
     <AdminLayout>
       <div className="space-y-6">
@@ -17,9 +22,23 @@ export default function AdminAuditLogs() {
           <h1 className="text-3xl font-bold mb-1">Audit log</h1>
           <p className="text-muted-foreground">Recorded actions, newest first.</p>
         </div>
+        <div className="flex flex-wrap gap-4 items-end">
+          <div className="max-w-sm flex-1">
+            <Label htmlFor="audit-search">Search action or entity</Label>
+            <Input id="audit-search" value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} className="mt-1 min-h-11" />
+          </div>
+          <div>
+            <Label htmlFor="audit-action">Action</Label>
+            <select id="audit-action" value={action} onChange={(e) => { setAction(e.target.value); setOffset(0); }}
+              className="mt-1 block min-h-11 rounded-md border border-border bg-background px-3">
+              <option value="">All actions</option>
+              {(actions.data ?? []).map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </div>
+        </div>
         {isLoading ? <p className="text-muted-foreground">Loading…</p>
           : error ? <p className="text-destructive">Couldn't load the audit log: {error.message}</p>
-          : !data?.length ? <Card><CardContent className="pt-6 text-muted-foreground">No entries{offset ? " on this page" : " yet"}.</CardContent></Card>
+          : !data?.length ? <Card><CardContent className="pt-6 text-muted-foreground">No entries{search || action ? " match these filters" : offset ? " on this page" : " yet"}.</CardContent></Card>
           : (
             <ul className="space-y-2">
               {data.map((l: any) => (
@@ -29,6 +48,9 @@ export default function AdminAuditLogs() {
                     <span className="text-muted-foreground">{new Date(l.createdAt).toLocaleString()}</span>
                   </div>
                   <p className="text-muted-foreground">{l.entityType}{l.entityId ? " #" + l.entityId : ""} · user {l.userId}</p>
+                  {l.changes != null && (
+                    <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/40 p-2 text-xs">{typeof l.changes === "string" ? l.changes : JSON.stringify(l.changes, null, 2)}</pre>
+                  )}
                 </li>
               ))}
             </ul>

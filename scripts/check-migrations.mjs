@@ -23,8 +23,11 @@ if (!url) {
 }
 const parsed = new URL(url);
 const dbName = parsed.pathname.replace(/^\//, "");
-if (!/^[A-Za-z0-9_]+$/.test(dbName) || !/check|test|ci/i.test(dbName)) {
-  console.error("Refusing: database name must contain 'check', 'test' or 'ci' and be [A-Za-z0-9_]+");
+// The database is DROPPED. Only an exact throwaway name is accepted: it must
+// end in "_migrate_check" (e.g. legz_migrate_check). Substring matches such as
+// "legz_production_ci" are refused.
+if (!/^[a-z0-9_]+_migrate_check$/.test(dbName) || /prod|live|main/i.test(dbName)) {
+  console.error("Refusing to drop '" + dbName + "': name must match ^[a-z0-9_]+_migrate_check$ and must not mention prod/live/main");
   process.exit(2);
 }
 const serverUrl = new URL(url);
@@ -63,9 +66,14 @@ const missing = expected.filter((t) => !actual.includes(t));
 const extra = actual.filter((t) => !expected.includes(t));
 const journal = JSON.parse(readFileSync(new URL("../drizzle/meta/_journal.json", import.meta.url), "utf8"));
 const fkCount = Number(fks[0].n);
-console.log(JSON.stringify({ expectedTables: expected.length, actualTables: actual.length, foreignKeys: fkCount,
+// Every FOREIGN KEY the journaled SQL declares must exist (not just "some").
+const migrationSql = journal.entries
+  .map((e) => readFileSync(new URL("../drizzle/" + e.tag + ".sql", import.meta.url), "utf8"))
+  .join("\n");
+const expectedFks = (migrationSql.match(/FOREIGN KEY/g) ?? []).length;
+console.log(JSON.stringify({ expectedTables: expected.length, actualTables: actual.length, foreignKeys: fkCount, expectedForeignKeys: expectedFks,
   journalEntries: journal.entries.length, appliedMigrations: Number(applied[0].n), missing, extra }));
-if (missing.length || extra.length || fkCount === 0 || Number(applied[0].n) !== journal.entries.length) {
+if (missing.length || extra.length || expectedFks === 0 || fkCount !== expectedFks || Number(applied[0].n) !== journal.entries.length) {
   console.error("MIGRATION CHECK FAILED");
   process.exit(1);
 }

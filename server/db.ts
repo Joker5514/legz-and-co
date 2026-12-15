@@ -1,4 +1,4 @@
-import { eq, and, desc, asc, like, gte, lte, inArray } from "drizzle-orm";
+import { eq, and, or, desc, asc, like, gte, lte, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   InsertUser,
@@ -133,8 +133,14 @@ export async function getOrCreateCustomer(userId: number) {
     return existing[0];
   }
 
-  // Create new customer
-  await db.insert(customers).values({ userId });
+  // Create new customer. customers.userId is UNIQUE: if a concurrent first
+  // request won the race, fall through and read its row.
+  try {
+    await db.insert(customers).values({ userId });
+  } catch (err: any) {
+    const dup = err?.code === "ER_DUP_ENTRY" || err?.errno === 1062 || err?.cause?.code === "ER_DUP_ENTRY" || err?.cause?.errno === 1062;
+    if (!dup) throw err;
+  }
   const created = await db
     .select()
     .from(customers)
@@ -368,24 +374,6 @@ export async function assertAddressOwned(addressId: number, customerId: number) 
 // ORDER QUERIES
 // ============================================================================
 
-export async function createOrder(
-  customerId: number,
-  orderData: any
-) {
-  const db = await getDb();
-  if (!db) throw new Error("Database not available");
-
-  const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-
-  const result: any = await db.insert(orders).values({
-    customerId,
-    orderNumber,
-    ...orderData,
-  });
-  const insertId = result?.[0]?.insertId ?? result?.insertId;
-  if (!insertId) throw new Error("Order creation failed");
-  return { id: Number(insertId), orderNumber };
-}
 
 export interface ShippingAddressInput {
   fullName: string;
@@ -430,10 +418,31 @@ export async function createOrderWithItems(
     if (!id) throw new Error("Order creation failed");
     await tx.insert(orderItems).values(input.items.map((i) => ({ ...i, orderId: id })));
     if (input.clearCart) {
+      // Remove only what was ordered: lines added in another tab, or not part
+      // of this order, stay in the cart.
+      const remaining = new Map<string, number>();
+      for (const i of input.items) {
+        const k = i.productId + ":" + (i.variantId ?? "");
+        remaining.set(k, (remaining.get(k) ?? 0) + (i.quantity ?? 1));
+      }
       const active = await tx.select().from(carts).where(and(eq(carts.customerId, customerId), eq(carts.status, "active")));
       for (const c of active) {
-        await tx.delete(cartItems).where(eq(cartItems.cartId, c.id));
-        await tx.update(carts).set({ status: "converted" }).where(eq(carts.id, c.id));
+        const lines = await tx.select().from(cartItems).where(eq(cartItems.cartId, c.id)).orderBy(asc(cartItems.id));
+        let left = 0;
+        for (const line of lines) {
+          const k = line.productId + ":" + (line.variantId ?? "");
+          const want = remaining.get(k) ?? 0;
+          if (want <= 0) { left++; continue; }
+          if (line.quantity <= want) {
+            await tx.delete(cartItems).where(eq(cartItems.id, line.id));
+            remaining.set(k, want - line.quantity);
+          } else {
+            await tx.update(cartItems).set({ quantity: line.quantity - want }).where(eq(cartItems.id, line.id));
+            remaining.set(k, 0);
+            left++;
+          }
+        }
+        if (left === 0) await tx.update(carts).set({ status: "converted" }).where(eq(carts.id, c.id));
       }
     }
     return { id, orderNumber, shippingAddressId };
@@ -472,12 +481,6 @@ export async function getOrderItems(orderId: number) {
   return db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
 }
 
-export async function createOrderItems(items: any[]) {
-  const db = await getDb();
-  if (!db) throw new Error("Database not available");
-
-  return db.insert(orderItems).values(items);
-}
 
 // ============================================================================
 // WISHLIST QUERIES
@@ -684,16 +687,30 @@ export async function logAuditAction(
   });
 }
 
-export async function getAuditLogs(limit = 100, offset = 0) {
+export async function getAuditLogs(limit = 100, offset = 0, filter: { action?: string; search?: string } = {}) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-
+  const conds = [];
+  if (filter.action) conds.push(eq(auditLogs.action, filter.action));
+  if (filter.search) {
+    const q = "%" + filter.search.replace(/[%_\\]/g, "") + "%";
+    conds.push(or(like(auditLogs.action, q), like(auditLogs.entityType, q))!);
+  }
   return db
     .select()
     .from(auditLogs)
-    .orderBy(desc(auditLogs.createdAt))
+    .where(conds.length ? and(...conds) : undefined)
+    // id breaks ties between entries sharing a timestamp so paging is stable.
+    .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
     .limit(limit)
     .offset(offset);
+}
+
+export async function getAuditLogActions(): Promise<string[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db.selectDistinct({ action: auditLogs.action }).from(auditLogs).orderBy(asc(auditLogs.action)).limit(200);
+  return rows.map((r) => r.action);
 }
 
 // ============================================================================

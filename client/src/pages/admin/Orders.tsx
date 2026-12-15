@@ -12,6 +12,8 @@ import { OrderStatusLabel, PaymentStatusLabel, formatCents, formatMoney } from "
 
 const STATUSES = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "refunded"] as const;
 type Status = (typeof STATUSES)[number];
+// "cancelled" is offered only while no checkout link exists (paymentStatus
+// unpaid); see canTransitionOrderStatus on the server.
 const NEXT: Record<string, Status[]> = {
   pending: ["cancelled"],
   confirmed: ["processing", "shipped"],
@@ -24,7 +26,10 @@ export default function AdminOrders() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<Status | "all">("all");
   const [openId, setOpenId] = useState<number | null>(null);
-  const list = trpc.admin.orders.list.useQuery({ search: search || undefined, status: status === "all" ? undefined : status, limit: 50, offset: 0 });
+  const [offset, setOffset] = useState(0);
+  const PAGE = 50;
+  const list = trpc.admin.orders.list.useQuery({ search: search || undefined, status: status === "all" ? undefined : status, limit: PAGE, offset });
+  const total = list.data?.total ?? 0;
 
   return (
     <AdminLayout>
@@ -36,7 +41,7 @@ export default function AdminOrders() {
 
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
           {(["all", ...STATUSES] as const).map((s) => (
-            <Button key={s} size="sm" variant={status === s ? "default" : "outline"} className="min-h-11" onClick={() => setStatus(s)} aria-pressed={status === s}>
+            <Button key={s} size="sm" variant={status === s ? "default" : "outline"} className="min-h-11" onClick={() => { setStatus(s); setOffset(0); }} aria-pressed={status === s}>
               {s === "all" ? "All" : s} {s !== "all" && list.data?.byStatus?.[s] ? "(" + list.data.byStatus[s] + ")" : ""}
             </Button>
           ))}
@@ -44,7 +49,7 @@ export default function AdminOrders() {
 
         <div className="flex gap-2 max-w-xl">
           <Label htmlFor="order-search" className="sr-only">Search orders</Label>
-          <Input id="order-search" placeholder="Order number, email or name" value={search} onChange={(e) => setSearch(e.target.value)} className="min-h-11" />
+          <Input id="order-search" placeholder="Order number, email or name" value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} className="min-h-11" />
           <Search className="w-5 h-5 self-center text-muted-foreground" aria-hidden="true" />
         </div>
 
@@ -76,6 +81,13 @@ export default function AdminOrders() {
             ))}
           </ul>
         )}
+        {total > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-muted-foreground">Showing {Math.min(offset + 1, total)}–{Math.min(offset + PAGE, total)} of {total}</span>
+            <Button variant="outline" className="min-h-11" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</Button>
+            <Button variant="outline" className="min-h-11" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>Next</Button>
+          </div>
+        )}
       </div>
       <OrderSheet id={openId} onClose={() => setOpenId(null)} onChanged={() => list.refetch()} />
     </AdminLayout>
@@ -88,11 +100,12 @@ function OrderSheet({ id, onClose, onChanged }: { id: number | null; onClose: ()
   const refund = trpc.payment.refundPayment.useMutation();
   const [amount, setAmount] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const d = detail.data;
 
   const changeStatus = async (status: Status) => {
-    try { await updateStatus.mutateAsync({ id: id!, status }); toast.success("Order marked " + status); detail.refetch(); onChanged(); }
-    catch (e: any) { toast.error(e.message); }
+    try { await updateStatus.mutateAsync({ id: id!, status }); toast.success("Order marked " + status); setConfirmCancel(false); detail.refetch(); onChanged(); }
+    catch (e: any) { toast.error(e.message); setConfirmCancel(false); }
   };
   const doRefund = async () => {
     const cents = amount ? Math.round(parseFloat(amount) * 100) : undefined;
@@ -105,14 +118,18 @@ function OrderSheet({ id, onClose, onChanged }: { id: number | null; onClose: ()
   };
 
   return (
-    <Sheet open={!!id} onOpenChange={(o) => { if (!o) { onClose(); setConfirming(false); } }}>
+    <Sheet open={!!id} onOpenChange={(o) => { if (!o) { onClose(); setConfirming(false); setConfirmCancel(false); } }}>
       <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
         <SheetHeader>
           <SheetTitle>Order #{id}</SheetTitle>
           <SheetDescription>{d?.order.orderNumber}</SheetDescription>
         </SheetHeader>
-        {detail.isLoading || !d ? (
+        {detail.isLoading ? (
           <div className="p-4 text-muted-foreground">Loading…</div>
+        ) : detail.error ? (
+          <div className="p-4 text-destructive">Couldn't load this order: {detail.error.message}</div>
+        ) : !d ? (
+          <div className="p-4 text-muted-foreground">Order not found.</div>
         ) : (
           <div className="space-y-5 p-4 text-sm">
             <div className="flex flex-wrap gap-2"><OrderStatusLabel status={d.order.status} /><PaymentStatusLabel status={d.order.paymentStatus} /></div>
@@ -145,16 +162,29 @@ function OrderSheet({ id, onClose, onChanged }: { id: number | null; onClose: ()
                 {(d.order.refundedCents ?? 0) > 0 && <div className="flex justify-between"><span>Refunded</span><span>−{formatCents(d.order.refundedCents ?? 0)}</span></div>}
               </div>
             </section>
-            {NEXT[d.order.status ?? "pending"]?.length ? (
-              <section>
-                <h3 className="font-semibold mb-2">Move order to</h3>
-                <div className="flex flex-wrap gap-2">
-                  {NEXT[d.order.status ?? "pending"].map((s) => (
-                    <Button key={s} variant="outline" className="min-h-11" disabled={updateStatus.isPending} onClick={() => changeStatus(s)}>{s}</Button>
-                  ))}
-                </div>
-              </section>
-            ) : null}
+            {(() => {
+              const next = (NEXT[d.order.status ?? "pending"] ?? []).filter((s) => s !== "cancelled" || (d.order.paymentStatus ?? "unpaid") === "unpaid");
+              if (!next.length) return null;
+              return (
+                <section>
+                  <h3 className="font-semibold mb-2">Move order to</h3>
+                  <div className="flex flex-wrap gap-2">
+                    {next.map((s) => s === "cancelled" ? (
+                      confirmCancel ? (
+                        <span key={s} className="flex flex-wrap gap-2">
+                          <Button variant="destructive" className="min-h-11" disabled={updateStatus.isPending} onClick={() => changeStatus(s)}>Confirm cancel (final)</Button>
+                          <Button variant="ghost" className="min-h-11" onClick={() => setConfirmCancel(false)}>Keep order</Button>
+                        </span>
+                      ) : (
+                        <Button key={s} variant="outline" className="min-h-11" disabled={updateStatus.isPending} onClick={() => setConfirmCancel(true)}>Cancel order…</Button>
+                      )
+                    ) : (
+                      <Button key={s} variant="outline" className="min-h-11" disabled={updateStatus.isPending} onClick={() => changeStatus(s)}>{s}</Button>
+                    ))}
+                  </div>
+                </section>
+              );
+            })()}
             {d.refundableCents > 0 && (
               <section className="rounded-lg border border-border p-3">
                 <h3 className="font-semibold mb-2">Refund (up to {formatCents(d.refundableCents)})</h3>

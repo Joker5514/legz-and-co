@@ -193,6 +193,7 @@ class SDKServer {
       name: payload.name,
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setIssuedAt(Math.floor(issuedAt / 1000))
       .setExpirationTime(expirationSeconds)
       .sign(secretKey);
   }
@@ -211,6 +212,13 @@ class SDKServer {
         algorithms: ["HS256"],
       });
       const { openId, appId, name } = payload as Record<string, unknown>;
+      // M7 rollout: sessions issued before the 30-day TTL carried a one-year
+      // exp. Reject any token whose remaining lifetime exceeds the TTL.
+      const expMs = typeof payload.exp === "number" ? payload.exp * 1000 : 0;
+      if (!expMs || expMs - Date.now() > SESSION_TTL_MS + 60_000) {
+        console.warn("[Auth] Session lifetime exceeds policy; reauthentication required");
+        return null;
+      }
 
       if (
         !isNonEmptyString(openId) ||

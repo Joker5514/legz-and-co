@@ -3,6 +3,7 @@ import { Card } from "@/components/ui/card";
 import { useRoute, useLocation } from "wouter";
 import { CheckCircle, Clock, Info, PauseCircle, Loader2 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { ResumePaymentButton } from "@/components/ResumePaymentButton";
 
 /**
  * M8: the confirmation page shows the order's REAL payment state instead of
@@ -28,14 +29,15 @@ export default function OrderConfirmation() {
   let title = "Checking your order…";
   let body = "";
   if (!valid) { icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />; title = "Order not found"; }
-  else if (status.error) { icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />; title = "We couldn't load this order"; body = "Sign in with the account you ordered with, or check My Orders."; }
+  // Only show the error when nothing is loaded; a failed background refetch keeps the last good status.
+  else if (!s && status.error) { icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />; title = "We couldn't load this order"; body = "Sign in with the account you ordered with, or check My Orders."; }
   else if (s) {
     if (s.paymentStatus === "paid") {
       icon = <CheckCircle className="w-16 h-16 mx-auto mb-4 text-emerald-400" aria-hidden="true" />;
       title = "Payment received"; body = "Thank you. Your order is confirmed and queued for production.";
     } else if (s.paymentStatus === "awaiting_payment") {
       icon = <Clock className="w-16 h-16 mx-auto mb-4 text-amber-300" aria-hidden="true" />;
-      title = "Waiting for payment confirmation"; body = "Square hasn't confirmed your payment yet. This page updates automatically; you won't be charged twice.";
+      title = "Waiting for payment confirmation"; body = "We haven't recorded a payment for this order yet. If you paid, it will appear here once it's processed; this page updates automatically and you won't be charged twice.";
     } else if (s.paymentStatus === "refunded" || s.paymentStatus === "partially_refunded") {
       icon = <Info className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />;
       title = s.paymentStatus === "refunded" ? "Order refunded" : "Order partly refunded"; body = "See your order details for the refund amount.";
@@ -70,6 +72,7 @@ export default function OrderConfirmation() {
           </Card>
 
           <div className="flex flex-wrap gap-4 justify-center">
+            {valid && s && s.paymentStatus === "unpaid" && s.mode !== "demo" && !s.paymentsPaused && s.status === "pending" && <ResumePaymentButton orderId={orderId} />}
             {valid && <Button variant="outline" className="min-h-11" onClick={() => navigate("/orders/" + orderId)}>View order details</Button>}
             <Button className="min-h-11" onClick={() => navigate("/products")}>Continue shopping</Button>
           </div>

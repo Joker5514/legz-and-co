@@ -152,7 +152,8 @@ CREATE TABLE `customers` (
 	`marketingOptIn` boolean DEFAULT true,
 	`createdAt` timestamp NOT NULL DEFAULT (now()),
 	`updatedAt` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
-	CONSTRAINT `customers_id` PRIMARY KEY(`id`)
+	CONSTRAINT `customers_id` PRIMARY KEY(`id`),
+	CONSTRAINT `customers_userId_unique` UNIQUE(`userId`)
 );
 --> statement-breakpoint
 CREATE TABLE `fulfillments` (
@@ -638,6 +639,7 @@ ALTER TABLE `ticketMessages` ADD CONSTRAINT `ticketMessages_ticketId_supportTick
 ALTER TABLE `wishlists` ADD CONSTRAINT `wishlists_customerId_customers_id_fk` FOREIGN KEY (`customerId`) REFERENCES `customers`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `wishlists` ADD CONSTRAINT `wishlists_productId_products_id_fk` FOREIGN KEY (`productId`) REFERENCES `products`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `wishlists` ADD CONSTRAINT `wishlists_variantId_productVariants_id_fk` FOREIGN KEY (`variantId`) REFERENCES `productVariants`(`id`) ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX `auditLogs_createdAt_idx` ON `auditLogs` (`createdAt`,`id`);--> statement-breakpoint
 CREATE INDEX `heldWebhookEvents_status_idx` ON `heldWebhookEvents` (`status`);--> statement-breakpoint
 CREATE INDEX `orders_squareOrderId_idx` ON `orders` (`squareOrderId`);--> statement-breakpoint
 CREATE INDEX `orders_squarePaymentId_idx` ON `orders` (`squarePaymentId`);--> statement-breakpoint

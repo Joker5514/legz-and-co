@@ -9,8 +9,10 @@ export default async function setup() {
   if (!url) throw new Error("TEST_DATABASE_URL is required for the integration suite (it is never skipped)");
   const parsed = new URL(url);
   const dbName = parsed.pathname.replace(/^\//, "");
-  if (!/^[A-Za-z0-9_]+$/.test(dbName) || !/test/i.test(dbName)) {
-    throw new Error("Refusing to reset database '" + dbName + "': name must contain 'test'");
+  // Dropped and rebuilt: only names ending in "_test" (e.g. legz_integration_test)
+  // are accepted, so "legz_latest" or "contest_orders" can never be reset.
+  if (!/^[a-z0-9_]+_test$/.test(dbName) || /prod|live|main/i.test(dbName)) {
+    throw new Error("Refusing to reset database '" + dbName + "': name must match ^[a-z0-9_]+_test$ and must not mention prod/live/main");
   }
   const server = new URL(url);
   server.pathname = "/";

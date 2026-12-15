@@ -8,9 +8,11 @@ import { ENV } from "../_core/env";
 // Simple per-user daily cap on AI generation (cost exposure fix).
 // In-memory: resets on restart / per instance. Move to DB/Redis before scale.
 // M2: an invalid env value (NaN, 0, negative) falls back to 20 instead of disabling the cap.
+/** "0" is a valid cap (switches AI generation off); unset, NaN or negative falls back. */
 export function parseDailyLimit(raw: string | undefined, fallback = 20): number {
+  if (raw === undefined || raw.trim() === "") return fallback;
   const n = Number(raw);
-  return Number.isInteger(n) && n > 0 ? n : fallback;
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
 }
 const DAILY_AI_LIMIT = parseDailyLimit(process.env.AI_DAILY_LIMIT_PER_USER);
 const usage = new Map<string, number>();

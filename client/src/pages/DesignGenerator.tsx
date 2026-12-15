@@ -35,7 +35,8 @@ export default function DesignGenerator() {
   const generateVariationsMutation = trpc.designGeneration.generateDesignVariations.useMutation();
   const getSuggestionsMutation = trpc.designGeneration.getDesignSuggestions.useQuery(
     { productType, occasion, audience },
-    { enabled: false }
+    // Each attempt is metered against the daily AI quota; never auto-retry.
+    { enabled: false, retry: false }
   );
 
   const handleGenerateDesign = async () => {

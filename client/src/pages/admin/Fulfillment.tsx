@@ -37,8 +37,13 @@ export default function AdminFulfillment() {
           ))}
         </div>
         {list.isLoading ? <p className="text-muted-foreground">Loading…</p>
+          : list.error && !list.data ? <Card><CardContent className="pt-6 text-destructive">Couldn't load this queue: {list.error.message}. This is an error, not an empty queue.</CardContent></Card>
           : !list.data?.rows.length ? <Card><CardContent className="pt-6 text-muted-foreground">Nothing in this stage.</CardContent></Card>
           : (
+            <>
+            {list.data.total > list.data.rows.length && (
+              <p className="text-sm text-amber-300" role="status">Showing {list.data.rows.length} of {list.data.total} orders in this stage (newest first). Advance these to see the rest, or use the Orders screen to page through all of them.</p>
+            )}
             <ul className="space-y-2">
               {list.data.rows.map((o) => (
                 <li key={o.id} className="rounded-lg border border-border p-4 flex flex-wrap items-center justify-between gap-3">
@@ -51,6 +56,7 @@ export default function AdminFulfillment() {
                 </li>
               ))}
             </ul>
+            </>
           )}
       </div>
     </AdminLayout>

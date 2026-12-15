@@ -121,7 +121,9 @@ connect to Square. Implemented on `legz-and-co-website` only.
 - Schema: orders gain `paymentProvider`, `paymentStatus`,
   `squarePaymentId`, `squarePaymentLinkId`, `squareOrderId`,
   `squareCheckoutUrl`. **Run `pnpm db:migrate`** (one baseline, see docs/database.md)
-  before deploying (migration history has duplicate 0000 files; no
+  on a **fresh, empty** database before deploying. The baseline creates every
+  table, so a database built from the legacy 0000/0002 files must be exported
+  (data only) and re-imported into a fresh migrated database, never migrated in place (migration history has duplicate 0000 files; no
   migration was run against any real DB).
 - `.env.example` rewritten to what code actually reads (Manus OAuth/Forge
   vars in; unused Stripe/AWS/OpenAI vars out — verified by grep).

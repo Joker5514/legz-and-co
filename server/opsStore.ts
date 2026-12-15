@@ -59,10 +59,13 @@ export async function getSettings(): Promise<OpsSettings> {
   const d = await db();
   if (d) {
     const rows = await d.select().from(systemSettings).where(eq(systemSettings.key, "ops_settings")).limit(1);
-    if (rows[0]?.value) {
+    if (rows[0]) {
       try {
+        // A present but empty/null value is unreadable, not "use defaults".
+        if (!rows[0].value || !rows[0].value.trim()) throw new Error("ops_settings row is empty");
         const saved = JSON.parse(rows[0].value);
-        return { ...DEFAULT_SETTINGS, ...saved, modes: { ...DEFAULT_SETTINGS.modes, ...(saved?.modes ?? {}) } };
+        if (!saved || typeof saved !== "object") throw new Error("ops_settings is not an object");
+        return upgradeSettings(saved);
       } catch (err) {
         // H9: corrupt settings must not silently resume payments or AUTO replies.
         console.error("[ops] ops_settings is unreadable - failing closed (payments paused, AI off)", err);
@@ -73,7 +76,21 @@ export async function getSettings(): Promise<OpsSettings> {
   }
   return mem.settings ?? DEFAULT_SETTINGS;
 }
+/**
+ * Settings saved before settingsVersion 2 may carry the old AUTO defaults for
+ * website/phone. Those are downgraded to DRAFT once; the owner re-enables AUTO
+ * explicitly (H5). Anything saved through saveSettings is version 2.
+ */
+export const SETTINGS_VERSION = 2;
+export function upgradeSettings(saved: any): OpsSettings {
+  const modes = { ...DEFAULT_SETTINGS.modes, ...(saved?.modes ?? {}) };
+  if (saved?.settingsVersion !== SETTINGS_VERSION) {
+    for (const ch of ["website", "phone"]) if (modes[ch] === "auto") modes[ch] = "draft";
+  }
+  return { ...DEFAULT_SETTINGS, ...saved, modes };
+}
 export async function saveSettings(s: OpsSettings) {
+  s = { ...s, settingsVersion: SETTINGS_VERSION } as OpsSettings;
   const d = await db();
   if (d) {
     const existing = await d.select().from(systemSettings).where(eq(systemSettings.key, "ops_settings")).limit(1);
@@ -87,7 +104,10 @@ export async function getKb(): Promise<KbEntry[]> {
   const d = await db();
   if (d) {
     const rows = await d.select().from(kbEntries);
-    if (rows.length) return rows as KbEntry[];
+    // Shipping wording always comes from server/pricing.ts so a stored row can
+    // never quote stale thresholds.
+    const shipping = DEFAULT_KB.find((k) => k.slug === "shipping");
+    if (rows.length) return (rows as KbEntry[]).map((r) => (r.slug === "shipping" && shipping ? { ...r, body: shipping.body } : r));
     return DEFAULT_KB;
   }
   return mem.kb.length ? mem.kb : DEFAULT_KB;

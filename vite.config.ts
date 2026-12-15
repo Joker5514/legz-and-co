@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { defineConfig, type Plugin, type ViteDevServer } from "vite";
 import { vitePluginManusRuntime } from "vite-plugin-manus-runtime";
+import { buildLoginUrl } from "./shared/loginUrl";
 
 // =============================================================================
 // Manus Debug Collector - Vite Plugin
@@ -159,6 +160,10 @@ function requiredClientEnv(): Plugin {
     apply: "build",
     configResolved(config) {
       const missing = required.filter((k) => !config.env[k]);
+      // Same check the app runs at runtime, so a malformed URL fails here too.
+      if (!missing.length && !buildLoginUrl(config.env.VITE_OAUTH_PORTAL_URL, config.env.VITE_APP_ID, "https://build-check.invalid")) {
+        missing.push("VITE_OAUTH_PORTAL_URL (not a valid http(s) URL)");
+      }
       if (!missing.length) return;
       const msg = `[legz] Missing build env: ${missing.join(", ")}. Sign-in links will be disabled in this build.`;
       if (process.env.REQUIRE_VITE_ENV === "1") throw new Error(msg);

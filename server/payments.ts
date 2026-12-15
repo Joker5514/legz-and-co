@@ -5,16 +5,17 @@
  * order backwards (C1, C2, H1, H9).
  */
 import { randomUUID } from "crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { getDb } from "./db";
 import { orders, processedWebhookEvents, heldWebhookEvents, refunds } from "../drizzle/schema";
 import { toCents } from "./pricing";
-import { squareBaseUrl, SQUARE_VERSION, createSquareRefund } from "./square";
+import { squareBaseUrl, SQUARE_VERSION, createSquareRefund, SquareRefundError } from "./square";
 import { getSettings, addReceipt, notifyOwner } from "./opsStore";
 import { paymentsKillSwitchEnv } from "./phase4";
 import {
   PAYABLE_PAYMENT_STATUSES,
+  canMarkPaid,
   deriveRefundState,
   refundableRemainder,
   mapSquareRefundStatus,
@@ -54,15 +55,30 @@ export type SquareEventOutcome =
   | "refund_recorded"
   | "ignored";
 
-async function findInternalOrder(db: Db, squareOrderId: string) {
+export interface SquareEventDeps { fetchFn?: typeof fetch }
+
+/**
+ * Resolve our order for a Square order id. Returns null only when the order is
+ * confirmed missing (Square 404, no reference_id, or no matching row). A
+ * transient lookup failure THROWS so the webhook answers non-2xx, nothing is
+ * recorded as processed, and Square retries the delivery.
+ */
+async function findInternalOrder(db: Db, squareOrderId: string, deps: SquareEventDeps = {}) {
   const bySquareId = await db.select().from(orders).where(eq(orders.squareOrderId, squareOrderId)).limit(1);
   if (bySquareId[0]) return bySquareId[0];
   const token = process.env.SQUARE_ACCESS_TOKEN;
   if (!token) return null;
-  const res = await fetch(squareBaseUrl() + "/v2/orders/" + encodeURIComponent(squareOrderId), {
-    headers: { Authorization: "Bearer " + token, "Square-Version": SQUARE_VERSION },
-  });
-  if (!res.ok) return null;
+  const fetchFn = deps.fetchFn ?? fetch;
+  let res: Response;
+  try {
+    res = await fetchFn(squareBaseUrl() + "/v2/orders/" + encodeURIComponent(squareOrderId), {
+      headers: { Authorization: "Bearer " + token, "Square-Version": SQUARE_VERSION },
+    });
+  } catch (err) {
+    throw new Error("Square order lookup failed (network); will retry: " + String((err as Error)?.message ?? err).slice(0, 200));
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("Square order lookup failed (" + res.status + "); will retry");
   const data: any = await res.json().catch(() => ({}));
   const ref = data.order?.reference_id;
   const internalId = ref ? parseInt(ref, 10) : NaN;
@@ -77,7 +93,7 @@ async function findInternalOrder(db: Db, squareOrderId: string) {
  * crash rolls both back and Square's retry is processed cleanly, while a
  * duplicate delivery hits the unique key and is a no-op.
  */
-export async function processSquareEvent(db: Db, event: any): Promise<SquareEventOutcome> {
+export async function processSquareEvent(db: Db, event: any, deps: SquareEventDeps = {}): Promise<SquareEventOutcome> {
   const eventId: string | undefined = event?.event_id;
   const type: string = event?.type ?? "";
   if (eventId) {
@@ -90,7 +106,7 @@ export async function processSquareEvent(db: Db, event: any): Promise<SquareEven
   const payment = event?.data?.object?.payment;
   const refund = event?.data?.object?.refund;
   if ((type === "payment.created" || type === "payment.updated") && payment?.order_id) {
-    target = await findInternalOrder(db, payment.order_id);
+    target = await findInternalOrder(db, payment.order_id, deps);
   }
 
   try {
@@ -104,6 +120,10 @@ export async function processSquareEvent(db: Db, event: any): Promise<SquareEven
         if (!order) return "order_not_found" as const;
         if (order.squarePaymentId && order.squarePaymentId === payment.id && order.paymentStatus !== "unpaid" && order.paymentStatus !== "awaiting_payment")
           return "already_paid" as const;
+        if (!canMarkPaid(order)) {
+          await notifyIgnoredPayment(order, payment.id);
+          return "ignored_state" as const;
+        }
         const amount = payment.amount_money?.amount;
         const currency = payment.amount_money?.currency;
         if (currency !== "USD" || amount !== toCents(order.total)) {
@@ -119,10 +139,8 @@ export async function processSquareEvent(db: Db, event: any): Promise<SquareEven
           .where(and(eq(orders.id, order.id), eq(orders.status, "pending"), inArray(orders.paymentStatus, PAYABLE_PAYMENT_STATUSES)));
         const affected = Number(res?.[0]?.affectedRows ?? res?.affectedRows ?? 0);
         if (affected === 0) {
-          if (order.status === "cancelled" || order.status === "refunded") {
-            await notifyOwner("payments", "Payment received for a " + order.status + " order #" + order.id,
-              "Square reported a completed payment (" + payment.id + ") for an order that is " + order.status + ". Review and refund in Square if needed.", "order", order.id).catch(() => {});
-          }
+          // Row is locked FOR UPDATE, so this only happens if canMarkPaid and the SQL guard ever disagree.
+          await notifyIgnoredPayment(order, payment.id);
           return "ignored_state" as const;
         }
         return "marked_paid" as const;
@@ -135,9 +153,28 @@ export async function processSquareEvent(db: Db, event: any): Promise<SquareEven
       return "ignored" as const;
     });
   } catch (err) {
-    if (isDuplicateKeyError(err)) return "duplicate";
+    // Only an already-recorded event id is a duplicate. Any other unique-key
+    // conflict (e.g. two refund events racing on squareRefundId) rolls back
+    // and is rethrown so the webhook answers 500 and Square redelivers.
+    if (isDuplicateKeyError(err) && eventId) {
+      const seen = await db.select().from(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, eventId)).limit(1);
+      if (seen.length) return "duplicate";
+    }
     throw err;
   }
+}
+
+/**
+ * A completed payment that will not be applied: the order is cancelled,
+ * refunded, already paid by a different payment, or otherwise not payable.
+ * Money may have been taken twice, so the owner is always told.
+ */
+async function notifyIgnoredPayment(order: { id: number; status: string | null; paymentStatus: string | null; squarePaymentId: string | null }, paymentId: string) {
+  const second = !!order.squarePaymentId && order.squarePaymentId !== paymentId;
+  const why = second ? "already paid by payment " + order.squarePaymentId : "is " + order.status + " / " + order.paymentStatus;
+  await notifyOwner("payments", "Unapplied Square payment for order #" + order.id,
+    "Square reported a completed payment (" + paymentId + ") for an order that " + why + ". It was NOT applied. Review and refund in Square if needed.",
+    "order", order.id).catch(() => {});
 }
 
 /** Upsert a refund row from Square's refund object and re-derive the order state. */
@@ -150,6 +187,19 @@ export async function applyRefundUpdate(db: Db, refund: any) {
     const [order] = await db.select().from(orders).where(eq(orders.squarePaymentId, refund.payment_id)).limit(1);
     if (!order) return;
     orderId = order.id;
+    // The webhook can beat requestRefund's own write-back: attach it to the
+    // owner's reserved attempt (same order + amount, no Square id yet)
+    // instead of inserting a second row that double-reserves the cents.
+    const amountCents = Number(refund.amount_money?.amount ?? 0);
+    const [reservedRow] = await db.select().from(refunds)
+      .where(and(eq(refunds.orderId, order.id), eq(refunds.status, "pending"), isNull(refunds.squareRefundId), eq(refunds.amountCents, amountCents)))
+      .orderBy(asc(refunds.id)).limit(1);
+    if (reservedRow) {
+      await db.update(refunds).set({ squareRefundId: refund.id, ...(next !== "pending" ? { status: next } : {}), updatedAt: new Date() })
+        .where(eq(refunds.id, reservedRow.id));
+      await recomputeOrderRefundState(db, order.id);
+      return;
+    }
     // Refund issued outside the app (e.g. Square dashboard): record it.
     await db.insert(refunds).values({
       orderId: order.id,
@@ -195,7 +245,8 @@ export async function replayHeldSquareEvents(): Promise<{ replayed: number; fail
   if (await isPaymentsPaused()) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Payments are still paused; lift the kill switch first" });
   const db = await getDb();
   if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
-  const held = await db.select().from(heldWebhookEvents).where(eq(heldWebhookEvents.status, "held")).orderBy(asc(heldWebhookEvents.id)).limit(500);
+  // Failed replays are retried too: processSquareEvent is idempotent per event id.
+  const held = await db.select().from(heldWebhookEvents).where(inArray(heldWebhookEvents.status, ["held", "failed"])).orderBy(asc(heldWebhookEvents.id)).limit(500);
   let replayed = 0, failed = 0;
   const outcomes: Record<string, number> = {};
   for (const h of held) {
@@ -239,13 +290,24 @@ export async function requestRefund(input: { orderId: number; amountCents?: numb
       throw new TRPCError({ code: "BAD_REQUEST", message: "Order has no completed Square payment to refund" });
     }
     const existing = await tx.select().from(refunds).where(eq(refunds.orderId, order.id));
+    // An earlier attempt whose outcome Square never confirmed (timeout / 5xx)
+    // stays reserved. Retrying re-sends it with the ORIGINAL idempotency key,
+    // so Square can never create a second refund for the same request.
+    const unconfirmed = existing.find((r) => r.status === "pending" && !r.squareRefundId && r.actor === "owner");
+    if (unconfirmed) {
+      if (input.amountCents !== undefined && input.amountCents !== unconfirmed.amountCents) {
+        throw new TRPCError({ code: "CONFLICT", message: "An unconfirmed refund of " + unconfirmed.amountCents + " cents is still pending with Square; retry that amount first" });
+      }
+      return { refundRowId: unconfirmed.id, idempotencyKey: unconfirmed.idempotencyKey, amountCents: unconfirmed.amountCents,
+        squarePaymentId: order.squarePaymentId, orderId: order.id, retry: true };
+    }
     const remaining = refundableRemainder(toCents(order.total), existing);
     const amountCents = input.amountCents ?? remaining;
     if (amountCents <= 0) throw new TRPCError({ code: "BAD_REQUEST", message: "Nothing left to refund" });
     if (amountCents > remaining) throw new TRPCError({ code: "BAD_REQUEST", message: "Refund exceeds the remaining refundable amount (" + remaining + " cents)" });
     const idempotencyKey = randomUUID(); // 36 chars, unique per refund (Square limit 45)
     const r: any = await tx.insert(refunds).values({ orderId: order.id, idempotencyKey, amountCents, status: "pending", actor: "owner" });
-    return { refundRowId: Number(r?.[0]?.insertId ?? 0), idempotencyKey, amountCents, squarePaymentId: order.squarePaymentId, orderId: order.id };
+    return { refundRowId: Number(r?.[0]?.insertId ?? 0), idempotencyKey, amountCents, squarePaymentId: order.squarePaymentId, orderId: order.id, retry: false };
   });
 
   let result: { refundId: string; status: string };
@@ -253,12 +315,35 @@ export async function requestRefund(input: { orderId: number; amountCents?: numb
     result = await createSquareRefund({ squarePaymentId: reserved.squarePaymentId, amountCents: reserved.amountCents,
       orderId: reserved.orderId, idempotencyKey: reserved.idempotencyKey, fetchFn: deps.fetchFn });
   } catch (err) {
-    await db.update(refunds).set({ status: "failed" }).where(eq(refunds.id, reserved.refundRowId));
-    throw new TRPCError({ code: "BAD_GATEWAY" as any, message: "Square refund failed; nothing was changed on the order" });
+    if (err instanceof SquareRefundError && err.definitive) {
+      // Square rejected it outright: release the reservation.
+      await db.update(refunds).set({ status: "failed", updatedAt: new Date() })
+        .where(and(eq(refunds.id, reserved.refundRowId), eq(refunds.status, "pending"), isNull(refunds.squareRefundId)));
+      throw new TRPCError({ code: "BAD_GATEWAY" as any, message: "Square rejected the refund; nothing was changed on the order" });
+    }
+    // Ambiguous (timeout, network, 5xx): Square may have accepted it. Keep the
+    // reservation so the cents stay committed; Square's refund webhook or a
+    // retry with the same idempotency key settles it.
+    console.error("[refund] outcome unknown for order " + reserved.orderId + "; reservation kept", err);
+    throw new TRPCError({ code: "BAD_GATEWAY" as any, message: "Square did not confirm the refund. It stays reserved; retry to resend it safely with the same key, or wait for Square's update" });
   }
   const status = mapSquareRefundStatus(result.status);
-  await db.update(refunds).set({ squareRefundId: result.refundId, status }).where(eq(refunds.id, reserved.refundRowId));
-  if (status === "completed") await recomputeOrderRefundState(db, reserved.orderId);
+  const [current] = await db.select().from(refunds).where(eq(refunds.id, reserved.refundRowId)).limit(1);
+  try {
+    await db.update(refunds).set({
+      squareRefundId: result.refundId,
+      // Never regress a status the webhook may already have finalised.
+      ...(current && canUpdateRefundStatus(current.status, status) ? { status } : {}),
+      updatedAt: new Date(),
+    }).where(eq(refunds.id, reserved.refundRowId));
+  } catch (err) {
+    if (!isDuplicateKeyError(err)) throw err;
+    // The webhook already recorded this Square refund on its own row; drop our
+    // reservation so the same cents are not counted twice.
+    console.warn("[refund] Square refund " + result.refundId + " already recorded by webhook; releasing reservation " + reserved.refundRowId);
+    await db.update(refunds).set({ status: "failed", updatedAt: new Date() }).where(eq(refunds.id, reserved.refundRowId));
+  }
+  await recomputeOrderRefundState(db, reserved.orderId);
   await addReceipt({ kind: "square_refund", channel: "square", target: String(reserved.orderId), status: "sent",
     providerId: result.refundId, actor: "owner", relatedType: "order", relatedId: reserved.orderId,
     detail: "Refund " + reserved.amountCents + " cents (" + result.status + ")" }).catch(() => {});

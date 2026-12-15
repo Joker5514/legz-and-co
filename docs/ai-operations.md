@@ -210,6 +210,6 @@ posts, calls, messages, or charges without credentials + owner approval.
   reviews** — empty state says "No reviews yet."
 - **Migration**: run `pnpm db:migrate` (single baseline; docs/database.md)
   (receipts/opt-outs/outreach/production/reviews tables). Without DB
-  or before 0004, these run in labeled in-memory demo storage.
+  or before the baseline is applied, these run in labeled in-memory demo storage.
 - Tests: `server/phase4.test.ts` (handoff, kill switch, receipts,
   opt-out, draft defaults, production gating, review validation).

@@ -27,8 +27,6 @@ import {
   getOrdersByCustomer,
   getOrderById,
   getOrderItems,
-  createOrder,
-  createOrderItems,
   addToWishlist,
   removeFromWishlist,
   getWishlist,

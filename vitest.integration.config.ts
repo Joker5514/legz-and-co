@@ -5,8 +5,9 @@ const templateRoot = path.resolve(import.meta.dirname);
 
 /**
  * H10: integration suite against a REAL MySQL/MariaDB.
- * TEST_DATABASE_URL must name a throwaway database (its name must contain
- * "test"); it is dropped and rebuilt from the journaled migrations.
+ * TEST_DATABASE_URL must name a throwaway database whose name ends in "_test"
+ * (e.g. legz_integration_test; checked in server/test/integrationGlobalSetup.ts);
+ * it is dropped and rebuilt from the journaled migrations.
  * The suite fails (never skips) when TEST_DATABASE_URL is missing.
  */
 export default defineConfig({

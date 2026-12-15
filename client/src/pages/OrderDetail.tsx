@@ -3,6 +3,7 @@ import { Card } from "@/components/ui/card";
 import { trpc } from "@/lib/trpc";
 import { useRoute, useLocation } from "wouter";
 import { Loader2, Truck } from "lucide-react";
+import { ResumePaymentButton, canResumePayment } from "@/components/ResumePaymentButton";
 
 export default function OrderDetail() {
   const [match, params] = useRoute("/orders/:id");
@@ -68,6 +69,12 @@ export default function OrderDetail() {
                   {statusText}
                 </span>
               </div>
+              {canResumePayment(order as any) && (
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <p className="text-sm text-muted-foreground">This order is saved but hasn't been paid.</p>
+                  <ResumePaymentButton orderId={order.id} />
+                </div>
+              )}
             </Card>
 
             <Card className="p-6">

@@ -37,7 +37,8 @@ export type InsertUser = typeof users.$inferInsert;
  */
 export const customers = mysqlTable("customers", {
   id: int("id").autoincrement().primaryKey(),
-  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  // One customer row per user: getOrCreateCustomer races cannot duplicate it.
+  userId: int("userId").notNull().unique().references(() => users.id, { onDelete: "cascade" }),
   phone: varchar("phone", { length: 20 }),
   dateOfBirth: datetime("dateOfBirth"),
   preferredLanguage: varchar("preferredLanguage", { length: 10 }).default("en"),
@@ -556,7 +557,7 @@ export const auditLogs = mysqlTable("auditLogs", {
   ipAddress: varchar("ipAddress", { length: 45 }),
   userAgent: text("userAgent"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-});
+}, (t) => [index("auditLogs_createdAt_idx").on(t.createdAt, t.id)]);
 
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type InsertAuditLog = typeof auditLogs.$inferInsert;

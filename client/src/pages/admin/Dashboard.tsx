@@ -8,7 +8,8 @@ import { OrderStatusLabel, PaymentStatusLabel, formatCents, formatMoney } from "
 export default function AdminDashboard() {
   const { data, isLoading, error } = trpc.admin.summary.useQuery();
   if (isLoading) return <p className="text-muted-foreground p-6">Loading dashboard…</p>;
-  if (error || !data) return <p className="text-destructive p-6">Couldn't load the dashboard: {error?.message ?? "no data"}</p>;
+  // A failed background refetch keeps the last good data on screen.
+  if (!data) return <p className="text-destructive p-6">Couldn't load the dashboard: {error?.message ?? "no data"}</p>;
   const cards = [
     { label: "Total orders", value: String(data.totalOrders), icon: Package },
     { label: "Net paid revenue", value: formatCents(data.netPaidCents), icon: DollarSign },

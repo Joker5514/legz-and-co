@@ -21,6 +21,8 @@ const PAYMENT: Record<string, { label: string; icon: any; cls: string }> = {
   refunded: { label: "Refunded", icon: RotateCcw, cls: "border-red-400/70 text-red-200" },
 };
 
+const own = <T,>(m: Record<string, T>, k: string): T | undefined => (Object.prototype.hasOwnProperty.call(m, k) ? m[k] : undefined);
+
 function Pill({ meta, fallback }: { meta?: { label: string; icon: any; cls: string }; fallback: string }) {
   const m = meta ?? { label: fallback, icon: Circle, cls: "border-zinc-500 text-zinc-300" };
   const Icon = m.icon;
@@ -32,10 +34,10 @@ function Pill({ meta, fallback }: { meta?: { label: string; icon: any; cls: stri
   );
 }
 export function OrderStatusLabel({ status }: { status: string | null | undefined }) {
-  return <Pill meta={ORDER[status ?? "pending"]} fallback={status ?? "pending"} />;
+  return <Pill meta={own(ORDER, status ?? "pending")} fallback={status ?? "pending"} />;
 }
 export function PaymentStatusLabel({ status }: { status: string | null | undefined }) {
-  return <Pill meta={PAYMENT[status ?? "unpaid"]} fallback={status ?? "unpaid"} />;
+  return <Pill meta={own(PAYMENT, status ?? "unpaid")} fallback={status ?? "unpaid"} />;
 }
 export function formatCents(cents: number): string {
   return "$" + (cents / 100).toFixed(2);

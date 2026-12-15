@@ -77,6 +77,10 @@ export function canTransitionOrderStatus(
   if (to === "cancelled") {
     if ((FULFILMENT_RANK[cur] ?? 0) >= FULFILMENT_RANK.shipped) return { ok: false, reason: "Shipped orders cannot be cancelled" };
     if (pay === "paid" || pay === "partially_refunded") return { ok: false, reason: "Paid orders must be refunded, not cancelled" };
+    // A live Square checkout link could still be paid after cancelling, and that
+    // payment could not be refunded through the app. Only unpaid orders (no link).
+    // TODO(owner): decide whether to void stale links so abandoned checkouts can be cancelled.
+    if (pay !== "unpaid") return { ok: false, reason: "A checkout link is live for this order; it can be cancelled only before checkout starts" };
     return { ok: true };
   }
   if (cur === "pending" && pay !== "paid" && pay !== "partially_refunded")

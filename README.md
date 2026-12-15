@@ -131,7 +131,8 @@ Edit `.env` with your credentials:
 
 ```env
 DATABASE_URL=mysql://user:password@host:3306/legz_and_co
-JWT_SECRET=<generate 32+ random bytes, e.g. openssl rand -base64 48>
+# JWT_SECRET: generate 32+ random bytes, e.g. openssl rand -base64 48 (never reuse an example value)
+JWT_SECRET=
 PAYMENT_MODE=demo
 # For live Square: PAYMENT_MODE=square + SQUARE_ACCESS_TOKEN,
 # SQUARE_LOCATION_ID, SQUARE_WEBHOOK_SIGNATURE_KEY,

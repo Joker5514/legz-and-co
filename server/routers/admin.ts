@@ -2,10 +2,10 @@ import { adminProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { and, desc, eq, like, or, sql, inArray, count } from "drizzle-orm";
-import { getAuditLogs, getDb, logAuditAction } from "../db";
+import { getAuditLogs, getAuditLogActions, getDb } from "../db";
 import { todayStats, listTickets } from "../opsStore";
 import { resolvePaymentMode, toCents } from "../pricing";
-import {
+import { auditLogs,
   orders, orderItems, products, productVariants, customers, users, addresses, refunds, productionJobs, heldWebhookEvents,
 } from "../../drizzle/schema";
 import { ORDER_STATUSES, canTransitionOrderStatus, refundableRemainder } from "../orderState";
@@ -23,8 +23,15 @@ async function requireDb() {
  */
 export const adminRouter = router({
   auditLogs: adminProcedure
-    .input(z.object({ limit: z.number().min(1).max(100).default(50), offset: z.number().min(0).default(0) }))
-    .query(async ({ input }) => getAuditLogs(input.limit, input.offset)),
+    .input(z.object({
+      limit: z.number().min(1).max(100).default(50),
+      offset: z.number().min(0).default(0),
+      action: z.string().trim().max(255).optional(),
+      search: z.string().trim().max(100).optional(),
+    }))
+    .query(async ({ input }) => getAuditLogs(input.limit, input.offset, { action: input.action || undefined, search: input.search || undefined })),
+
+  auditLogActions: adminProcedure.query(async () => getAuditLogActions()),
 
   getDashboardStats: adminProcedure.query(async () => {
     const stats = await todayStats();
@@ -83,7 +90,9 @@ export const adminRouter = router({
         if (input.paymentStatus) conds.push(eq(orders.paymentStatus, input.paymentStatus));
         if (input.search) {
           const q = "%" + input.search.replace(/[%_\\]/g, "") + "%";
-          const asId = Number(input.search.replace(/\D/g, ""));
+          // Only a search that is entirely digits (optionally "#123") is treated as an order id.
+          const idMatch = /^#?(\d+)$/.exec(input.search);
+          const asId = idMatch ? Number(idMatch[1]) : NaN;
           conds.push(or(like(orders.orderNumber, q), like(orders.contactEmail, q), like(users.email, q), like(users.name, q),
             ...(Number.isInteger(asId) && asId > 0 ? [eq(orders.id, asId)] : []))!);
         }
@@ -96,7 +105,7 @@ export const adminRouter = router({
         }).from(orders)
           .leftJoin(customers, eq(orders.customerId, customers.id))
           .leftJoin(users, eq(customers.userId, users.id))
-          .where(where).orderBy(desc(orders.createdAt)).limit(input.limit).offset(input.offset);
+          .where(where).orderBy(desc(orders.createdAt), desc(orders.id)).limit(input.limit).offset(input.offset);
         const [agg] = await db.select({ n: count() }).from(orders)
           .leftJoin(customers, eq(orders.customerId, customers.id))
           .leftJoin(users, eq(customers.userId, users.id)).where(where);
@@ -139,11 +148,16 @@ export const adminRouter = router({
         if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Order not found" });
         const check = canTransitionOrderStatus(order, input.status);
         if (!check.ok) throw new TRPCError({ code: "BAD_REQUEST", message: check.reason ?? "Transition not allowed" });
-        // Optimistic: only applies if nobody changed the status meanwhile.
-        const res: any = await db.update(orders).set({ status: input.status, updatedAt: new Date() })
-          .where(and(eq(orders.id, order.id), eq(orders.status, order.status ?? "pending")));
-        if (Number(res?.[0]?.affectedRows ?? 0) === 0) throw new TRPCError({ code: "CONFLICT", message: "Order changed; reload and try again" });
-        await logAuditAction(ctx.user.id, "UPDATE_ORDER_STATUS", "order", order.id, { from: order.status, to: input.status }).catch(() => {});
+        // Optimistic: only applies if nobody changed the status meanwhile. The
+        // audit row is written in the same transaction, so a status change can
+        // never persist without its audit record.
+        await db.transaction(async (tx) => {
+          const res: any = await tx.update(orders).set({ status: input.status, updatedAt: new Date() })
+            .where(and(eq(orders.id, order.id), eq(orders.status, order.status ?? "pending")));
+          if (Number(res?.[0]?.affectedRows ?? 0) === 0) throw new TRPCError({ code: "CONFLICT", message: "Order changed; reload and try again" });
+          await tx.insert(auditLogs).values({ userId: ctx.user.id, action: "UPDATE_ORDER_STATUS", entityType: "order", entityId: order.id,
+            changes: { from: order.status, to: input.status } });
+        });
         return { id: order.id, status: input.status };
       }),
   }),
@@ -158,7 +172,7 @@ export const adminRouter = router({
       const rows = await db.select({ id: customers.id, name: users.name, email: users.email, phone: customers.phone,
         createdAt: customers.createdAt, lastSignedIn: users.lastSignedIn })
         .from(customers).leftJoin(users, eq(customers.userId, users.id)).where(where)
-        .orderBy(desc(customers.createdAt)).limit(input.limit).offset(input.offset);
+        .orderBy(desc(customers.createdAt), desc(customers.id)).limit(input.limit).offset(input.offset);
       const ids = rows.map((r) => r.id);
       const stats = ids.length ? await db.select({ customerId: orders.customerId, n: count(),
         spentCents: sql<string>`coalesce(sum(case when ${orders.paymentStatus} in ('paid','partially_refunded') then round(${orders.total} * 100) - ${orders.refundedCents} else 0 end), 0)` })

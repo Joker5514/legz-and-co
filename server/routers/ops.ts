@@ -33,10 +33,18 @@ import { replayHeldSquareEvents } from "../payments";
 // Rate limits for public AI (in-memory, per process; move to DB/Redis when
 // running more than one instance - see PR notes, M1).
 const hits = new Map<string, { count: number; reset: number }>();
+const MAX_BUCKETS = 50_000;
+let lastSweep = 0;
 export function rateLimited(key: string, limit = 30, windowMs = 10 * 60 * 1000): boolean {
   const now = Date.now();
-  if (hits.size > 50_000) hits.forEach((v, k) => { if (now > v.reset) hits.delete(k); });
+  // Sweep expired buckets at most once a second (not a full scan per request).
+  if (hits.size > MAX_BUCKETS && now - lastSweep > 1000) {
+    lastSweep = now;
+    hits.forEach((v, k) => { if (now > v.reset) hits.delete(k); });
+  }
   const h = hits.get(key);
+  // Hard bound: never allocate past the cap; a new key fails closed.
+  if (!h && hits.size >= MAX_BUCKETS) return true;
   if (!h || now > h.reset) { hits.set(key, { count: 1, reset: now + windowMs }); return false; }
   h.count += 1;
   return h.count > limit;
@@ -50,8 +58,10 @@ function positiveIntEnv(name: string, fallback: number): number {
  * bypass it), and a global daily cap on AI chat calls.
  */
 export function chatRateLimited(ip: string, sessionId: string): boolean {
-  if (rateLimited("s:" + ip + ":" + sessionId, 30)) return true;
+  // IP bucket first: a limited caller cannot allocate new per-session buckets.
+  // TODO(owner): behind a proxy/load balancer set Express "trust proxy" so req.ip is the visitor, and tune AI_CHAT_IP_LIMIT for shared (NAT/office) addresses.
   if (rateLimited("ip:" + ip, positiveIntEnv("AI_CHAT_IP_LIMIT", 60))) return true;
+  if (rateLimited("s:" + ip + ":" + sessionId, 30)) return true;
   return rateLimited("global", positiveIntEnv("AI_CHAT_DAILY_CAP", 2000), 24 * 60 * 60 * 1000);
 }
 export function resetRateLimitsForTests() { hits.clear(); }

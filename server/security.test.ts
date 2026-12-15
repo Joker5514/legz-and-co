@@ -48,6 +48,14 @@ describe("server secrets (M10)", () => {
     expect(validateServerSecrets({ JWT_SECRET: "short" } as any)).toHaveLength(1);
     expect(validateServerSecrets({ JWT_SECRET: "change-me-change-me-change-me-change-me" } as any)).toHaveLength(1);
     expect(validateServerSecrets({ JWT_SECRET: "q8Zr2LkP0vX7nM4tB1wY9cA6sD3fG5hJ" } as any)).toHaveLength(0);
+    expect(validateServerSecrets({ JWT_SECRET: "your-secret-here-your-secret-here-0" } as any)).toHaveLength(1);
+  });
+  it("accepts random secrets that merely contain 'dev' or 'test' inside them", () => {
+    expect(validateServerSecrets({ JWT_SECRET: "q8ZrdevLkP0vX7nM4tB1wtestY9cA6sD3fG5hJ" } as any)).toHaveLength(0);
+  });
+  it("rejects long but low-variety secrets", () => {
+    expect(validateServerSecrets({ JWT_SECRET: "a".repeat(48) } as any)).toHaveLength(1);
+    expect(validateServerSecrets({ JWT_SECRET: "ab".repeat(24) } as any)).toHaveLength(1);
   });
 });
 
