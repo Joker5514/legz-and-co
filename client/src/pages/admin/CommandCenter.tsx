@@ -1,15 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Link } from "wouter";
+import { ArrowRight, CircleCheck, CirclePause, CirclePlay, Cog, Flag, TriangleAlert } from "lucide-react";
+import { OwnerShell } from "@/components/legz/OwnerShell";
+import { KillSwitchCard } from "@/components/legz/KillSwitchCard";
+import { ModePill } from "@/components/legz/ModePill";
+import { ModeSegmented } from "@/components/legz/ModeSegmented";
+import { MoneyText } from "@/components/legz/MoneyText";
+import { Placeholder } from "@/components/legz/Placeholder";
+import { EmptyState } from "@/components/legz/EmptyState";
+import { ErrorState } from "@/components/legz/ErrorState";
+import { Reveal } from "@/components/legz/Reveal";
+import { Tilt } from "@/components/legz/Tilt";
+import { useConfirm } from "@/components/legz/ConfirmDialog";
+import { decimalToCents } from "@/components/legz/money";
+import { normalizeMode } from "@/components/legz/modes";
+import { autoConfirm, paymentsConfirm } from "@/components/legz/killSwitchCopy";
+import { buildDecisions, channelLabel, decisionCount, greeting, needsYouLine, type DecisionKind } from "@/components/legz/decisions";
+import { scrollToHash, useLocationHash } from "@/components/legz/useLocationHash";
+import { cn } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { BRAND } from "@shared/brand";
 import { toast } from "sonner";
 
 const CHANNELS = ["website", "email", "messenger", "instagram", "whatsapp", "sms", "tiktok", "x", "phone", "social"];
-const MODES = ["off", "draft", "auto"] as const;
 
 export default function CommandCenter() {
+  return <OwnerShell><CommandCenterBody /></OwnerShell>;
+}
+
+function CommandCenterBody() {
   const utils = trpc.useUtils();
   // L3: a FORBIDDEN answer is final - don't retry it into an endless "Loading…".
   // Transient failures (network, 5xx) still get a few retries.
@@ -46,60 +67,139 @@ export default function CommandCenter() {
   const reviewModerate = trpc.ops.reviewModerate.useMutation({ onSuccess: refresh });
   const [receiptFilter, setReceiptFilter] = useState("");
 
-  if (isLoading) return <div className="p-8">Loading command center…</div>;
+  const { confirm, dialog } = useConfirm();
+  const hash = useLocationHash();
+  const hasData = !!data;
+  useEffect(() => { if (hasData && hash) scrollToHash(hash); }, [hash, hasData]);
+
+  if (isLoading) return <CommandSkeleton />;
   if (error || !data)
-    return <div className="p-8">Owner access required. Sign in with a management/super admin account. ({error?.message})</div>;
+    return (
+      <div className="legz-page">
+        <header><p className="legz-eyebrow">Owner</p><h1 className="legz-h1 legz-gradient-text mt-2">Command center</h1></header>
+        <div className="legz-card">
+          <ErrorState title={error?.data?.code === "FORBIDDEN" || error?.data?.code === "UNAUTHORIZED" ? "Owner access required" : "Couldn't load the command center"}
+            body={error?.data?.code === "FORBIDDEN" || error?.data?.code === "UNAUTHORIZED" ? "Sign in with a management or super admin account." : "The server didn't answer. Nothing was changed."}
+            onRetry={() => utils.ops.commandCenter.invalidate()} />
+        </div>
+      </div>
+    );
 
   const s = data.settings;
+  const decisions = buildDecisions(data as any);
+  const need = decisionCount(data as any);
+  const now = new Date();
+  const toPrint = (data.production ?? []).filter((j: any) => j.stage === "approved" || j.stage === "printing").length;
+  const revenueCents = decimalToCents(data.stats.revenueToday as any);
+  const envLocked = data.paymentsPaused && !s.paymentsKillSwitch;
+  const autoChannels = CHANNELS.filter((c) => normalizeMode(s.modes[c]) === "auto").map(channelLabel);
+  const go = (e: React.MouseEvent, h: string) => { e.preventDefault(); if (window.location.hash === h) scrollToHash(h); else window.location.hash = h; };
   return (
-    <div className="min-h-screen bg-background p-4 md:p-8 space-y-6 max-w-6xl mx-auto">
-      <header className="flex flex-wrap items-center gap-4">
-        <img src={BRAND.logoDark} alt="" className="h-14 w-auto" />
-        <div>
-          <h1 className="text-3xl font-bold">{BRAND.name} — Owner Command Center</h1>
-          <p className="text-muted-foreground">
-            Payments: <b>{data.paymentMode}</b> · Data: <b>{data.persistence}</b>
-            {data.persistence === "memory-demo" && " (demo — resets on restart until DATABASE_URL + migration 0003)"}
+    <div className="legz-page">
+      {dialog}
+      <Reveal i={0} as="header" className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="legz-eyebrow">Owner</p>
+          <h1 className="legz-h1 legz-gradient-text mt-2">{greeting(now.getHours())} {needsYouLine(need)}</h1>
+          <p className="legz-muted mt-2 text-sm">
+            {now.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })} · Payments: <b>{data.paymentMode}</b> · Data: <b>{data.persistence}</b>
+            {data.persistence === "memory-demo" && <span className="legz-faint"> (demo, resets on restart until DATABASE_URL + migration 0003)</span>}
           </p>
         </div>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <Button variant={s.aiEnabled ? "destructive" : "default"}
-            onClick={() => updateSettings.mutate({ aiEnabled: !s.aiEnabled })}>
-            AI kill switch: {s.aiEnabled ? "ON — tap to stop AI" : "OFF — tap to enable AI"}
-          </Button>
-          <Button variant={data.paymentsPaused ? "destructive" : "outline"}
-            onClick={() => updateSettings.mutate({ paymentsKillSwitch: !s.paymentsKillSwitch })}>
-            💳 Payments kill switch: {data.paymentsPaused ? "PAUSED — tap to resume" : "live/demo normal — tap to pause"}
-          </Button>
+        {need > 0 && <a href="#decisions" onClick={(e) => go(e, "#decisions")} className="legz-btn legz-btn--primary">Review {need} {need === 1 ? "decision" : "decisions"}</a>}
+      </Reveal>
+
+      <Reveal i={1} solid>
+        <KillSwitchCard level={2} title="Payments" live={!data.paymentsPaused} busy={updateSettings.isPending || replayHeld.isPending}
+          description={data.paymentsPaused ? "Checkout records orders without charging. Square events are held for replay." : "Square checkout is accepting orders."}
+          heldCount={pendingHeld.length}
+          lockedReason={envLocked ? "Paused by the hosting environment (PAYMENTS_KILL_SWITCH)." : undefined}
+          toggleLabel={(live) => (live ? "Pause payments" : "Resume payments")}
+          confirmToggle={(next) => paymentsConfirm(next, pendingHeld.length)}
+          onToggle={(next) => updateSettings.mutate({ paymentsKillSwitch: !next })}
+          onReplay={() => replayHeld.mutate({ confirm: true })} />
+      </Reveal>
+
+      <section aria-label="Today at a glance" className="legz-stats">
+        <Reveal i={2} solid><Tilt max={3} className="legz-card legz-stat"><span className="legz-stat__k">Orders today</span><span className="legz-stat__v">{data.stats.ordersToday}</span></Tilt></Reveal>
+        <Reveal i={3} solid><Tilt max={3} className="legz-card legz-stat"><span className="legz-stat__k">Revenue today (paid)</span><span className="legz-stat__v"><MoneyText cents={revenueCents} fallback="—" /></span></Tilt></Reveal>
+        <Reveal i={4} solid><Tilt max={3} className="legz-card legz-stat"><span className="legz-stat__k">To print</span><span className="legz-stat__v">{toPrint}</span></Tilt></Reveal>
+        <Reveal i={5} solid><Tilt max={3} className="legz-card legz-stat"><span className="legz-stat__k">Christmas cutoff</span>
+          {/* TODO(owner): holiday order cutoff date */}
+          <span><Placeholder>DATE</Placeholder></span></Tilt></Reveal>
+      </section>
+
+      <div className="legz-cc-grid">
+        <Reveal i={6} as="section" id="decisions" className="legz-card" aria-labelledby="dq-h">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><h2 id="dq-h" className="legz-h3">Decisions queue</h2><span className="legz-faint text-sm">escalations first</span></div>
+          {decisions.length === 0 ? (
+            <EmptyState icon={CircleCheck} title="You're all caught up" body="New escalations, AI drafts, proofs and print-ready orders show up here." />
+          ) : (
+            <ul className="legz-list legz-list--stack mt-3">
+              {decisions.map((q) => (
+                <li key={q.id}>
+                  <DecisionChip kind={q.kind} />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">{q.title}</p>
+                    {q.detail && <p className="legz-muted text-sm truncate">{q.detail}</p>}
+                  </div>
+                  <a href={q.href} onClick={(e) => go(e, q.href)} className={cn("legz-btn legz-btn--sm", q.primary ? "legz-btn--primary" : "legz-btn--secondary")}>{q.action}<span className="sr-only">: {q.title}</span></a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Reveal>
+        <div className="flex flex-col gap-4">
+          <Reveal i={7} as="section" className="legz-card" aria-labelledby="am-h">
+            <h2 id="am-h" className="legz-h3">Automation modes</h2>
+            {!s.aiEnabled && <p className="mt-2"><span className="legz-badge legz-badge--bad"><CirclePause className="h-3.5 w-3.5" aria-hidden="true" />AI PAUSED</span> <span className="legz-muted text-sm">Every channel is silent.</span></p>}
+            <ul className="legz-list legz-modes mt-2">
+              {CHANNELS.map((ch) => <li key={ch}><span>{channelLabel(ch)}</span><ModePill mode={s.modes[ch]} /></li>)}
+            </ul>
+            <a href="#modes" onClick={(e) => go(e, "#modes")} className="legz-link text-sm inline-flex items-center gap-1 min-h-11">Change modes <ArrowRight className="h-4 w-4" aria-hidden="true" /></a>
+          </Reveal>
+          <Reveal i={8} as="section" className="legz-card" aria-labelledby="ib-h">
+            <h2 id="ib-h" className="legz-h3">Inbox</h2>
+            <p className="legz-muted text-sm mt-1"><span className="legz-num">{data.counts.awaiting}</span> drafts · <span className="legz-num">{data.counts.escalations}</span> escalations · <span className="legz-num">{data.inbox.length}</span> recent messages</p>
+            <a href="#inbox" onClick={(e) => go(e, "#inbox")} className="legz-btn legz-btn--ghost legz-btn--sm mt-3">Open inbox</a>
+          </Reveal>
         </div>
-      </header>
-
-      {pendingHeld.length > 0 && (
-        <Card className="p-4 border-amber-400/60" role="status">
-          <h2 className="font-semibold mb-1">Held payment events: {pendingHeld.length}</h2>
-          <p className="text-sm text-muted-foreground mb-2">Square events received while payments were paused. They replay automatically when you resume payments; failed ones can be retried here.</p>
-          <Button className="min-h-11" variant="outline" disabled={data.paymentsPaused || replayHeld.isPending}
-            onClick={() => replayHeld.mutate({ confirm: true })}>
-            {data.paymentsPaused ? "Resume payments to replay" : "Replay held events now"}
-          </Button>
-        </Card>
-      )}
-
-      <Card className="p-4 whitespace-pre-wrap"><h2 className="font-semibold mb-2">📋 Daily digest</h2>{data.digest}</Card>
-
-      <div className="grid md:grid-cols-4 gap-4">
-        {[
-          ["Orders today", data.stats.ordersToday],
-          ["Revenue today (paid)", `$${data.stats.revenueToday}`],
-          ["Escalations", data.counts.escalations],
-          ["Drafts awaiting you", data.counts.awaiting + data.counts.postsAwaiting],
-        ].map(([label, value]) => (
-          <Card key={label} className="p-4"><div className="text-sm text-muted-foreground">{label}</div><div className="text-3xl font-bold">{value}</div></Card>
-        ))}
       </div>
 
+      <section id="modes" className="legz-card" aria-labelledby="modes-h">
+        <h2 id="modes-h" className="legz-h3">Settings &amp; modes</h2>
+        <p className="legz-muted text-sm mt-1">OFF: AI stays silent. DRAFT: AI writes, you approve (default, safest). AUTO: AI answers within guardrails; escalations still come to you. Switching to AUTO asks first.</p>
+        <p className="text-sm mt-2">AI replies: {s.aiEnabled
+          ? <span className="legz-badge legz-badge--ok"><CirclePlay className="h-3.5 w-3.5" aria-hidden="true" />LIVE</span>
+          : <span className="legz-badge legz-badge--bad"><CirclePause className="h-3.5 w-3.5" aria-hidden="true" />PAUSED</span>}{" "}
+          <Link href="/admin/kill-switches" className="legz-btn legz-btn--ghost legz-btn--sm ml-2">Kill switches</Link></p>
+        <ul className="legz-list legz-list--stack mt-3">
+          {CHANNELS.map((ch) => (
+            <li key={ch} className="justify-between">
+              <span className="font-medium">{channelLabel(ch)}</span>
+              <ModeSegmented label={channelLabel(ch) + " mode"} value={s.modes[ch]} disabled={updateSettings.isPending}
+                confirmAuto={() => confirm(autoConfirm(channelLabel(ch)))}
+                onChange={(m) => updateSettings.mutate({ modes: { [ch]: m } })} />
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap gap-3 mt-4 items-end text-sm">
+          <div className="legz-input"><label htmlFor="bh-start">Business hours from</label><input className="legz-field w-28" defaultValue={s.businessHours.start} id="bh-start" /></div>
+          <div className="legz-input"><label htmlFor="bh-end">to</label><input className="legz-field w-28" defaultValue={s.businessHours.end} id="bh-end" /></div>
+          <span className="legz-muted pb-3">{s.businessHours.timezone}</span>
+          <button type="button" className="legz-btn legz-btn--secondary legz-btn--sm" onClick={() => updateSettings.mutate({ businessHours: {
+            start: (document.getElementById("bh-start") as HTMLInputElement).value,
+            end: (document.getElementById("bh-end") as HTMLInputElement).value,
+            timezone: s.businessHours.timezone } })}>Save hours</button>
+        </div>
+        {autoChannels.length > 0 && <p className="legz-faint text-sm mt-3">On AUTO now: {autoChannels.join(", ")}.</p>}
+      </section>
+
+      <div className="legz-ops space-y-6">
+        <h2 className="legz-eyebrow pt-4">Operations</h2>
+        <Card className="p-4 whitespace-pre-wrap"><h2 className="legz-h3 mb-2">Daily digest</h2>{data.digest}</Card>
       <Card className="p-4">
-        <h2 className="font-semibold mb-1">🔌 Plug-in connections</h2>
+        <h2 className="legz-h3 mb-1">Plug-in connections</h2>
         <p className="text-sm text-muted-foreground mb-3">Company accounts don't exist yet — every slot stays open and harmless. Create the account, plug its credentials into hosting env, and it just works. Nothing posts or replies until connected AND you approve (DRAFT default).</p>
         <div className="grid md:grid-cols-2 gap-2">
           {(data.connections ?? []).map((c: any) => (
@@ -115,38 +215,8 @@ export default function CommandCenter() {
           ))}
         </div>
       </Card>
-
-      <Card className="p-4">
-        <h2 className="font-semibold mb-1">🤖 Automation modes</h2>
-        <p className="text-sm text-muted-foreground mb-3">OFF = AI silent · DRAFT = AI writes, you one-tap approve (default, safest) · AUTO = AI answers within guardrails, escalations still come to you.</p>
-        <div className="grid md:grid-cols-2 gap-2">
-          {CHANNELS.map((ch) => (
-            <div key={ch} className="flex items-center justify-between border rounded-lg px-3 py-2">
-              <span className="capitalize font-medium">{ch}</span>
-              <div className="flex gap-1">
-                {MODES.map((m) => (
-                  <Button key={m} size="sm" variant={s.modes[ch] === m ? "default" : "outline"}
-                    onClick={() => updateSettings.mutate({ modes: { [ch]: m } })}>{m}</Button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2 mt-3 items-center text-sm">
-          <span>Business hours</span>
-          <Input className="w-24" defaultValue={s.businessHours.start} id="bh-start" />
-          <span>to</span>
-          <Input className="w-24" defaultValue={s.businessHours.end} id="bh-end" />
-          <span>{s.businessHours.timezone}</span>
-          <Button size="sm" onClick={() => updateSettings.mutate({ businessHours: {
-            start: (document.getElementById("bh-start") as HTMLInputElement).value,
-            end: (document.getElementById("bh-end") as HTMLInputElement).value,
-            timezone: s.businessHours.timezone } })}>Save hours</Button>
-        </div>
-      </Card>
-
-      <Card className="p-4">
-        <h2 className="font-semibold mb-3">📥 Unified inbox</h2>
+      <Card id="inbox" className="p-4">
+        <h2 className="legz-h3 mb-3">Unified inbox</h2>
         {data.inbox.length === 0 && <p className="text-muted-foreground">No messages yet. Website chat, Messenger, Instagram, WhatsApp, SMS, and email land here once connected.</p>}
         <div className="space-y-3">
           {data.inbox.slice(0, 30).map((m: any) => (
@@ -166,8 +236,8 @@ export default function CommandCenter() {
       </Card>
 
       <div className="grid md:grid-cols-2 gap-4">
-        <Card className="p-4">
-          <h2 className="font-semibold mb-3">🎫 Escalations &amp; tickets</h2>
+        <Card id="escalations" className="p-4">
+          <h2 className="legz-h3 mb-3">Escalations &amp; tickets</h2>
           {data.tickets.length === 0 && <p className="text-muted-foreground">None. Complaints, refunds, and human requests land here.</p>}
           {data.tickets.slice(0, 20).map((t: any) => (
             <div key={t.id} className="border rounded-lg p-3 mb-2">
@@ -180,7 +250,7 @@ export default function CommandCenter() {
           ))}
         </Card>
         <Card className="p-4">
-          <h2 className="font-semibold mb-3">📞 Recent calls</h2>
+          <h2 className="legz-h3 mb-3">Recent calls</h2>
           {data.calls.length === 0 && <p className="text-muted-foreground">No calls yet. Connect a Twilio number to /api/voice/incoming (see docs/ai-operations.md).</p>}
           {data.calls.map((c: any) => (
             <div key={c.id} className="border rounded-lg p-3 mb-2 text-sm">
@@ -191,12 +261,12 @@ export default function CommandCenter() {
         </Card>
       </div>
 
-      <Card className="p-4">
-        <h2 className="font-semibold mb-3">📣 Social posts</h2>
+      <Card id="social" className="p-4">
+        <h2 className="legz-h3 mb-3">Social posts</h2>
         <div className="flex flex-wrap gap-2 mb-3">
-          <Input className="flex-1 min-w-52" placeholder="Topic (e.g. New custom tee drop)" value={topic} onChange={(e) => setTopic(e.target.value)} />
-          <Input className="w-52" placeholder="Product name (optional)" value={productName} onChange={(e) => setProductName(e.target.value)} />
-          <Input className="w-64" placeholder="Public image/video URL (optional)" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} />
+          <Input className="flex-1 min-w-52" aria-label="Topic (e.g. New custom tee drop)" placeholder="Topic (e.g. New custom tee drop)" value={topic} onChange={(e) => setTopic(e.target.value)} />
+          <Input className="w-52" aria-label="Product name (optional)" placeholder="Product name (optional)" value={productName} onChange={(e) => setProductName(e.target.value)} />
+          <Input className="w-64" aria-label="Public image/video URL (optional)" placeholder="Public image/video URL (optional)" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} />
           <Button disabled={!topic || generate.isPending}
             onClick={() => generate.mutate({ topic, productName: productName || undefined, imageUrl: imageUrl || undefined })}>
             Generate drafts for all platforms
@@ -221,9 +291,9 @@ export default function CommandCenter() {
       </Card>
 
       <Card className="p-4">
-        <h2 className="font-semibold mb-1">🧾 Outbound receipts</h2>
+        <h2 className="legz-h3 mb-1">Outbound receipts</h2>
         <p className="text-sm text-muted-foreground mb-3">Append-only log of every outbound post, reply, SMS/email, call outcome, and Square checkout/refund/webhook. Statuses are never faked — not_connected means no credentials yet.</p>
-        <Input className="w-72 mb-3" placeholder="Filter by channel/status/kind…" value={receiptFilter}
+        <Input className="w-72 mb-3" aria-label="Filter by channel/status/kind…" placeholder="Filter by channel/status/kind…" value={receiptFilter}
           onChange={(e) => setReceiptFilter(e.target.value)} />
         {(data.receipts ?? []).filter((r: any) => !receiptFilter ||
           `${r.channel} ${r.status} ${r.kind}`.toLowerCase().includes(receiptFilter.toLowerCase()))
@@ -239,8 +309,8 @@ export default function CommandCenter() {
       </Card>
 
       <div className="grid md:grid-cols-2 gap-4">
-        <Card className="p-4">
-          <h2 className="font-semibold mb-1">🏭 Production queue</h2>
+        <Card id="production" className="p-4">
+          <h2 className="legz-h3 mb-1">Production queue</h2>
           <p className="text-sm text-muted-foreground mb-3">received → artwork check → approved → printing → QC → shipped. Printing is blocked until artwork resolution/transparency/placement + garment pulled are checked.</p>
           {(data.production ?? []).length === 0 && <p className="text-muted-foreground">No paid/confirmed orders in production yet.</p>}
           {(data.production ?? []).slice(0, 20).map((j: any) => {
@@ -272,7 +342,7 @@ export default function CommandCenter() {
         </Card>
 
         <Card className="p-4">
-          <h2 className="font-semibold mb-1">✉️ Legwork drafts</h2>
+          <h2 className="legz-h3 mb-1">Legwork drafts</h2>
           <p className="text-sm text-muted-foreground mb-3">Abandoned-cart recovery, post-delivery review requests (link to /reviews), and FAQ drafts from resolved escalations. Draft-approve only; opt-outs are honored and blocked sends are receipted.</p>
           <Button size="sm" className="mb-3" disabled={outreachGenerate.isPending}
             onClick={() => outreachGenerate.mutate()}>Generate cart + review drafts</Button>
@@ -297,7 +367,7 @@ export default function CommandCenter() {
       </div>
 
       <Card className="p-4">
-        <h2 className="font-semibold mb-1">⭐ Reviews moderation</h2>
+        <h2 className="legz-h3 mb-1">Reviews moderation</h2>
         <p className="text-sm text-muted-foreground mb-3">
           Public page: <a className="underline" href="/reviews">/reviews</a>
           {data.reviewSummary?.count ? ` · ${data.reviewSummary.average} average from ${data.reviewSummary.count} approved` : " · no approved reviews yet (empty state shows honestly)"}.
@@ -319,6 +389,27 @@ export default function CommandCenter() {
           </div>
         ))}
       </Card>
+      </div>
+    </div>
+  );
+}
+
+function DecisionChip({ kind }: { kind: DecisionKind }) {
+  if (kind === "draft") return <ModePill mode="draft" className="shrink-0" />;
+  const m = kind === "escalated" ? { cls: "legz-badge--bad", icon: Flag, label: "ESCALATED" }
+    : kind === "proof" ? { cls: "legz-badge--warn", icon: TriangleAlert, label: "PROOF" }
+    : { cls: "legz-badge--info", icon: Cog, label: "QUEUE" };
+  const I = m.icon;
+  return <span className={cn("legz-badge shrink-0", m.cls)}><I className="h-3.5 w-3.5" aria-hidden="true" />{m.label}</span>;
+}
+
+function CommandSkeleton() {
+  return (
+    <div className="legz-page" aria-busy="true" aria-label="Loading command center">
+      <header><p className="legz-eyebrow">Owner</p><h1 className="legz-h1 legz-gradient-text mt-2">Command center</h1></header>
+      <div className="legz-skel h-24" />
+      <div className="legz-stats">{[0, 1, 2, 3].map((i) => <div key={i} className="legz-skel h-24" />)}</div>
+      <div className="legz-cc-grid"><div className="legz-skel h-72" /><div className="legz-skel h-72" /></div>
     </div>
   );
 }

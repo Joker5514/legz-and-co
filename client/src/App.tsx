@@ -39,6 +39,7 @@ const AdminAnalytics = lazy(() => import("./pages/admin/Analytics"));
 const AdminAuditLogs = lazy(() => import("./pages/admin/AuditLogs"));
 const AdminMarketplace = lazy(() => import("./pages/admin/Marketplace"));
 const CommandCenter = lazy(() => import("./pages/admin/CommandCenter"));
+const KillSwitches = lazy(() => import("./pages/admin/KillSwitches"));
 const Reviews = lazy(() => import("./pages/Reviews"));
 import ChatWidget from "./components/ChatWidget";
 import DesignChat from "./components/DesignChat";
@@ -79,6 +80,7 @@ function Router() {
 
         {/* Admin */}
         <Route path={"/admin/command-center"} component={CommandCenter} />
+        <Route path={"/admin/kill-switches"} component={KillSwitches} />
         <Route path={"/admin"} component={AdminDashboard} />
         <Route path={"/admin/orders"} component={AdminOrders} />
         <Route path={"/admin/customers"} component={AdminCustomers} />
