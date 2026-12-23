@@ -184,7 +184,13 @@ describe("order tabs", () => {
     expect(canCancelOrder({ status: "cancelled", paymentStatus: "unpaid" })).toBe(false);
     expect(canCancelOrder({ status: "pending", paymentStatus: "paid" })).toBe(false);
     expect(canCancelOrder({ status: "pending", paymentStatus: "partially_refunded" })).toBe(false);
-    expect(cancelOrderConfirmBody({ paymentStatus: "awaiting_payment" }).join(" ")).toContain("payment link will be deactivated");
+    const awaitingCopy = cancelOrderConfirmBody({ paymentStatus: "awaiting_payment" }).join(" ");
+    expect(awaitingCopy).toContain("payment link deactivated");
+    // Late Square payment can restore the order: copy must not promise otherwise.
+    expect(awaitingCopy).toContain("already took payment");
+    expect(awaitingCopy).toContain("paid/confirmed");
+    expect(awaitingCopy).not.toContain("No payment was taken");
+    expect(awaitingCopy).not.toContain("can't be reopened");
     expect(cancelOrderConfirmBody({ paymentStatus: null }).join(" ")).not.toContain("payment link");
   });
 });

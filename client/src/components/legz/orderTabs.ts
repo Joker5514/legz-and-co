@@ -47,9 +47,11 @@ export function cancelOrderConfirmBody(o: {
   paymentStatus?: string | null;
   squarePaymentLinkId?: string | null;
 }): string[] {
-  const body = ["The order closes for good and can't be reopened. No payment was taken on it."];
   if ((o.paymentStatus ?? "unpaid") === "awaiting_payment" || o.squarePaymentLinkId) {
-    body.push("Its Square payment link will be deactivated so it can't be paid after cancellation.");
+    return [
+      "The order will be cancelled and its Square payment link deactivated so it can't be paid afterwards.",
+      "If Square already took payment but its update hasn't arrived yet, that paid checkout won't be deleted — the order will come back as paid/confirmed so you can fulfil it or refund the customer.",
+    ];
   }
-  return body;
+  return ["The order closes for good and can't be reopened. No payment was taken on it."];
 }

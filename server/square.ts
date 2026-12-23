@@ -101,6 +101,84 @@ export async function createSquarePaymentLink(opts: {
   };
 }
 
+export interface SquarePaymentLinkState {
+  paymentLinkId: string;
+  squareOrderId: string | null;
+  alreadyGone: boolean;
+}
+
+/** Read a payment link so callers can reconcile its Square order before DELETE. */
+export async function getSquarePaymentLink(opts: {
+  paymentLinkId: string;
+  env?: NodeJS.ProcessEnv;
+  fetchFn?: typeof fetch;
+}): Promise<SquarePaymentLinkState> {
+  const paymentLinkId = opts.paymentLinkId?.trim();
+  if (!paymentLinkId) throw new Error("Square payment link id is not set");
+  const env = opts.env ?? process.env;
+  const fetchFn = opts.fetchFn ?? fetch;
+  const res = await fetchFn(
+    `${squareBaseUrl(env)}/v2/online-checkout/payment-links/${encodeURIComponent(paymentLinkId)}`,
+    { method: "GET", headers: squareHeaders(env) }
+  );
+  if (res.status === 404) return { paymentLinkId, squareOrderId: null, alreadyGone: true };
+  const data: any = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(
+      `Square payment link lookup failed (${res.status}): ${JSON.stringify(data.errors ?? data).slice(0, 300)}`
+    );
+  }
+  return {
+    paymentLinkId,
+    squareOrderId: typeof data.payment_link?.order_id === "string" ? data.payment_link.order_id : null,
+    alreadyGone: false,
+  };
+}
+
+export interface SquareOrderPaymentState {
+  squareOrderId: string;
+  state: string | null;
+  tenders: { paymentId: string | null; amountCents: number | null; currency: string | null }[];
+  totalCents: number | null;
+  currency: string | null;
+}
+
+/** Read Square order payment state (state + tenders) before deleting its link. */
+export async function getSquareOrderPaymentState(opts: {
+  squareOrderId: string;
+  env?: NodeJS.ProcessEnv;
+  fetchFn?: typeof fetch;
+}): Promise<SquareOrderPaymentState> {
+  const squareOrderId = opts.squareOrderId?.trim();
+  if (!squareOrderId) throw new Error("Square order id is not set");
+  const env = opts.env ?? process.env;
+  const fetchFn = opts.fetchFn ?? fetch;
+  const res = await fetchFn(
+    `${squareBaseUrl(env)}/v2/orders/${encodeURIComponent(squareOrderId)}`,
+    { method: "GET", headers: squareHeaders(env) }
+  );
+  const data: any = await res.json().catch(() => ({}));
+  if (!res.ok || !data.order) {
+    throw new Error(
+      `Square order lookup failed (${res.status}): ${JSON.stringify(data.errors ?? data).slice(0, 300)}`
+    );
+  }
+  const order = data.order;
+  return {
+    squareOrderId,
+    state: typeof order.state === "string" ? order.state : null,
+    tenders: Array.isArray(order.tenders)
+      ? order.tenders.map((t: any) => ({
+          paymentId: typeof t?.payment_id === "string" ? t.payment_id : null,
+          amountCents: typeof t?.amount_money?.amount === "number" ? t.amount_money.amount : null,
+          currency: typeof t?.amount_money?.currency === "string" ? t.amount_money.currency : null,
+        }))
+      : [],
+    totalCents: typeof order.total_money?.amount === "number" ? order.total_money.amount : null,
+    currency: typeof order.total_money?.currency === "string" ? order.total_money.currency : null,
+  };
+}
+
 /**
  * Deactivate a hosted Square checkout link so its URL cannot be reused for a
  * second payment after the order is paid or cancelled.
