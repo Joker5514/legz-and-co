@@ -737,9 +737,11 @@ export const refunds = mysqlTable("refunds", {
 export type Refund = typeof refunds.$inferSelect;
 
 /**
- * Verified webhook events received while the payments kill switch was ON.
- * The full raw payload is persisted so the same idempotent handler can
- * replay it when the switch is lifted.
+ * Verified webhook events received while the payments kill switch was ON,
+ * plus dead-letter events that could not reconcile (amount_mismatch /
+ * order_not_found). The full payload is persisted so the same idempotent
+ * handler can replay it; dead-letters stay dead_letter until a replay
+ * actually reconciles them.
  */
 export const heldWebhookEvents = mysqlTable("heldWebhookEvents", {
   id: int("id").autoincrement().primaryKey(),
@@ -747,7 +749,7 @@ export const heldWebhookEvents = mysqlTable("heldWebhookEvents", {
   eventId: varchar("eventId", { length: 255 }).notNull().unique(),
   eventType: varchar("eventType", { length: 100 }).notNull(),
   payload: longtext("payload").notNull(),
-  status: varchar("status", { length: 20 }).notNull().default("held"), // held | replayed | failed
+  status: varchar("status", { length: 20 }).notNull().default("held"), // held | replayed | failed | dead_letter
   lastError: text("lastError"),
   replayedAt: timestamp("replayedAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),

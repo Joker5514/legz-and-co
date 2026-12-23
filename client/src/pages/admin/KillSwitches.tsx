@@ -6,16 +6,17 @@ import { KillSwitchCard } from "@/components/legz/KillSwitchCard";
 import { EmptyState } from "@/components/legz/EmptyState";
 import { ErrorState } from "@/components/legz/ErrorState";
 import { Reveal } from "@/components/legz/Reveal";
-import { aiConfirm, paymentsConfirm, pendingHeld } from "@/components/legz/killSwitchCopy";
+import { aiConfirm, heldEventStatusLabel, paymentsConfirm, pendingHeld } from "@/components/legz/killSwitchCopy";
 import { normalizeMode } from "@/components/legz/modes";
 import { cn } from "@/lib/utils";
 
 const retryUnlessForbidden = (count: number, err: any) => err?.data?.code !== "FORBIDDEN" && err?.data?.code !== "UNAUTHORIZED" && count < 2;
 
 export function heldStatusMeta(status: string) {
-  if (status === "failed") return { label: "Failed", icon: CircleAlert, cls: "legz-badge--bad" };
-  if (status === "replayed") return { label: "Replayed", icon: CircleCheck, cls: "legz-badge--ok" };
-  return { label: "Held", icon: History, cls: "legz-badge--warn" };
+  if (status === "dead_letter") return { label: heldEventStatusLabel(status), icon: CircleAlert, cls: "legz-badge--bad" };
+  if (status === "failed") return { label: heldEventStatusLabel(status), icon: CircleAlert, cls: "legz-badge--bad" };
+  if (status === "replayed") return { label: heldEventStatusLabel(status), icon: CircleCheck, cls: "legz-badge--ok" };
+  return { label: heldEventStatusLabel(status), icon: History, cls: "legz-badge--warn" };
 }
 
 const when = (d: string | Date | null | undefined) => (d ? new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : "—");
@@ -90,10 +91,10 @@ function KillSwitchesBody() {
 
       <Reveal i={3} as="section" className="legz-card" aria-labelledby="held-h">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <h2 id="held-h" className="legz-h3">Held payment events <span className="legz-num">({pending.length})</span></h2>
+          <h2 id="held-h" className="legz-h3">Payment events needing attention <span className="legz-num">({pending.length})</span></h2>
           {held.isFetching && !held.isLoading && <span className="legz-faint text-sm">Refreshing…</span>}
         </div>
-        <p className="legz-muted text-sm mt-1">Verified Square events received while payments were paused. They replay automatically when you resume; failed ones can be retried from the Payments card.</p>
+        <p className="legz-muted text-sm mt-1">Verified Square events held while payments were paused, failed replays, and dead letters that need reconciliation. They replay automatically when you resume; outstanding events can be retried from the Payments card.</p>
         {held.isLoading ? (
           <div className="mt-4 space-y-3" aria-busy="true" aria-label="Loading held events">{[0, 1].map((i) => <div key={i} className="legz-skel h-12" />)}</div>
         ) : held.error ? (
@@ -132,7 +133,7 @@ function KillSwitchesBody() {
               ); })}
             </ul>
             {pending.length > 0 && (
-              <p className="legz-faint text-sm mt-4 flex items-center gap-2"><RotateCcw className="h-4 w-4" aria-hidden="true" />Replay applies all waiting events in order; single-event replay isn't available on the server.</p>
+              <p className="legz-faint text-sm mt-4 flex items-center gap-2"><RotateCcw className="h-4 w-4" aria-hidden="true" />Replay applies all outstanding events in order, including dead letters; single-event replay isn't available on the server.</p>
             )}
           </>
         )}

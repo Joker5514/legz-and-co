@@ -5,21 +5,25 @@ import { trpc } from "@/lib/trpc";
 import { Copy, Share2, TrendingUp, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { isReferralNotConfigured, referralViewState } from "./referralState";
 
 export default function ReferralPage() {
   const { user, loading: authLoading } = useAuth();
   const [copied, setCopied] = useState(false);
 
-  const { data: stats, isLoading } = trpc.referral.getReferralStats.useQuery(undefined, {
+  const { data: stats, isLoading, error: statsError } = trpc.referral.getReferralStats.useQuery(undefined, {
     enabled: !!user,
+    retry: false,
   });
 
   const generateCodeMutation = trpc.referral.generateReferralCode.useMutation({
     onSuccess: (result) => {
       toast.success("Referral code generated!");
     },
-    onError: () => {
-      toast.error("Failed to generate referral code");
+    onError: (error) => {
+      toast.error(isReferralNotConfigured(error)
+        ? "Referral program is not configured yet"
+        : "Failed to generate referral code");
     },
   });
 
@@ -49,6 +53,26 @@ export default function ReferralPage() {
             Please sign in to access your referral dashboard.
           </p>
           <Button className="w-full">Sign In</Button>
+        </Card>
+      </div>
+    );
+  }
+
+  const viewState = referralViewState({
+    isLoading,
+    error: statsError ?? generateCodeMutation.error,
+    hasStats: !!stats,
+  });
+  if (viewState === "not_configured" || viewState === "error") {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <Card className="p-8 text-center max-w-md">
+          <h2 className="text-2xl font-bold mb-4">Referral Program Unavailable</h2>
+          <p className="text-muted-foreground">
+            {viewState === "not_configured"
+              ? "The referral program is not configured yet, so there is no referral code, link, or rewards to show."
+              : "Referral information could not be loaded. Please try again later."}
+          </p>
         </Card>
       </div>
     );

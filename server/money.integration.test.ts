@@ -16,6 +16,7 @@ import { getOrCreateCustomer } from "./db";
 import type { TrpcContext } from "./_core/context";
 import {
   users, products, orders, orderItems, refunds, heldWebhookEvents, processedWebhookEvents, systemSettings, cartItems, addresses, inboxMessages, customers,
+  ownerNotifications, outboundReceipts,
 } from "../drizzle/schema";
 
 type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
@@ -46,9 +47,11 @@ async function placeOrder(quantity = 2) {
   return asCustomer().orders.create({ items: [{ productId, quantity }], shippingAddress: ADDRESS, contactEmail: "buyer@example.test" });
 }
 /** Simulates createCheckout having produced a Square payment link. */
-async function linkToSquare(orderId: number) {
+async function linkToSquare(orderId: number, paymentLinkId?: string) {
   const squareOrderId = "sq-order-" + orderId + "-" + randomUUID().slice(0, 8);
-  await db.update(orders).set({ paymentProvider: "square", paymentStatus: "awaiting_payment", squareOrderId }).where(eq(orders.id, orderId));
+  await db.update(orders).set({ paymentProvider: "square", paymentStatus: "awaiting_payment", squareOrderId,
+    ...(paymentLinkId ? { squarePaymentLinkId: paymentLinkId, squareCheckoutUrl: "https://square.link/u/" + paymentLinkId } : {}) })
+    .where(eq(orders.id, orderId));
   return squareOrderId;
 }
 async function getOrder(id: number) {
@@ -166,12 +169,22 @@ describe("C2: late or duplicate payment events never regress an order", () => {
     expect([row.status, row.paymentStatus, row.squarePaymentId]).toEqual(["shipped", "paid", "pay-first-" + order.id]);
   });
 
-  it("refuses unsigned events and amount mismatches", async () => {
+  it("refuses unsigned events and dead-letters amount mismatches (not processed)", async () => {
     const order = await placeOrder();
     const sq = await linkToSquare(order.id);
     expect((await postEvent(paymentEvent(sq, 6400), false)).status).toBe(401);
-    expect((await postEvent(paymentEvent(sq, 100))).json.outcome).toBe("amount_mismatch");
+    const ev = paymentEvent(sq, 100);
+    expect((await postEvent(ev)).json.outcome).toBe("amount_mismatch");
     expect((await getOrder(order.id)).paymentStatus).toBe("awaiting_payment");
+    const [dead] = await db.select().from(heldWebhookEvents).where(eq(heldWebhookEvents.eventId, ev.event_id));
+    expect(dead.status).toBe("dead_letter");
+    expect(JSON.parse(dead.lastError!)).toMatchObject({ reason: "amount_mismatch", orderId: order.id, expectedCents: 6400, receivedCents: 100 });
+    expect(await db.select().from(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, ev.event_id))).toHaveLength(0);
+    const notes = await db.select().from(ownerNotifications).where(eq(ownerNotifications.relatedId, order.id));
+    expect(notes.some((n) => n.title.includes("amount mismatch"))).toBe(true);
+    // Redelivery is idempotent: same outcome, still one dead-letter row.
+    expect((await postEvent(ev)).json.outcome).toBe("amount_mismatch");
+    expect(await db.select().from(heldWebhookEvents).where(eq(heldWebhookEvents.eventId, ev.event_id))).toHaveLength(1);
   });
 
   it("does not move fulfilment backwards from the admin API", async () => {
@@ -231,6 +244,14 @@ describe("H2: closed orders cannot go back through checkout", () => {
 
   it("still lets a pending order check out (demo mode records, never charges)", async () => {
     const order = await placeOrder();
+    const res = await asCustomer().payment.createCheckout({ orderId: order.id });
+    expect(res.mode).toBe("demo");
+    expect((await getOrder(order.id)).paymentStatus).toBe("unpaid");
+  });
+
+  it("lets a legacy pending order with paymentStatus NULL check out", async () => {
+    const order = await placeOrder();
+    await db.update(orders).set({ paymentStatus: null }).where(eq(orders.id, order.id));
     const res = await asCustomer().payment.createCheckout({ orderId: order.id });
     expect(res.mode).toBe("demo");
     expect((await getOrder(order.id)).paymentStatus).toBe("unpaid");
@@ -358,9 +379,27 @@ describe("PR #5 review fixes: webhook retries", () => {
     const offline = (async () => { throw new Error("ECONNRESET"); }) as unknown as typeof fetch;
     await expect(processSquareEvent(db, ev, { fetchFn: offline })).rejects.toThrow(/will retry/);
     expect(await db.select().from(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, ev.event_id))).toHaveLength(0);
-    // Only a confirmed-missing order (404) is acknowledged without retry.
+    // Only a confirmed-missing order (404) is acknowledged without retry —
+    // as a dead-letter for owner reconciliation, NOT as processed.
     const missing = (async () => respond(404, {})) as unknown as typeof fetch;
     expect(await processSquareEvent(db, ev, { fetchFn: missing })).toBe("order_not_found");
+    expect(await db.select().from(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, ev.event_id))).toHaveLength(0);
+    const [dead] = await db.select().from(heldWebhookEvents).where(eq(heldWebhookEvents.eventId, ev.event_id));
+    expect(dead.status).toBe("dead_letter");
+    expect(JSON.parse(dead.lastError!)).toMatchObject({ reason: "order_not_found" });
+    // Replay while still unreconciled stays dead_letter (never "replayed").
+    const replay1: any = await asOwner().payment.replayHeldEvents({ confirm: true });
+    expect(replay1.outcomes.order_not_found).toBeGreaterThanOrEqual(1);
+    const [stillDead] = await db.select().from(heldWebhookEvents).where(eq(heldWebhookEvents.eventId, ev.event_id));
+    expect(stillDead.status).toBe("dead_letter");
+    // Once the order exists, replay reconciles it and closes the dead-letter.
+    const order = await placeOrder();
+    await db.update(orders).set({ paymentProvider: "square", paymentStatus: "awaiting_payment",
+      squareOrderId: ev.data.object.payment.order_id }).where(eq(orders.id, order.id));
+    await asOwner().payment.replayHeldEvents({ confirm: true });
+    const [closed] = await db.select().from(heldWebhookEvents).where(eq(heldWebhookEvents.eventId, ev.event_id));
+    expect(closed.status).toBe("replayed");
+    expect((await getOrder(order.id)).paymentStatus).toBe("paid");
     expect(await db.select().from(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, ev.event_id))).toHaveLength(1);
   });
 
@@ -369,6 +408,42 @@ describe("PR #5 review fixes: webhook retries", () => {
     const res = await postEvent(paymentEvent(squareOrderId, 6400, { paymentId: "pay-second-" + id }));
     expect(res.json.outcome).toBe("ignored_state");
     expect((await getOrder(id)).squarePaymentId).toBe("pay-" + id);
+  });
+
+  it("deactivates the payment link when the order becomes paid", async () => {
+    const order = await placeOrder();
+    const sq = await linkToSquare(order.id, "pl-paid-" + order.id);
+    const calls: any[] = [];
+    const fakeFetch = (async (url: any, init: any) => {
+      calls.push({ url: String(url), method: init.method });
+      return respond(200, { id: "pl-paid-" + order.id });
+    }) as unknown as typeof fetch;
+    const outcome = await processSquareEvent(db, paymentEvent(sq, 6400), {
+      fetchFn: fakeFetch,
+      env: { SQUARE_ACCESS_TOKEN: "test-token", SQUARE_ENVIRONMENT: "sandbox" } as NodeJS.ProcessEnv,
+    });
+    expect(outcome).toBe("marked_paid");
+    expect((await getOrder(order.id)).paymentStatus).toBe("paid");
+    expect(calls).toEqual([{ url: expect.stringContaining("/v2/online-checkout/payment-links/pl-paid-" + order.id), method: "DELETE" }]);
+    const receipts = await db.select().from(outboundReceipts).where(eq(outboundReceipts.relatedId, order.id));
+    expect(receipts.some((r) => r.kind === "square_payment_link" && r.status === "sent")).toBe(true);
+  });
+
+  it("a deactivation failure after payment is recorded and never un-pays the order", async () => {
+    const order = await placeOrder();
+    const sq = await linkToSquare(order.id, "pl-paid-fail-" + order.id);
+    const fakeFetch = (async () => respond(500, { errors: [{ code: "INTERNAL" }] })) as unknown as typeof fetch;
+    const outcome = await processSquareEvent(db, paymentEvent(sq, 6400), {
+      fetchFn: fakeFetch,
+      env: { SQUARE_ACCESS_TOKEN: "test-token", SQUARE_ENVIRONMENT: "sandbox" } as NodeJS.ProcessEnv,
+    });
+    expect(outcome).toBe("marked_paid");
+    const row = await getOrder(order.id);
+    expect([row.status, row.paymentStatus]).toEqual(["confirmed", "paid"]);
+    const receipts = await db.select().from(outboundReceipts).where(eq(outboundReceipts.relatedId, order.id));
+    expect(receipts.some((r) => r.kind === "square_payment_link" && r.status === "failed")).toBe(true);
+    const notes = await db.select().from(ownerNotifications).where(eq(ownerNotifications.relatedId, order.id));
+    expect(notes.some((n) => n.title.includes("still live"))).toBe(true);
   });
 });
 
@@ -420,11 +495,23 @@ describe("PR #5 review fixes: refund safety", () => {
 });
 
 describe("PR #5 review fixes: orders, settings, customers", () => {
-  it("cannot cancel an order while its Square checkout link is live", async () => {
+  it("cancelling an awaiting-payment order deactivates its Square link; failure is recorded, order stays cancelled", async () => {
     const order = await placeOrder();
-    await linkToSquare(order.id);
-    await expect(asOwner().admin.orders.updateStatus({ id: order.id, status: "cancelled" })).rejects.toThrow(/checkout link is live/);
-    expect((await getOrder(order.id)).status).toBe("pending");
+    await linkToSquare(order.id, "pl-cancel-" + order.id);
+    // Integration env has no Square token, so deactivation must fail closed
+    // into a recorded follow-up without rolling the cancellation back.
+    const res: any = await asOwner().admin.orders.updateStatus({ id: order.id, status: "cancelled" });
+    expect(res.status).toBe("cancelled");
+    expect(res.paymentLinkDeactivation).toBe("failed");
+    expect((await getOrder(order.id)).status).toBe("cancelled");
+    const receipts = await db.select().from(outboundReceipts).where(eq(outboundReceipts.relatedId, order.id));
+    expect(receipts.some((r) => r.kind === "square_payment_link" && r.status === "failed")).toBe(true);
+    const notes = await db.select().from(ownerNotifications).where(eq(ownerNotifications.relatedId, order.id));
+    expect(notes.some((n) => n.title.includes("still live"))).toBe(true);
+    // Owner retry is available and idempotent; customers cannot call it.
+    const retry: any = await asOwner().payment.deactivatePaymentLink({ orderId: order.id });
+    expect(retry.outcome).toBe("failed");
+    await expect(asCustomer().payment.deactivatePaymentLink({ orderId: order.id })).rejects.toThrow();
   });
 
   it("writes the audit row with the status change, and the audit log can be filtered", async () => {

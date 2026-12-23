@@ -24,7 +24,7 @@ export function paymentsConfirm(nextLive: boolean, heldCount = 0): ConfirmCopy {
     body: [
       "Checkout starts charging through Square again.",
       heldCount > 0
-        ? heldCount + " held payment " + (heldCount === 1 ? "event replays" : "events replay") + " automatically, in order, as soon as you resume."
+        ? heldCount + " payment " + (heldCount === 1 ? "event needing attention replays" : "events needing attention replay") + " automatically, in order, as soon as you resume."
         : "No payment events are waiting to replay.",
     ],
     confirmLabel: "Yes, resume payments",
@@ -66,7 +66,17 @@ export function autoConfirm(channel: string): ConfirmCopy {
   };
 }
 
-/** Held events still waiting (held) or needing a retry (failed). */
+/**
+ * Payment events still needing owner attention/replay: held, failed, and
+ * dead_letter. Replayed history never counts as pending.
+ */
 export function pendingHeld<T extends { status: string }>(events: readonly T[] | null | undefined): T[] {
-  return (events ?? []).filter((e) => e.status === "held" || e.status === "failed");
+  return (events ?? []).filter((e) => e.status === "held" || e.status === "failed" || e.status === "dead_letter");
+}
+
+export function heldEventStatusLabel(status: string): string {
+  if (status === "dead_letter") return "Dead letter — needs reconciliation";
+  if (status === "failed") return "Failed";
+  if (status === "replayed") return "Replayed";
+  return "Held";
 }

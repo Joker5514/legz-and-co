@@ -13,18 +13,18 @@ import { ErrorState } from "@/components/legz/ErrorState";
 import { Reveal } from "@/components/legz/Reveal";
 import { ConfirmDialog } from "@/components/legz/ConfirmDialog";
 import { decimalToCents, formatCents } from "@/components/legz/money";
-import { ORDER_TABS, rowAction, tabCount } from "@/components/legz/orderTabs";
+import { cancelOrderConfirmBody, canCancelOrder, ORDER_TABS, rowAction, tabCount } from "@/components/legz/orderTabs";
 import { centsToInput, parseRefundAmount, pendingRefundCents } from "@/components/legz/refund";
 import type { ConfirmCopy } from "@/components/legz/killSwitchCopy";
 
 const STATUSES = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "refunded"] as const;
 type Status = (typeof STATUSES)[number];
-// "cancelled" is offered only while no checkout link exists (paymentStatus
-// unpaid); see canTransitionOrderStatus on the server.
+// "cancelled" mirrors the server: before shipping, while payment is unpaid,
+// legacy NULL, or awaiting_payment (its Square link is deactivated on cancel).
 const NEXT: Record<string, Status[]> = {
   pending: ["cancelled"],
-  confirmed: ["processing", "shipped"],
-  processing: ["shipped"],
+  confirmed: ["processing", "shipped", "cancelled"],
+  processing: ["shipped", "cancelled"],
   shipped: ["delivered"],
 };
 const NEXT_LABEL: Record<string, string> = { processing: "Start printing", shipped: "Mark shipped", delivered: "Mark delivered", cancelled: "Cancel order…" };
@@ -217,7 +217,7 @@ function OrderSheet({ id, onClose, onChanged }: { id: number | null; onClose: ()
               </div>
             </section>
             {(() => {
-              const next = (NEXT[d.order.status ?? "pending"] ?? []).filter((s) => s !== "cancelled" || (d.order.paymentStatus ?? "unpaid") === "unpaid");
+              const next = (NEXT[d.order.status ?? "pending"] ?? []).filter((s) => s !== "cancelled" || canCancelOrder(d.order));
               if (!next.length) return null;
               return (
                 <section>
@@ -226,7 +226,7 @@ function OrderSheet({ id, onClose, onChanged }: { id: number | null; onClose: ()
                     {next.map((s) => (
                       <button key={s} type="button" className={cn("legz-btn legz-btn--sm", s === "cancelled" ? "legz-btn--danger" : "legz-btn--secondary")} disabled={updateStatus.isPending}
                         onClick={() => s === "cancelled"
-                          ? setConfirm({ copy: { title: "Cancel " + d.order.orderNumber + "?", body: ["The order closes for good and can't be reopened. No payment was taken on it."], confirmLabel: "Yes, cancel order", tone: "danger" }, run: () => void changeStatus(s) })
+                          ? setConfirm({ copy: { title: "Cancel " + d.order.orderNumber + "?", body: cancelOrderConfirmBody(d.order), confirmLabel: "Yes, cancel order", tone: "danger" }, run: () => void changeStatus(s) })
                           : void changeStatus(s)}>
                         {NEXT_LABEL[s] ?? s}
                       </button>

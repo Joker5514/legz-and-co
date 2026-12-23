@@ -41,7 +41,8 @@ describe("human handoff", () => {
 });
 
 describe("payments kill switch", () => {
-  const squareEnv = { PAYMENT_MODE: "square", SQUARE_ACCESS_TOKEN: "x", SQUARE_LOCATION_ID: "y" } as NodeJS.ProcessEnv;
+  const squareEnv = { PAYMENT_MODE: "square", SQUARE_ACCESS_TOKEN: "x", SQUARE_LOCATION_ID: "y",
+    SQUARE_WEBHOOK_SIGNATURE_KEY: "k", SQUARE_WEBHOOK_NOTIFICATION_URL: "https://legz.example/api/webhooks/square" } as NodeJS.ProcessEnv;
   it("env switch forces demo even with credentials", () => {
     expect(resolvePaymentMode(squareEnv)).toBe("square");
     expect(resolvePaymentMode({ ...squareEnv, PAYMENTS_KILL_SWITCH: "1" })).toBe("demo");

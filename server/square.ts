@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "crypto";
+import { validateSquareConfig } from "./pricing";
 
 /**
  * Square integration (plain fetch, no SDK).
@@ -10,15 +11,16 @@ import { createHmac, timingSafeEqual } from "crypto";
 export const SQUARE_VERSION = "2025-10-16";
 
 export function squareBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
-  return env.SQUARE_ENVIRONMENT === "production"
+  return (env.SQUARE_ENVIRONMENT ?? "").trim().toLowerCase() === "production"
     ? "https://connect.squareup.com"
     : "https://connect.squareupsandbox.com";
 }
 
 function squareHeaders(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  if (!env.SQUARE_ACCESS_TOKEN) throw new Error("SQUARE_ACCESS_TOKEN is not set");
+  const token = env.SQUARE_ACCESS_TOKEN?.trim();
+  if (!token) throw new Error("SQUARE_ACCESS_TOKEN is not set");
   return {
-    Authorization: `Bearer ${env.SQUARE_ACCESS_TOKEN}`,
+    Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
     "Square-Version": SQUARE_VERSION,
   };
@@ -46,7 +48,10 @@ export async function createSquarePaymentLink(opts: {
   fetchFn?: typeof fetch;
 }): Promise<{ paymentLinkId: string; checkoutUrl: string; squareOrderId?: string }> {
   const env = opts.env ?? process.env;
-  if (!env.SQUARE_LOCATION_ID) throw new Error("SQUARE_LOCATION_ID is not set");
+  // Fail closed: never create a checkout link from a half-configured Square
+  // (e.g. token+location without the webhook half that marks orders paid).
+  const problems = validateSquareConfig(env);
+  if (problems.length) throw new Error(problems.join("; "));
   const fetchFn = opts.fetchFn ?? fetch;
 
   const line_items = opts.lineItems.map((li) => ({
@@ -94,6 +99,37 @@ export async function createSquarePaymentLink(opts: {
     checkoutUrl: data.payment_link.url,
     squareOrderId: data.payment_link.order_id,
   };
+}
+
+/**
+ * Deactivate a hosted Square checkout link so its URL cannot be reused for a
+ * second payment after the order is paid or cancelled.
+ * DELETE /v2/online-checkout/payment-links/{id}
+ * Idempotent: a 404 means the link is already gone and counts as success.
+ * Only the access token is required here — cleanup must still run even if
+ * some other Square setting was later removed.
+ */
+export async function deleteSquarePaymentLink(opts: {
+  paymentLinkId: string;
+  env?: NodeJS.ProcessEnv;
+  fetchFn?: typeof fetch;
+}): Promise<{ paymentLinkId: string; alreadyGone: boolean }> {
+  const paymentLinkId = opts.paymentLinkId?.trim();
+  if (!paymentLinkId) throw new Error("Square payment link id is not set");
+  const env = opts.env ?? process.env;
+  const fetchFn = opts.fetchFn ?? fetch;
+  const res = await fetchFn(
+    `${squareBaseUrl(env)}/v2/online-checkout/payment-links/${encodeURIComponent(paymentLinkId)}`,
+    { method: "DELETE", headers: squareHeaders(env) }
+  );
+  if (res.status === 404) return { paymentLinkId, alreadyGone: true };
+  const data: any = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(
+      `Square payment link deactivation failed (${res.status}): ${JSON.stringify(data.errors ?? data).slice(0, 300)}`
+    );
+  }
+  return { paymentLinkId, alreadyGone: false };
 }
 
 /**

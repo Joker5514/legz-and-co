@@ -1,10 +1,12 @@
 import { protectedProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
+import { assertMockDemoEnabled } from "../mockGate";
 
 export const spinnerRouter = router({
   getActiveWheel: protectedProcedure
     .query(async () => {
+      assertMockDemoEnabled("Spinner mock");
       try {
         return {
           id: 1,
@@ -33,6 +35,7 @@ export const spinnerRouter = router({
       wheelId: z.number(),
     }))
     .mutation(async ({ input, ctx }) => {
+      assertMockDemoEnabled("Spinner mock");
       try {
         const segments = 6;
         const winningSegment = Math.floor(Math.random() * segments);

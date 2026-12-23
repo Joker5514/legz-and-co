@@ -10,6 +10,7 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { csrfGuard, securityHeaders, validateServerSecrets } from "./security";
+import { validateSquareConfig } from "../pricing";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -31,11 +32,14 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
 }
 
 async function startServer() {
-  if (process.env.NODE_ENV === "production") {
-    const problems = validateServerSecrets();
-    if (problems.length) {
-      throw new Error("Refusing to start: " + problems.join("; "));
-    }
+  // Square must never start half-configured, in any environment. Explicit
+  // demo mode with no SQUARE_* values remains valid and never charges.
+  const problems = [
+    ...validateSquareConfig(),
+    ...(process.env.NODE_ENV === "production" ? validateServerSecrets() : []),
+  ];
+  if (problems.length) {
+    throw new Error("Refusing to start: " + problems.join("; "));
   }
   const app = express();
   app.disable("x-powered-by");
@@ -78,4 +82,7 @@ async function startServer() {
   });
 }
 
-startServer().catch(console.error);
+startServer().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

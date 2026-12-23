@@ -3,7 +3,7 @@ import express from "express";
 import { getDb } from "./db";
 import { verifySquareSignature } from "./square";
 import { addReceipt, notifyOwner } from "./opsStore";
-import { isPaymentsPaused, processSquareEvent, holdSquareEvent } from "./payments";
+import { isPaymentsPaused, isSquareDeadLetterOutcome, processSquareEvent, holdSquareEvent } from "./payments";
 
 /**
  * Square webhook. Registered BEFORE the JSON body parser so the raw body
@@ -57,8 +57,10 @@ export async function handleSquareWebhook(req: Request, res: Response) {
 
     const outcome = await processSquareEvent(db, event);
     if (outcome === "duplicate") return res.status(200).json({ received: true, duplicate: true });
-    await addReceipt({ kind: "square_webhook", channel: "square", status: "sent",
-      providerId: eventId, actor: "system", detail: type + " " + outcome }).catch(() => {});
+    const deadLetter = isSquareDeadLetterOutcome(outcome);
+    await addReceipt({ kind: "square_webhook", channel: "square", status: deadLetter ? "failed" : "sent",
+      providerId: eventId, actor: "system",
+      detail: type + " " + outcome + (deadLetter ? " - dead-letter stored for owner reconciliation (not marked processed)" : "") }).catch(() => {});
     return res.status(200).json({ received: true, outcome });
   } catch (err) {
     console.error("[Square webhook] error:", err);

@@ -2,14 +2,14 @@ import { protectedProcedure, adminProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { getDb, getOrCreateCustomer, getOrderItems, priceItems } from "../db";
-import { orders } from "../../drizzle/schema";
-import { eq } from "drizzle-orm";
+import { orders, outboundReceipts } from "../../drizzle/schema";
+import { and, eq } from "drizzle-orm";
 import { resolvePaymentMode, toCents, computeTotals } from "../pricing";
 import { addReceipt } from "../opsStore";
 import { PAYMENTS_PAUSED_MESSAGE } from "../phase4";
 import { createSquarePaymentLink } from "../square";
-import { canStartCheckout } from "../orderState";
-import { isPaymentsPaused, requestRefund, replayHeldSquareEvents, listHeldSquareEvents } from "../payments";
+import { canStartCheckout, payablePaymentStatusPredicate, pendingStatusPredicate } from "../orderState";
+import { deactivateSquarePaymentLinkForOrder, isPaymentsPaused, requestRefund, replayHeldSquareEvents, listHeldSquareEvents, resolveCheckoutLinkConflict, isDemoCheckoutNoOpSuccess, isKnownOrderPaymentLink } from "../payments";
 
 /**
  * Square checkout (replaces Stripe). The old Stripe procedures
@@ -52,10 +52,21 @@ export const paymentRouter = router({
           status: paused ? "held" : "not_connected", actor: "system",
           relatedType: "order", relatedId: order.id,
           detail: paused ? "Payments kill switch ON — checkout paused, no charge" : "Demo mode — no charge" });
-        await db
+        const demoRes: any = await db
           .update(orders)
           .set({ paymentProvider: "demo", paymentStatus: "unpaid", updatedAt: new Date() })
-          .where(eq(orders.id, order.id));
+          .where(and(eq(orders.id, order.id), pendingStatusPredicate(orders.status),
+            payablePaymentStatusPredicate(orders.paymentStatus)));
+        if (Number(demoRes?.[0]?.affectedRows ?? demoRes?.affectedRows ?? 0) === 0) {
+          // Same-second retry writes identical values: MySQL reports zero
+          // changed rows even though the order is still payable. Verify the
+          // fresh state before calling it a conflict.
+          const freshRows = await db.select().from(orders).where(eq(orders.id, order.id)).limit(1)
+            .catch(() => []);
+          if (!isDemoCheckoutNoOpSuccess(freshRows[0])) {
+            throw new TRPCError({ code: "CONFLICT", message: "Order changed; reload and try again" });
+          }
+        }
         return {
           mode: "demo" as const,
           checkoutUrl: null,
@@ -88,6 +99,7 @@ export const paymentRouter = router({
           ? `${process.env.VITE_FRONTEND_URL.replace(/\/$/, "")}/order-confirmation/${order.id}`
           : undefined);
 
+      const previousPaymentLinkId = order.squarePaymentLinkId;
       const link = await createSquarePaymentLink({
         orderId: order.id,
         lineItems: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitCents: l.unitCents })),
@@ -96,7 +108,9 @@ export const paymentRouter = router({
         redirectUrl,
       });
 
-      await db
+      // Conditional: a checkout in flight while the order is paid/cancelled
+      // must never resurrect it to awaiting_payment with a fresh live link.
+      const linkRes: any = await db
         .update(orders)
         .set({
           paymentProvider: "square",
@@ -106,7 +120,33 @@ export const paymentRouter = router({
           squareCheckoutUrl: link.checkoutUrl,
           updatedAt: new Date(),
         })
-        .where(eq(orders.id, order.id));
+        .where(and(eq(orders.id, order.id), pendingStatusPredicate(orders.status),
+          payablePaymentStatusPredicate(orders.paymentStatus)));
+      if (Number(linkRes?.[0]?.affectedRows ?? linkRes?.affectedRows ?? 0) === 0) {
+        // No-op update. Square link creation is idempotent per order, so a
+        // concurrent checkout may already have stored this exact link and
+        // handed its URL out: reuse it instead of deactivating the shared
+        // stored link. Only a settled order or a different stored link
+        // makes this link superseded; an unreadable order deactivates
+        // nothing (the link may be shared).
+        const freshRows = await db.select().from(orders).where(eq(orders.id, order.id)).limit(1)
+          .catch(() => []);
+        const decision = resolveCheckoutLinkConflict(freshRows[0], link);
+        if (decision.action === "reuse") {
+          return { mode: "square" as const, checkoutUrl: decision.checkoutUrl, orderId: order.id, message: null, paymentsPaused: false };
+        }
+        if (decision.deactivateLink) {
+          await deactivateSquarePaymentLinkForOrder(
+            { id: order.id, squarePaymentLinkId: link.paymentLinkId }, "superseded");
+        }
+        throw new TRPCError({ code: "CONFLICT", message: "Order changed; reload and try again" });
+      }
+      // Checkout restart with a different link: the superseded URL must not
+      // stay live/reusable after this order is later paid or cancelled.
+      if (previousPaymentLinkId && previousPaymentLinkId !== link.paymentLinkId) {
+        await deactivateSquarePaymentLinkForOrder(
+          { id: order.id, squarePaymentLinkId: previousPaymentLinkId }, "superseded");
+      }
 
       await addReceipt({ kind: "square_checkout", channel: "square", target: String(order.id),
         status: "sent", providerId: link.paymentLinkId, actor: "system",
@@ -154,7 +194,57 @@ export const paymentRouter = router({
     )
     .mutation(async ({ input }) => requestRefund(input)),
 
-  /** C1: Square events stored while the payments kill switch was ON. */
+  /**
+   * Owner retry for a Square payment link that failed to deactivate after
+   * cancellation, or a superseded link. Never deletes a paid order's stored
+   * link (Square would cancel the paid Square order). Idempotent.
+   */
+  deactivatePaymentLink: adminProcedure
+    .input(z.object({
+      orderId: z.number().int().positive(),
+      // Optional: retry a superseded link that is no longer the stored one.
+      paymentLinkId: z.string().trim().min(1).max(255).optional(),
+    }))
+    .mutation(async ({ input }) => {
+      const db = await getDb();
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database connection failed" });
+      const [order] = await db.select().from(orders).where(eq(orders.id, input.orderId)).limit(1);
+      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Order not found" });
+      const targetLinkId = input.paymentLinkId ?? order.squarePaymentLinkId;
+      const paidLike = ["paid", "partially_refunded", "refunded"].includes(order.paymentStatus ?? "");
+      const superseded = !!targetLinkId && targetLinkId !== order.squarePaymentLinkId;
+      if (superseded) {
+        // A supplied ID different from the stored link is trusted only if
+        // this order's recorded link history (checkout/deactivation
+        // receipts) contains it; otherwise it may be another order's link
+        // and deleting it would cancel that Square checkout. Fail closed.
+        const history = await db.select({ providerId: outboundReceipts.providerId })
+          .from(outboundReceipts)
+          .where(and(eq(outboundReceipts.relatedType, "order"),
+            eq(outboundReceipts.relatedId, order.id),
+            eq(outboundReceipts.providerId, targetLinkId!)))
+          .limit(1).catch(() => []);
+        if (!isKnownOrderPaymentLink({
+          targetLinkId, currentLinkId: order.squarePaymentLinkId,
+          knownLinkIds: history.map((h) => h.providerId),
+        })) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Payment link ID is not recorded for this order; refusing to deactivate an unverified link" });
+        }
+      }
+      // Square DELETE cancels the associated Square order: never delete the
+      // stored link of a paid order. Cancelled orders and superseded links
+      // (separate unpaid Square checkout orders) are safe to deactivate.
+      if (paidLike && !superseded) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "A paid order's Square payment link must not be deleted; Square would cancel the paid Square order" });
+      }
+      if (order.status !== "cancelled" && !superseded) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Payment link can be deactivated only after the order is cancelled or the link is superseded" });
+      }
+      return deactivateSquarePaymentLinkForOrder(
+        { id: order.id, squarePaymentLinkId: targetLinkId }, "owner_retry");
+    }),
+
+  /** C1: Square events stored while the payments kill switch was ON, plus dead-letters. */
   heldEvents: adminProcedure.query(async () => listHeldSquareEvents(200)),
 
   /** C1: replay held events through the same idempotent handler (switch must be OFF). */
