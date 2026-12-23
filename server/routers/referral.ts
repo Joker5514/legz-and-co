@@ -2,10 +2,12 @@ import { protectedProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { nanoid } from "nanoid";
+import { assertMockDemoEnabled } from "../mockGate";
 
 export const referralRouter = router({
   generateReferralCode: protectedProcedure
     .mutation(async ({ ctx }) => {
+      assertMockDemoEnabled("Referral mock");
       try {
         const code = `PRESS-${nanoid(8).toUpperCase()}`;
         return {
@@ -23,6 +25,7 @@ export const referralRouter = router({
 
   getReferralStats: protectedProcedure
     .query(async ({ ctx }) => {
+      assertMockDemoEnabled("Referral mock");
       try {
         return {
           totalReferrals: 5,
@@ -45,6 +48,7 @@ export const referralRouter = router({
       code: z.string(),
     }))
     .query(async ({ input }) => {
+      assertMockDemoEnabled("Referral mock");
       try {
         const isValid = /^PRESS-[A-Z0-9]{8}$/.test(input.code);
         return {

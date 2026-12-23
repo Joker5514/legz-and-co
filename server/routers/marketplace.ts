@@ -1,7 +1,6 @@
 import { router, publicProcedure, protectedProcedure } from "../_core/trpc";
 import { z } from "zod";
-import { getDb } from "../db";
-import { eq } from "drizzle-orm";
+import { assertMockDemoEnabled } from "../mockGate";
 
 export const marketplaceRouter = router({
   // Import products from external sources (Amazon, Walmart, etc.)
@@ -18,11 +17,9 @@ export const marketplaceRouter = router({
       if (ctx.user?.role !== "super_admin" && ctx.user?.role !== "management_admin") {
         throw new Error("Unauthorized");
       }
+      assertMockDemoEnabled("Marketplace product import");
 
-      const db = await getDb();
-      if (!db) throw new Error("Database not available");
-
-      // Mock import logic - in production, would call external APIs
+      // Mock import logic - a real implementation would call external APIs.
       const importedProduct = {
         id: Math.floor(Math.random() * 10000),
         name: `Imported Product from ${input.source}`,
@@ -82,8 +79,9 @@ export const marketplaceRouter = router({
       if (ctx.user?.role !== "super_admin" && ctx.user?.role !== "management_admin") {
         throw new Error("Unauthorized");
       }
+      assertMockDemoEnabled("Marketplace imported products");
 
-      // Mock data - in production, would query database
+      // Mock data - a real implementation would query the database.
       const mockProducts = [
         {
           id: 1,
@@ -130,8 +128,9 @@ export const marketplaceRouter = router({
       if (ctx.user?.role !== "super_admin" && ctx.user?.role !== "management_admin") {
         throw new Error("Unauthorized");
       }
+      assertMockDemoEnabled("Marketplace fulfillment orders");
 
-      // Mock fulfillment order creation
+      // Mock fulfillment order creation.
       const fulfillmentOrder = {
         id: Math.floor(Math.random() * 10000),
         importedProductId: input.importedProductId,
@@ -161,8 +160,9 @@ export const marketplaceRouter = router({
       if (ctx.user?.role !== "super_admin" && ctx.user?.role !== "management_admin") {
         throw new Error("Unauthorized");
       }
+      assertMockDemoEnabled("Marketplace fulfillment orders");
 
-      // Mock fulfillment orders
+      // Mock fulfillment orders.
       const mockOrders = [
         {
           id: 1,
@@ -207,6 +207,7 @@ export const marketplaceRouter = router({
       if (ctx.user?.role !== "super_admin" && ctx.user?.role !== "management_admin") {
         throw new Error("Unauthorized");
       }
+      assertMockDemoEnabled("Marketplace fulfillment orders");
 
       return {
         success: true,
@@ -220,6 +221,7 @@ export const marketplaceRouter = router({
     if (ctx.user?.role !== "super_admin" && ctx.user?.role !== "management_admin") {
       throw new Error("Unauthorized");
     }
+    assertMockDemoEnabled("Marketplace analytics");
 
     return {
       totalImported: 2,
