@@ -1,4 +1,4 @@
-import { Boxes, ClipboardList, Diamond, Flag, Inbox, LayoutDashboard, Megaphone, Power, ScrollText, Settings2, Store, Truck, Users, type LucideIcon } from "lucide-react";
+import { Boxes, ClipboardList, Diamond, Flag, Home, Inbox, LayoutDashboard, Megaphone, Power, ScrollText, Settings2, Shirt, Store, Truck, Users, type LucideIcon } from "lucide-react";
 
 export type BadgeKey = "orders" | "inbox" | "escalations" | "social";
 export type NavCounts = Partial<Record<BadgeKey, number>>;
@@ -19,13 +19,21 @@ export type AdminNavItem = {
 
 export const COMMAND_CENTER = "/admin/command-center";
 
-/** Owner tools, in the mockup's order (o01/o02/o07). Inbox, Escalations, Social and Settings are sections of the Command Center until their own pages land. */
+/** Owner Simple Mode (Heather's default): plain English only. */
 export const OWNER_NAV: AdminNavItem[] = [
-  { key: "command", label: "Command center", short: "Today", href: COMMAND_CENTER, icon: Diamond, tab: true },
+  { key: "home", label: "Your store", short: "Home", href: "/owner", icon: Home, tab: true },
   { key: "orders", label: "Orders", href: "/admin/orders", icon: Boxes, badge: "orders", tab: true },
-  { key: "inbox", label: "Inbox", href: COMMAND_CENTER + "#inbox", icon: Inbox, badge: "inbox", tab: true },
+  { key: "products", label: "Products & prices", short: "Products", href: "/owner/products", icon: Shirt, tab: true },
+  { key: "switch", label: "Switch my store", short: "Switch", href: "/owner/switch", icon: Store, tab: true },
+  { key: "inbox", label: "Messages", href: COMMAND_CENTER + "#inbox", icon: Inbox, badge: "inbox" },
+];
+
+/** Tech/Admin (Randy, super_admin only — sidebar hides it for Heather;
+ * the server enforces hard-delete/history/role split regardless). */
+export const TECH_NAV: AdminNavItem[] = [
+  { key: "command", label: "Command center", href: COMMAND_CENTER, icon: Diamond },
   { key: "escalations", label: "Escalations", href: COMMAND_CENTER + "#escalations", icon: Flag, badge: "escalations" },
-  { key: "social", label: "Social", href: COMMAND_CENTER + "#social", icon: Megaphone, badge: "social", tab: true },
+  { key: "social", label: "Social", href: COMMAND_CENTER + "#social", icon: Megaphone, badge: "social" },
   { key: "modes", label: "Settings & modes", href: COMMAND_CENTER + "#modes", icon: Settings2 },
   { key: "kill", label: "Kill switches", href: "/admin/kill-switches", icon: Power },
 ];
@@ -34,9 +42,9 @@ export const MORE_NAV: AdminNavItem[] = [
   { key: "dashboard", label: "Dashboard", href: "/admin", icon: LayoutDashboard },
   { key: "customers", label: "Customers", href: "/admin/customers", icon: Users },
   { key: "fulfillment", label: "Fulfillment", href: "/admin/fulfillment", icon: Truck },
-  { key: "analytics", label: "Analytics", href: "/admin/analytics", icon: ClipboardList, demo: true },
+  { key: "analytics", label: "Analytics", href: "/admin/analytics", icon: ClipboardList },
   { key: "audit", label: "Audit logs", href: "/admin/audit-logs", icon: ScrollText },
-  { key: "marketplace", label: "Marketplace", href: "/admin/marketplace", icon: Store, demo: true },
+  { key: "marketplace", label: "Marketplace", href: "/admin/marketplace", icon: Store },
 ];
 
 export function splitHref(href: string): { path: string; hash: string } {
@@ -49,7 +57,7 @@ export function isNavActive(href: string, path: string, hash = ""): boolean {
   const t = splitHref(href);
   if (t.path !== path) return false;
   if (t.hash) return t.hash === hash;
-  return !OWNER_NAV.some((i) => { const s = splitHref(i.href); return s.path === path && s.hash && s.hash === hash; });
+  return ![...OWNER_NAV, ...TECH_NAV].some((i) => { const s = splitHref(i.href); return s.path === path && s.hash && s.hash === hash; });
 }
 
 const n = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined);

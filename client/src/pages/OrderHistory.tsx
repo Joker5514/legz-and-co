@@ -1,83 +1,74 @@
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Link } from "wouter";
+import { Loader2, Package } from "lucide-react";
 import { trpc } from "@/lib/trpc";
-import { useLocation } from "wouter";
-import { Loader2, Package, ChevronRight } from "lucide-react";
+import { StoreHeader } from "@/components/legz/StoreHeader";
+import { EmptyState } from "@/components/legz/EmptyState";
+import { ErrorState } from "@/components/legz/ErrorState";
+import { MoneyText } from "@/components/legz/MoneyText";
+import { SignInCta } from "@/components/legz/SignInCta";
+import { decimalToCents } from "@/components/legz/money";
 
+export const orderStageLabel = (status: string | null | undefined, paymentStatus?: string | null) =>
+  ({
+    pending: paymentStatus === "awaiting_payment" ? "Awaiting payment" : paymentStatus === "paid" ? "Paid — queued" : "Not paid yet",
+    confirmed: "Paid — queued for making",
+    processing: "Being made",
+    shipped: "Shipped / ready",
+    delivered: "Completed",
+    cancelled: "Cancelled",
+    refunded: "Refunded",
+  } as Record<string, string>)[status ?? "pending"] ?? (status ?? "Unknown");
+
+/** My orders: real status lookup (no fake carrier tracking). */
 export default function OrderHistory() {
-  const [, navigate] = useLocation();
-  const { data: orders, isLoading } = trpc.orders.list.useQuery();
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="animate-spin w-8 h-8" />
-      </div>
-    );
-  }
-
-  if (!orders || orders.length === 0) {
-    return (
-      <div className="min-h-screen bg-background">
-        <div className="container mx-auto px-4 py-12">
-          <h1 className="text-4xl font-bold mb-8">Order History</h1>
-          <div className="text-center py-12">
-            <Package className="w-16 h-16 text-muted-foreground mx-auto mb-4" />
-            <p className="text-xl text-muted-foreground mb-6">No orders yet</p>
-            <Button onClick={() => navigate("/products")}>Start Shopping</Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
+  const query = trpc.orders.list.useQuery(undefined, { retry: false });
+  const orders = query.data ?? [];
   return (
-    <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-12">
-        <h1 className="text-4xl font-bold mb-8">Order History</h1>
-
-        <div className="space-y-4">
-          {orders.map((order) => {
-            const statusColor = order.status === 'delivered' ? 'bg-green-100 text-green-800' :
-              order.status === 'shipped' ? 'bg-blue-100 text-blue-800' :
-              order.status === 'processing' ? 'bg-amber-500/15 text-amber-300' :
-              'bg-white/10 text-neutral-300';
-            
-            const statusText = order.status ? order.status.charAt(0).toUpperCase() + order.status.slice(1) : 'Unknown';
-            const totalAmount = typeof order.total === 'string' ? parseFloat(order.total) : (typeof order.total === 'number' ? order.total : 0);
-
-            return (
-              <Card
-                key={order.id}
-                className="p-6 cursor-pointer hover:shadow-lg transition-shadow"
-                onClick={() => navigate(`/orders/${order.id}`)}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-4 mb-2">
-                      <h3 className="text-lg font-semibold">Order {order.orderNumber}</h3>
-                      <span className={`px-3 py-1 rounded-full text-sm font-medium ${statusColor}`}>
-                        {statusText}
-                      </span>
-                    </div>
-                    <p className="text-sm text-muted-foreground mb-2">
-                      {new Date(order.createdAt).toLocaleDateString()}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {/* M8: say what the order actually is, not "In Transit" for everything */}
-                      {({ pending: order.paymentStatus === 'awaiting_payment' ? 'Awaiting payment' : 'Not paid yet', confirmed: 'Paid - queued for production', processing: 'In production', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled', refunded: 'Refunded' } as Record<string, string>)[order.status ?? 'pending'] ?? order.status}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-2xl font-bold">${totalAmount.toFixed(2)}</p>
-                    <ChevronRight className="w-5 h-5 text-muted-foreground mt-2 ml-auto" />
-                  </div>
+    <div className="legz-scope legz-backdrop min-h-screen">
+      <StoreHeader />
+      <main className="mx-auto max-w-[880px] px-4 pb-16 pt-8 sm:px-10">
+        <h1 className="legz-h1 legz-gradient-text">My orders</h1>
+        {query.isLoading ? (
+          <div className="flex min-h-[30vh] items-center justify-center" role="status">
+            <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <span className="sr-only">Loading your orders…</span>
+          </div>
+        ) : query.error && !query.data ? (
+          <div className="legz-card mt-6">
+            {(query.error as any)?.data?.code === "UNAUTHORIZED" ? (
+              <EmptyState icon={Package} title="Sign in to see your orders"
+                body="Orders are saved to your account."
+                action={<SignInCta label="Sign in" />} />
+            ) : (
+              <ErrorState title="We couldn't load your orders" body="Check your connection and try again."
+                onRetry={() => void query.refetch()} retrying={query.isFetching} />
+            )}
+          </div>
+        ) : orders.length === 0 ? (
+          <div className="legz-card mt-6">
+            <EmptyState icon={Package} title="No orders yet"
+              body="When you order, payment and making/shipping status will show up here."
+              action={<Link href="/products" className="legz-btn legz-btn--primary">Shop the collection</Link>} />
+          </div>
+        ) : (
+          <ul className="mt-6 space-y-4">
+            {orders.map((o: any) => (
+              <li key={o.id} className="legz-card flex flex-wrap items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <h2 className="font-semibold">Order {o.orderNumber}</h2>
+                  <p className="text-sm legz-muted">
+                    {new Date(o.createdAt).toLocaleDateString()} · {orderStageLabel(o.status, o.paymentStatus)}
+                  </p>
                 </div>
-              </Card>
-            );
-          })}
-        </div>
-      </div>
+                <p className="text-xl font-bold"><MoneyText cents={decimalToCents(o.total)} fallback="—" /></p>
+                <Link href={"/orders/" + o.id} className="legz-btn legz-btn--secondary legz-btn--sm">
+                  Track / details<span className="sr-only"> for order {o.orderNumber}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </main>
     </div>
   );
 }

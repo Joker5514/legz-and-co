@@ -1,147 +1,156 @@
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { useState } from "react";
+import { Link, useLocation, useRoute } from "wouter";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
-import { useRoute, useLocation } from "wouter";
-import { Loader2, Truck } from "lucide-react";
+import { StoreHeader } from "@/components/legz/StoreHeader";
+import { EmptyState } from "@/components/legz/EmptyState";
+import { ErrorState } from "@/components/legz/ErrorState";
+import { MoneyText } from "@/components/legz/MoneyText";
+import { SignInCta } from "@/components/legz/SignInCta";
+import { decimalToCents } from "@/components/legz/money";
 import { ResumePaymentButton, canResumePayment } from "@/components/ResumePaymentButton";
+import { customizationSummary } from "./storefront";
+import { orderStageLabel } from "./OrderHistory";
 
+/**
+ * Order status + reorder. Reorder re-adds the exact product/variant/
+ * customization lines via cart.addItem (server re-prices; a sold-out line
+ * fails loudly per line, never silently). No fake carrier tracking/invoice.
+ */
 export default function OrderDetail() {
-  const [match, params] = useRoute("/orders/:id");
+  const [, params] = useRoute("/orders/:orderId");
   const [, navigate] = useLocation();
-  const orderId = params?.id ? parseInt(params.id) : 0;
+  const orderId = params?.orderId ? parseInt(params.orderId, 10) : 0;
+  const query = trpc.orders.getById.useQuery({ id: orderId }, { enabled: orderId > 0, retry: false });
+  const addToCart = trpc.cart.addItem.useMutation();
+  const utils = trpc.useUtils();
+  const [reordering, setReordering] = useState(false);
+  const order: any = query.data;
 
-  const { data: order, isLoading } = trpc.orders.getById.useQuery(
-    { id: orderId },
-    { enabled: !!orderId }
-  );
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="animate-spin w-8 h-8" />
-      </div>
-    );
-  }
-
-  if (!order) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold mb-4">Order not found</h1>
-          <Button onClick={() => navigate("/orders")}>Back to Orders</Button>
-        </div>
-      </div>
-    );
-  }
-
-  const formatPrice = (value: any): string => {
-    if (typeof value === 'string') return parseFloat(value).toFixed(2);
-    if (typeof value === 'number') return value.toFixed(2);
-    return '0.00';
+  const reorder = async () => {
+    if (!order?.items?.length || reordering) return;
+    setReordering(true);
+    let added = 0;
+    const failed: string[] = [];
+    for (const item of order.items) {
+      try {
+        await addToCart.mutateAsync({
+          productId: item.productId,
+          variantId: item.variantId ?? undefined,
+          quantity: item.quantity,
+          customizationData: item.customizationData ?? undefined,
+        });
+        added++;
+      } catch {
+        failed.push("Product " + item.productId);
+      }
+    }
+    setReordering(false);
+    await Promise.all([utils.cart.quote.invalidate(), utils.cart.getItems.invalidate()]);
+    if (added && !failed.length) {
+      toast.success("Same order added to your cart — check the total before you pay.");
+      navigate("/cart");
+    } else if (added) {
+      toast.error(added + " item(s) added, but " + failed.join(", ") + " couldn't be re-added (may be sold out). Check your cart.");
+      navigate("/cart");
+    } else {
+      toast.error("None of those items could be re-added — they may be sold out. Nothing was charged.");
+    }
   };
 
-  // L6: dark-theme-safe badges (light text on tinted background, >= 4.5:1).
-  const statusColor = order.status === 'delivered' ? 'bg-emerald-500/15 text-emerald-200' :
-    order.status === 'shipped' ? 'bg-sky-500/15 text-sky-200' :
-    order.status === 'processing' ? 'bg-amber-500/15 text-amber-300' :
-    'bg-white/10 text-neutral-300';
-
-  const statusText = order.status ? order.status.charAt(0).toUpperCase() + order.status.slice(1) : 'Unknown';
-
   return (
-    <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-12">
-        <Button variant="ghost" onClick={() => navigate("/orders")} className="mb-6">
-          ← Back to Orders
-        </Button>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 space-y-6">
-            <Card className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h1 className="text-3xl font-bold">Order {order.orderNumber}</h1>
-                  <p className="text-muted-foreground">
-                    Placed on {new Date(order.createdAt).toLocaleDateString()}
-                  </p>
-                </div>
-                <span className={`px-4 py-2 rounded-lg text-sm font-semibold ${statusColor}`}>
-                  {statusText}
-                </span>
-              </div>
-              {canResumePayment(order as any) && (
-                <div className="mt-2 flex flex-wrap items-center gap-3">
-                  <p className="text-sm text-muted-foreground">This order is saved but hasn't been paid.</p>
+    <div className="legz-scope legz-backdrop min-h-screen">
+      <StoreHeader />
+      <main className="mx-auto max-w-[880px] px-4 pb-16 pt-6 sm:px-10">
+        <Link href="/orders" className="legz-btn legz-btn--ghost legz-btn--sm">← My orders</Link>
+        {orderId <= 0 ? (
+          <div className="legz-card mt-6"><EmptyState headingLevel={1} title="Order not found"
+            action={<Link href="/orders" className="legz-btn legz-btn--primary">My orders</Link>} /></div>
+        ) : query.isLoading ? (
+          <div className="flex min-h-[30vh] items-center justify-center" role="status">
+            <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <span className="sr-only">Loading your order…</span>
+          </div>
+        ) : query.error && !order ? (
+          <div className="legz-card mt-6">
+            {(query.error as any)?.data?.code === "UNAUTHORIZED" ? (
+              <EmptyState title="Sign in to see this order" body="Orders are saved to your account."
+                action={<SignInCta label="Sign in" />} />
+            ) : (
+              <ErrorState title="We couldn't load this order"
+                body={(query.error as any)?.data?.code === "NOT_FOUND" ? "That order number doesn't exist on this account." : "Check your connection and try again."}
+                onRetry={() => void query.refetch()} retrying={query.isFetching} />
+            )}
+          </div>
+        ) : !order ? (
+          <div className="legz-card mt-6"><EmptyState headingLevel={1} title="Order not found"
+            action={<Link href="/orders" className="legz-btn legz-btn--primary">My orders</Link>} /></div>
+        ) : (
+          <>
+            <header className="mt-4">
+              <h1 className="legz-h1" style={{ fontSize: "2.25rem" }}>Order {order.orderNumber}</h1>
+              <p className="legz-muted mt-2" role="status">
+                Placed {new Date(order.createdAt).toLocaleDateString()} · {orderStageLabel(order.status, order.paymentStatus)}
+                {order.paymentStatus ? " · Payment: " + order.paymentStatus.replace(/_/g, " ") : ""}
+              </p>
+              {canResumePayment(order) && (
+                <div className="flex flex-wrap items-center gap-3 mt-4">
+                  <p className="legz-muted">This order is saved but hasn't been paid.</p>
                   <ResumePaymentButton orderId={order.id} />
                 </div>
               )}
-            </Card>
+            </header>
 
-            <Card className="p-6">
-              <h2 className="text-2xl font-bold mb-6">Order Items</h2>
-              <div className="space-y-4">
-                {order.items?.map((item) => (
-                  <div key={item.id} className="flex gap-4 pb-4 border-b last:border-b-0">
-                    <div className="w-20 h-20 bg-muted rounded flex items-center justify-center">
-                      <span className="text-xs text-muted-foreground">Image</span>
-                    </div>
-                    <div className="flex-1">
-                      <p className="font-semibold">Product {item.productId}</p>
-                      <p className="text-sm text-muted-foreground">Quantity: {item.quantity}</p>
-                      <p className="font-semibold mt-2">${formatPrice(item.totalPrice)}</p>
-                    </div>
-                  </div>
+            <section className="legz-card mt-6" aria-labelledby="items-h">
+              <h2 id="items-h" className="legz-h3">What you ordered</h2>
+              <ul className="mt-3 space-y-3">
+                {(order.items ?? []).map((item: any) => (
+                  <li key={item.id} className="flex flex-wrap justify-between gap-3">
+                    <span>
+                      <strong>{item.quantity} × Product {item.productId}</strong>
+                      {customizationSummary(item.customizationData).length > 0 && (
+                        <span className="block text-sm legz-muted">{customizationSummary(item.customizationData).join(" · ")}</span>
+                      )}
+                    </span>
+                    <MoneyText cents={decimalToCents(item.totalPrice)} fallback="—" />
+                  </li>
                 ))}
+              </ul>
+              <dl className="mt-4 space-y-1 text-sm border-t pt-3" style={{ borderColor: "var(--line-700)" }}>
+                <div className="flex justify-between"><dt className="legz-muted">Subtotal</dt><dd><MoneyText cents={decimalToCents(order.subtotal)} fallback="—" /></dd></div>
+                <div className="flex justify-between"><dt className="legz-muted">Shipping / delivery</dt><dd><MoneyText cents={decimalToCents(order.shippingCost)} fallback="—" /></dd></div>
+                <div className="flex justify-between"><dt className="legz-muted">Tax</dt><dd><MoneyText cents={decimalToCents(order.taxCost)} fallback="—" /></dd></div>
+                <div className="flex justify-between font-bold text-base"><dt>Total</dt><dd><MoneyText cents={decimalToCents(order.total)} fallback="—" /></dd></div>
+              </dl>
+            </section>
+
+            <section className="legz-card mt-6" aria-labelledby="track-h">
+              <h2 id="track-h" className="legz-h3">Getting it to you</h2>
+              {order.shippingAddress ? (
+                <address className="not-italic legz-muted mt-2">
+                  {order.shippingAddress.fullName}<br />
+                  {order.shippingAddress.street1}{order.shippingAddress.street2 ? ", " + order.shippingAddress.street2 : ""}<br />
+                  {order.shippingAddress.city}{order.shippingAddress.state ? ", " + order.shippingAddress.state : ""} {order.shippingAddress.postalCode}
+                </address>
+              ) : <p className="legz-muted mt-2">No shipping address on this order.</p>}
+              <p className="legz-muted mt-3">
+                Status above is the real order status. A carrier tracking number isn't posted here yet —
+                if your order shows shipped/ready and you need tracking or pickup details,{" "}
+                <Link href="/support" className="legz-link">contact the store</Link> with order {order.orderNumber}.
+              </p>
+              <div className="flex flex-wrap gap-3 mt-4">
+                <button type="button" className="legz-btn legz-btn--primary legz-btn--lg"
+                  disabled={reordering || !(order.items?.length)} aria-busy={reordering || undefined}
+                  onClick={() => void reorder()}>
+                  {reordering ? "Adding to cart…" : "Order this again"}
+                </button>
+                <Link href="/support" className="legz-btn legz-btn--secondary legz-btn--lg">Help with this order</Link>
               </div>
-            </Card>
-
-            <Card className="p-6">
-              <h2 className="text-2xl font-bold mb-6 flex items-center gap-2">
-                <Truck className="w-6 h-6" />
-                Shipping Information
-              </h2>
-              <div className="space-y-3">
-                <p className="text-muted-foreground">Tracking updates will appear here</p>
-              </div>
-            </Card>
-          </div>
-
-          <div>
-            <Card className="p-6 sticky top-20">
-              <h2 className="text-xl font-bold mb-6">Order Summary</h2>
-
-              <div className="space-y-3 mb-6">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Subtotal</span>
-                  <span>${formatPrice(order.subtotal)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Shipping</span>
-                  <span>${formatPrice(order.shippingCost)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Tax</span>
-                  <span>${formatPrice(order.taxCost)}</span>
-                </div>
-                <div className="border-t pt-3 flex justify-between font-bold">
-                  <span>Total</span>
-                  <span>${formatPrice(order.total)}</span>
-                </div>
-              </div>
-
-              {order.status !== 'delivered' && (
-                <Button className="w-full mb-3" variant="outline">
-                  Track Shipment
-                </Button>
-              )}
-
-              <Button className="w-full" variant="outline">
-                Download Invoice
-              </Button>
-            </Card>
-          </div>
-        </div>
-      </div>
+            </section>
+          </>
+        )}
+      </main>
     </div>
   );
 }

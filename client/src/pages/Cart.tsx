@@ -11,6 +11,8 @@ import { StoreHeader } from "@/components/legz/StoreHeader";
 import { TeeStage } from "@/components/legz/TeeStage";
 import { Tilt } from "@/components/legz/Tilt";
 import { TrustBar } from "@/components/legz/TrustBar";
+import { customizationSummary } from "./storefront";
+import { SignInCta } from "@/components/legz/SignInCta";
 
 /**
  * Cart (mockup c05). Every amount is integer cents from cart.quote, which
@@ -19,6 +21,9 @@ import { TrustBar } from "@/components/legz/TrustBar";
 export default function Cart() {
   const [, navigate] = useLocation();
   const quote = trpc.cart.quote.useQuery(undefined, { retry: false });
+  const items = trpc.cart.getItems.useQuery(undefined, { retry: false });
+  const status = trpc.owner.storeStatus.useQuery(undefined, { retry: false, staleTime: 60_000 });
+  const customById = new Map((items.data ?? []).map((i: any) => [i.id, customizationSummary(i.customizationData)]));
   const utils = trpc.useUtils();
   const removeItem = trpc.cart.removeItem.useMutation();
   const updateQuantity = trpc.cart.updateQuantity.useMutation();
@@ -60,14 +65,21 @@ export default function Cart() {
       </div>
     );
   } else if (quote.error && !q) {
+    const unauth = (quote.error as any)?.data?.code === "UNAUTHORIZED";
     body = (
       <div className="legz-card mt-8">
-        <ErrorState
-          title="We couldn't load your cart"
-          body="Check your connection and try again. Nothing in your cart has changed."
-          onRetry={() => void quote.refetch()}
-          retrying={quote.isFetching}
-        />
+        {unauth ? (
+          <EmptyState title="Sign in to see your cart"
+            body="Your cart is saved to your account so your size, color and name choices stay put."
+            action={<SignInCta label="Sign in" />} />
+        ) : (
+          <ErrorState
+            title="We couldn't load your cart"
+            body="Check your connection and try again. Nothing in your cart has changed."
+            onRetry={() => void quote.refetch()}
+            retrying={quote.isFetching}
+          />
+        )}
       </div>
     );
   } else if (lines.length === 0) {
@@ -101,6 +113,9 @@ export default function Cart() {
                     <p className="text-sm legz-muted">
                       <MoneyText cents={l.unitCents} /> each
                     </p>
+                    {(customById.get(l.cartItemId) ?? []).length > 0 && (
+                      <p className="text-sm legz-muted">{(customById.get(l.cartItemId) ?? []).join(" · ")}</p>
+                    )}
                     <div className="mt-2 flex items-center gap-2">
                       <div className="legz-qty" role="group" aria-label={"Quantity for " + name}>
                         <button type="button" className="legz-btn legz-btn--ghost legz-btn--icon" aria-label="Decrease quantity" disabled={busy || l.quantity <= 1} onClick={() => void onQuantity(l.cartItemId, l.quantity - 1)}>
@@ -149,6 +164,7 @@ export default function Cart() {
             <MoneyText cents={totals?.totalCents} className="text-[22px] font-bold" />
           </div>
           <p className="text-xs legz-faint">Totals are priced on the server; the order is charged exactly this on Square.</p>
+          {status.data?.turnaround && <p className="text-sm legz-muted">Turnaround: {status.data.turnaround}. Pickup / delivery / shipping is chosen at checkout, before you pay.</p>}
           <button type="button" className="legz-btn legz-btn--primary legz-btn--lg legz-btn--block legz-desktop-only" disabled={!totals} onClick={() => navigate("/checkout")}>
             Checkout
           </button>

@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { ShieldAlert } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { AdminSidebar } from "./AdminSidebar";
+import { SignInCta } from "./SignInCta";
 
 const ADMIN_ROLES = ["management_admin", "super_admin"];
 
@@ -23,8 +24,11 @@ export function OwnerShell({ children }: { children: React.ReactNode }) {
         <div className="legz-card legz-state legz-state--error max-w-md" role="alert">
           <span className="legz-state__icon" aria-hidden="true"><ShieldAlert className="h-6 w-6" /></span>
           <h1 className="legz-h3">Access denied</h1>
-          <p className="legz-muted">Owner tools need a management or super admin account.</p>
-          <Link href="/" className="legz-btn legz-btn--secondary legz-btn--sm">Go to the store</Link>
+          <p className="legz-muted">Owner tools need the store owner account. Sign in with that account, or head back to the store.</p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <SignInCta label="Sign in as owner" />
+            <Link href="/" className="legz-btn legz-btn--secondary">Go to the store</Link>
+          </div>
         </div>
       </main>
     );

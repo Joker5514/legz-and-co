@@ -17,6 +17,7 @@ import Checkout from "./pages/Checkout";
 const AIAssistant = lazy(() => import("./pages/AIAssistant"));
 const ProductCustomizer = lazy(() => import("./pages/ProductCustomizer"));
 const DesignGenerator = lazy(() => import("./pages/DesignGenerator"));
+const DesignStudio = lazy(() => import("./pages/DesignStudio"));
 const LoyaltyDashboard = lazy(() => import("./pages/LoyaltyDashboard"));
 const ProductDetail = lazy(() => import("./pages/ProductDetail"));
 const OrderConfirmation = lazy(() => import("./pages/OrderConfirmation"));
@@ -41,6 +42,10 @@ const AdminMarketplace = lazy(() => import("./pages/admin/Marketplace"));
 const CommandCenter = lazy(() => import("./pages/admin/CommandCenter"));
 const KillSwitches = lazy(() => import("./pages/admin/KillSwitches"));
 const Reviews = lazy(() => import("./pages/Reviews"));
+const OwnerHome = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerHome })));
+const OwnerProducts = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerProducts })));
+const OwnerSwitch = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerSwitch })));
+const OwnerMakeSheet = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerMakeSheet })));
 import ChatWidget from "./components/ChatWidget";
 import DesignChat from "./components/DesignChat";
 
@@ -64,12 +69,15 @@ function Router() {
         <Route path={"/dashboard"} component={CustomerDashboard} />
         <Route path={"/wishlist"} component={Wishlist} />
         <Route path={"/support"} component={SupportCenter} />
+        <Route path={"/help"} component={SupportCenter} />
+        <Route path={"/contact"} component={SupportCenter} />
         <Route path={"/reviews"} component={Reviews} />
 
         {/* Customization & AI */}
         <Route path={"/customize/:productId"} component={ProductCustomizer} />
         <Route path={"/customize"} component={ProductCustomizer} />
         <Route path={"/design-generator"} component={DesignGenerator} />
+        <Route path={"/design-studio"} component={DesignStudio} />
         <Route path={"/ai-assistant"} component={AIAssistant} />
 
         {/* Loyalty & Rewards */}
@@ -77,6 +85,12 @@ function Router() {
         <Route path={"/referral"} component={ReferralPage} />
         <Route path={"/referral/dashboard"} component={ReferralDashboard} />
         <Route path={"/spinner"} component={SpinnerWheelPage} />
+
+        {/* Owner Simple Mode (Heather) */}
+        <Route path={"/owner"} component={OwnerHome} />
+        <Route path={"/owner/products"} component={OwnerProducts} />
+        <Route path={"/owner/switch"} component={OwnerSwitch} />
+        <Route path={"/owner/orders/:orderId"} component={OwnerMakeSheet} />
 
         {/* Admin */}
         <Route path={"/admin/command-center"} component={CommandCenter} />

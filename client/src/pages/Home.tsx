@@ -39,12 +39,12 @@ export default function Home() {
                   Cart
                 </Button>
                 {user?.role === "management_admin" && (
-                  <Button variant="ghost" onClick={() => navigate("/admin/management")}>
+                  <Button variant="ghost" onClick={() => navigate("/owner")}>
                     Admin
                   </Button>
                 )}
                 {user?.role === "super_admin" && (
-                  <Button variant="ghost" onClick={() => navigate("/admin/super")}>
+                  <Button variant="ghost" onClick={() => navigate("/owner")}>
                     Super Admin
                   </Button>
                 )}
@@ -96,16 +96,16 @@ export default function Home() {
             </Card>
             <Card className="p-6">
               <Zap className="w-8 h-8 mb-4 text-primary" />
-              <h3 className="text-xl font-semibold mb-2">Fast Production</h3>
+              <h3 className="text-xl font-semibold mb-2">Made To Order</h3>
               <p className="text-muted-foreground">
-                From order to doorstep in days. Premium quality, every time.
+                Your size, color and name are saved on the order and checked before it's made.
               </p>
             </Card>
             <Card className="p-6">
               <Heart className="w-8 h-8 mb-4 text-primary" />
-              <h3 className="text-xl font-semibold mb-2">Loyalty Rewards</h3>
+              <h3 className="text-xl font-semibold mb-2">Add Your Name</h3>
               <p className="text-muted-foreground">
-                Earn points on every purchase and unlock exclusive rewards.
+                Personalize customizable pieces with a name — required-name checkout means it can't be lost.
               </p>
             </Card>
           </div>
@@ -129,9 +129,13 @@ export default function Home() {
                   className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow"
                   onClick={() => navigate(`/products/${product.id}`)}
                 >
-                  <div className="bg-muted h-48 flex items-center justify-center">
-                    <span className="text-muted-foreground">Product Image</span>
-                  </div>
+                  {product.imageUrl ? (
+                    <img src={product.imageUrl} alt={product.name} className="h-48 w-full object-cover" loading="lazy" />
+                  ) : (
+                    <div className="bg-muted h-48 flex items-center justify-center" aria-hidden="true">
+                      <span className="text-muted-foreground">Legz and Co</span>
+                    </div>
+                  )}
                   <div className="p-4">
                     <h3 className="text-lg font-semibold mb-2">{product.name}</h3>
                     <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
@@ -164,7 +168,7 @@ export default function Home() {
         <div className="container mx-auto px-4 text-center">
           <h2 className="text-3xl font-bold mb-4">Ready to Create?</h2>
           <p className="text-lg mb-8 opacity-90">
-            Join thousands of customers who have created their perfect custom shirts.
+            Pick a design, choose your size and color, and make it yours.
           </p>
           {isAuthenticated ? (
             <Button size="lg" onClick={() => navigate("/products")}>
@@ -185,33 +189,33 @@ export default function Home() {
             <div>
               <h4 className="font-semibold mb-4">Shop</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="#" className="hover:text-foreground">Products</a></li>
-                <li><a href="#" className="hover:text-foreground">Bundles</a></li>
-                <li><a href="#" className="hover:text-foreground">Sale</a></li>
+                <li><a href="/products" className="hover:text-foreground">Products</a></li>
+                <li><a href="/products" className="hover:text-foreground">Shop all</a></li>
+                <li><a href="/reviews" className="hover:text-foreground">Reviews</a></li>
               </ul>
             </div>
             <div>
               <h4 className="font-semibold mb-4">Support</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="#" className="hover:text-foreground">Help Center</a></li>
-                <li><a href="#" className="hover:text-foreground">Contact</a></li>
-                <li><a href="#" className="hover:text-foreground">Shipping</a></li>
+                <li><a href="/support" className="hover:text-foreground">Help Center</a></li>
+                <li><a href="/support" className="hover:text-foreground">Contact</a></li>
+                <li><a href="/support" className="hover:text-foreground">Pickup, delivery &amp; shipping</a></li>
               </ul>
             </div>
             <div>
               <h4 className="font-semibold mb-4">Company</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="#" className="hover:text-foreground">About</a></li>
-                <li><a href="#" className="hover:text-foreground">Blog</a></li>
-                <li><a href="#" className="hover:text-foreground">Careers</a></li>
+                <li><a href="/support" className="hover:text-foreground">About / contact</a></li>
+                <li><a href="/orders" className="hover:text-foreground">My orders</a></li>
+                <li><a href="/cart" className="hover:text-foreground">Cart</a></li>
               </ul>
             </div>
             <div>
               <h4 className="font-semibold mb-4">Legal</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="#" className="hover:text-foreground">Privacy</a></li>
-                <li><a href="#" className="hover:text-foreground">Terms</a></li>
-                <li><a href="#" className="hover:text-foreground">Cookies</a></li>
+                <li><a href="/support" className="hover:text-foreground">Privacy</a></li>
+                <li><a href="/support" className="hover:text-foreground">Terms</a></li>
+                <li><a href="/support" className="hover:text-foreground">Policies</a></li>
               </ul>
             </div>
           </div>
