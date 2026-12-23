@@ -115,6 +115,8 @@ export interface PaymentLinkDeactivationResult {
   paymentLinkId: string | null;
   alreadyGone?: boolean;
   reconciledPaymentId?: string;
+  /** Square confirmed a completed payment, even if no tender payment_id was returned. */
+  squarePaid?: boolean;
   error?: string;
 }
 
@@ -180,7 +182,7 @@ export async function deactivateSquarePaymentLinkForOrder(
             detail: "Square payment link NOT deleted: Square shows completed payment " + paymentId +
               " (reconciled outcome " + outcome + "); deleting would cancel the paid Square order" })
             .catch((err) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: String((err as Error)?.message ?? err).slice(0, 300) })));
-          return { outcome: "skipped", orderId: order.id, paymentLinkId, reconciledPaymentId: paymentId };
+          return { outcome: "skipped", orderId: order.id, paymentLinkId, reconciledPaymentId: paymentId, squarePaid: true };
         }
         await receipt({ kind: "square_payment_link", channel: "square", target: String(order.id), status: "failed",
           providerId: paymentLinkId, actor: "system", relatedType: "order", relatedId: order.id,
@@ -193,7 +195,7 @@ export async function deactivateSquarePaymentLinkForOrder(
           "(deleting would cancel the paid Square order). Review the order and fulfil or refund.",
           "order", order.id)
           .catch((err) => console.error(JSON.stringify({ event: "square_payment_link_notify_failed", orderId: order.id, paymentLinkId, reason, error: String((err as Error)?.message ?? err).slice(0, 300) })));
-        return { outcome: "skipped", orderId: order.id, paymentLinkId, reconciledPaymentId: paymentId };
+        return { outcome: "skipped", orderId: order.id, paymentLinkId, reconciledPaymentId: paymentId, squarePaid: true };
       }
       if (squareOrder.state !== "OPEN" && squareOrder.state !== "CANCELED") {
         throw new Error("Square order state " + (squareOrder.state ?? "unknown") +
@@ -230,7 +232,7 @@ export async function deactivateSquarePaymentLinkForOrder(
 /** Old-link recovery during checkout restart means the order is already paid:
  * the replacement checkout must be aborted, never handed out for a second payment. */
 export function recoveredPaymentDuringCheckout(result: PaymentLinkDeactivationResult): boolean {
-  return !!result.reconciledPaymentId;
+  return !!result.reconciledPaymentId || !!result.squarePaid;
 }
 
 export interface CheckoutLinkConflictOrder {

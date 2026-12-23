@@ -98,7 +98,7 @@ describe("payment link deactivation service", () => {
         addReceiptFn: async (r) => { receipts.push(r); },
         notifyOwnerFn: async (...args: any[]) => { notifications.push(args); return {} as any; } }
     );
-    expect(result).toEqual({ outcome: "skipped", orderId: 9, paymentLinkId: "pl_9", reconciledPaymentId: "pay_9" });
+    expect(result).toEqual({ outcome: "skipped", orderId: 9, paymentLinkId: "pl_9", reconciledPaymentId: "pay_9", squarePaid: true });
     expect(methods).toEqual(["GET", "GET"]); // no DELETE
     expect(receipts[0]).toMatchObject({ kind: "square_payment_link", status: "failed" });
     expect(notifications[0][1]).toContain("was paid");
@@ -130,6 +130,9 @@ describe("payment link deactivation service", () => {
   it("flags old-link payment recovery so checkout restart aborts the replacement link", () => {
     expect(recoveredPaymentDuringCheckout(
       { outcome: "skipped", orderId: 9, paymentLinkId: "pl_old", reconciledPaymentId: "pay_9" })).toBe(true);
+    // COMPLETED with no tender payment_id still aborts the replacement checkout.
+    expect(recoveredPaymentDuringCheckout(
+      { outcome: "skipped", orderId: 9, paymentLinkId: "pl_old", squarePaid: true })).toBe(true);
     expect(recoveredPaymentDuringCheckout(
       { outcome: "deactivated", orderId: 9, paymentLinkId: "pl_old" })).toBe(false);
     expect(recoveredPaymentDuringCheckout(
