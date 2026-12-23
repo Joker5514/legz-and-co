@@ -163,12 +163,13 @@ export async function getProducts(limit = 50, offset = 0) {
   }
 
   try {
-    return await db
+    const rows = await db
       .select()
       .from(products)
       .where(eq(products.status, "active"))
       .limit(limit)
       .offset(offset);
+    return rows.map((p: any) => ({ ...p, imageUrl: p.imageUrl ?? p.squareImageUrl ?? null }));
   } catch (error) {
     console.error("[Database] Failed to get products:", error);
     // Return empty array instead of throwing to allow page to load
@@ -184,7 +185,8 @@ export async function getProductById(id: number) {
   }
 
   try {
-    return await db.select().from(products).where(eq(products.id, id)).limit(1);
+    const rows = await db.select().from(products).where(eq(products.id, id)).limit(1);
+    return rows.map((p: any) => ({ ...p, imageUrl: p.imageUrl ?? p.squareImageUrl ?? null }));
   } catch (error) {
     console.error("[Database] Failed to get product by id:", error);
     return [];
@@ -202,7 +204,7 @@ export async function getProductVariants(productId: number) {
     return await db
       .select()
       .from(productVariants)
-      .where(eq(productVariants.productId, productId));
+      .where(and(eq(productVariants.productId, productId), eq(productVariants.status, "active")));
   } catch (error) {
     console.error("[Database] Failed to get product variants:", error);
     return [];
@@ -342,7 +344,7 @@ export async function priceItems(
         .where(eq(productVariants.id, item.variantId))
         .limit(1);
       const variant = variantRows[0];
-      if (!variant || variant.productId !== item.productId) {
+      if (!variant || variant.productId !== item.productId || (variant.status ?? "active") !== "active") {
         throw new TRPCError({ code: "BAD_REQUEST", message: `Variant ${item.variantId} does not belong to product ${item.productId}` });
       }
       unitCents += toCents(variant.priceModifier);
