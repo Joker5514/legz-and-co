@@ -5,7 +5,7 @@
  * order backwards (C1, C2, H1, H9).
  */
 import { createHash, randomUUID } from "crypto";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { getDb } from "./db";
 import { orders, processedWebhookEvents, heldWebhookEvents, refunds } from "../drizzle/schema";
@@ -448,52 +448,106 @@ export async function holdSquareEvent(db: Db, event: any, rawBody: string): Prom
   }
 }
 
+export type HeldReplayAttempt = {
+  replayed: boolean;
+  outcome?: SquareEventOutcome;
+};
+
+/**
+ * Progress through every outstanding held event in bounded id-cursor batches.
+ * The cursor is the starvation guard: unresolved dead letters at the front of
+ * the queue stay outstanding, but they cannot hide later reconcilable rows
+ * from the same replay call. Each loaded row is attempted at most once.
+ */
+export async function replayHeldEventBatches<T extends { id: number }>(
+  loadBatch: (afterId: number, limit: number) => Promise<T[]>,
+  attempt: (row: T) => Promise<HeldReplayAttempt>,
+  batchSize = 500
+): Promise<{ replayed: number; failed: number; outcomes: Record<string, number>; attempted: number }> {
+  const limit = Math.max(1, Math.min(500, Math.floor(batchSize) || 500));
+  let afterId = 0;
+  let replayed = 0;
+  let failed = 0;
+  let attempted = 0;
+  const outcomes: Record<string, number> = {};
+
+  for (;;) {
+    const batch = await loadBatch(afterId, limit);
+    if (!batch.length) break;
+
+    for (const row of batch) {
+      if (!Number.isSafeInteger(row.id) || row.id <= afterId) {
+        throw new Error("Held-event replay cursor did not advance");
+      }
+      afterId = row.id;
+      attempted++;
+      const result = await attempt(row);
+      if (result.outcome) outcomes[result.outcome] = (outcomes[result.outcome] ?? 0) + 1;
+      if (result.replayed) replayed++;
+      else failed++;
+    }
+
+    if (batch.length < limit) break;
+  }
+
+  return { replayed, failed, outcomes, attempted };
+}
+
 /**
  * C1: replay held events through the same idempotent handler. Dead-letter
  * events (amount_mismatch / order_not_found) replay too, but a replay that
  * still cannot reconcile stays dead_letter and counts as failed — it is
- * never marked replayed/reconciled.
+ * never marked replayed/reconciled. Replay walks the whole outstanding
+ * queue in bounded batches so early dead letters cannot starve later rows.
  */
-export async function replayHeldSquareEvents(deps: SquareEventDeps = {}): Promise<{ replayed: number; failed: number; outcomes: Record<string, number> }> {
+export async function replayHeldSquareEvents(
+  deps: SquareEventDeps & { heldReplayBatchSize?: number } = {}
+): Promise<{ replayed: number; failed: number; outcomes: Record<string, number> }> {
   if (await isPaymentsPaused()) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Payments are still paused; lift the kill switch first" });
   const db = await getDb();
   if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+
   // Failed/dead-letter replays are retried too: processSquareEvent is idempotent per event id.
-  const held = await db.select().from(heldWebhookEvents)
-    .where(inArray(heldWebhookEvents.status, ["held", "failed", SQUARE_DEAD_LETTER_STATUS]))
-    .orderBy(asc(heldWebhookEvents.id)).limit(500);
-  let replayed = 0, failed = 0;
-  const outcomes: Record<string, number> = {};
-  for (const h of held) {
-    try {
-      const outcome = await processSquareEvent(db, JSON.parse(h.payload), deps);
-      outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
-      if (isSquareDeadLetterOutcome(outcome)) {
-        failed++;
+  const result = await replayHeldEventBatches(
+    async (afterId, limit) => db.select().from(heldWebhookEvents)
+      .where(and(
+        gt(heldWebhookEvents.id, afterId),
+        inArray(heldWebhookEvents.status, ["held", "failed", SQUARE_DEAD_LETTER_STATUS])
+      ))
+      .orderBy(asc(heldWebhookEvents.id)).limit(limit),
+    async (h) => {
+      try {
+        const outcome = await processSquareEvent(db, JSON.parse(h.payload), deps);
+        if (isSquareDeadLetterOutcome(outcome)) {
+          await db.update(heldWebhookEvents)
+            .set({ status: SQUARE_DEAD_LETTER_STATUS, replayedAt: null, updatedAt: new Date() })
+            .where(eq(heldWebhookEvents.id, h.id));
+          return { replayed: false, outcome };
+        }
         await db.update(heldWebhookEvents)
-          .set({ status: SQUARE_DEAD_LETTER_STATUS, replayedAt: null, updatedAt: new Date() })
+          .set({ status: "replayed", replayedAt: new Date(), lastError: null })
           .where(eq(heldWebhookEvents.id, h.id));
-      } else {
-        await db.update(heldWebhookEvents).set({ status: "replayed", replayedAt: new Date(), lastError: null }).where(eq(heldWebhookEvents.id, h.id));
-        replayed++;
+        return { replayed: true, outcome };
+      } catch (err) {
+        const replayError = String((err as Error)?.message ?? err).slice(0, 800);
+        await db.update(heldWebhookEvents)
+          .set({ status: h.status === SQUARE_DEAD_LETTER_STATUS ? SQUARE_DEAD_LETTER_STATUS : "failed",
+            lastError: h.status === SQUARE_DEAD_LETTER_STATUS
+              ? JSON.stringify({ reason: deadLetterOutcomeFromRecord(h.lastError), replayError }).slice(0, 1000)
+              : replayError.slice(0, 1000),
+            updatedAt: new Date() })
+          .where(eq(heldWebhookEvents.id, h.id));
+        return { replayed: false };
       }
-    } catch (err) {
-      failed++;
-      const replayError = String((err as Error)?.message ?? err).slice(0, 800);
-      await db.update(heldWebhookEvents)
-        .set({ status: h.status === SQUARE_DEAD_LETTER_STATUS ? SQUARE_DEAD_LETTER_STATUS : "failed",
-          lastError: h.status === SQUARE_DEAD_LETTER_STATUS
-            ? JSON.stringify({ reason: deadLetterOutcomeFromRecord(h.lastError), replayError }).slice(0, 1000)
-            : replayError.slice(0, 1000),
-          updatedAt: new Date() })
-        .where(eq(heldWebhookEvents.id, h.id));
-    }
+    },
+    deps.heldReplayBatchSize
+  );
+
+  if (result.attempted) {
+    await addReceipt({ kind: "square_webhook", channel: "square", status: result.failed ? "failed" : "sent", actor: "owner",
+      detail: "Replayed " + result.replayed + " held event(s), " + result.failed + " failed/dead-letter" }).catch(() => {});
   }
-  if (held.length) {
-    await addReceipt({ kind: "square_webhook", channel: "square", status: failed ? "failed" : "sent", actor: "owner",
-      detail: "Replayed " + replayed + " held event(s), " + failed + " failed/dead-letter" }).catch(() => {});
-  }
-  return { replayed, failed, outcomes };
+  return { replayed: result.replayed, failed: result.failed, outcomes: result.outcomes };
 }
 
 export async function listHeldSquareEvents(limit = 100) {

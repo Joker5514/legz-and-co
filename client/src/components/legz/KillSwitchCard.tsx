@@ -58,7 +58,7 @@ export function KillSwitchCard({ title, description, live, heldCount = 0, onTogg
           {heldCount > 0 && (
             <p className="text-sm legz-muted flex items-center gap-2">
               <History className="h-4 w-4" aria-hidden="true" />
-              <span><span className="legz-num">{heldCount}</span> held {heldCount === 1 ? "event" : "events"} waiting</span>
+              <span><span className="legz-num">{heldCount}</span> payment {heldCount === 1 ? "event" : "events"} needing attention</span>
             </p>
           )}
           {lockedReason && <p className="text-sm legz-faint">{lockedReason}</p>}
@@ -67,8 +67,8 @@ export function KillSwitchCard({ title, description, live, heldCount = 0, onTogg
       <div className="flex gap-3 flex-wrap shrink-0">
         {onReplay && heldCount > 0 && (
           <button type="button" className="legz-btn legz-btn--secondary legz-btn--sm" disabled={busy || !live} onClick={() => setReplaying(true)}
-            title={live ? undefined : "Resume first; held events replay automatically when you do"}>
-            Replay held events…
+            title={live ? undefined : "Resume first; outstanding payment events replay automatically when you do"}>
+            Replay payment events…
           </button>
         )}
         {onToggle && (
@@ -82,7 +82,7 @@ export function KillSwitchCard({ title, description, live, heldCount = 0, onTogg
         onOpenChange={(o) => { if (!o) setPending(null); }}
         onConfirm={() => onToggle?.(!live)} />
       <ConfirmDialog open={replaying} busy={busy}
-        copy={{ title: "Replay " + heldCount + " held " + (heldCount === 1 ? "event" : "events") + "?", body: ["Held Square events are applied now, in order, through the same checks as a live webhook. This can't be undone."], confirmLabel: "Replay now", tone: "primary" }}
+        copy={{ title: "Replay " + heldCount + " payment " + (heldCount === 1 ? "event" : "events") + "?", body: ["Outstanding Square events, including dead letters, are applied now, in order, through the same checks as a live webhook. This can't be undone."], confirmLabel: "Replay now", tone: "primary" }}
         onOpenChange={setReplaying}
         onConfirm={() => onReplay?.()} />
     </section>

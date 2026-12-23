@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { badgeLabel, badgeText, isNavActive, navCounts, OWNER_NAV, MORE_NAV, splitHref } from "./adminNav";
-import { aiConfirm, autoConfirm, paymentsConfirm, pendingHeld, PAUSED_SHOPPER_MESSAGE } from "./killSwitchCopy";
+import { aiConfirm, autoConfirm, heldEventStatusLabel, paymentsConfirm, pendingHeld, PAUSED_SHOPPER_MESSAGE } from "./killSwitchCopy";
 import { buildDecisions, channelLabel, decisionCount, greeting, needsYouLine } from "./decisions";
 import { centsToInput, parseRefundAmount, pendingRefundCents } from "./refund";
-import { ORDER_TABS, rowAction, tabCount } from "./orderTabs";
+import { cancelOrderConfirmBody, canCancelOrder, ORDER_TABS, rowAction, tabCount } from "./orderTabs";
 import { KillSwitchCard } from "./KillSwitchCard";
 
 const text = (html: string) => html.replace(/<[^>]+>/g, "");
@@ -52,8 +52,8 @@ describe("kill switch copy", () => {
     expect(c.body.join(" ")).toMatch(/stored, not applied/);
   });
   it("resuming payments says how many held events replay", () => {
-    expect(paymentsConfirm(true, 2).body.join(" ")).toContain("2 held payment events replay automatically");
-    expect(paymentsConfirm(true, 1).body.join(" ")).toContain("1 held payment event replays");
+    expect(paymentsConfirm(true, 2).body.join(" ")).toContain("2 payment events needing attention replay automatically");
+    expect(paymentsConfirm(true, 1).body.join(" ")).toContain("1 payment event needing attention replays");
     expect(paymentsConfirm(true, 0).body.join(" ")).toContain("No payment events");
   });
   it("resuming AI names every AUTO channel", () => {
@@ -62,9 +62,12 @@ describe("kill switch copy", () => {
     expect(aiConfirm(false).tone).toBe("danger");
     expect(autoConfirm("Email").title).toBe("Switch Email to AUTO?");
   });
-  it("treats held and failed events as pending", () => {
-    expect(pendingHeld([{ status: "held" }, { status: "failed" }, { status: "replayed" }]).length).toBe(2);
+  it("treats held, failed, and dead-letter events as pending, never replayed history", () => {
+    expect(pendingHeld([{ status: "held" }, { status: "failed" }, { status: "dead_letter" }, { status: "replayed" }]).length).toBe(3);
+    expect(pendingHeld([{ status: "dead_letter" }]).length).toBe(1);
     expect(pendingHeld(undefined)).toEqual([]);
+    expect(heldEventStatusLabel("dead_letter")).toBe("Dead letter — needs reconciliation");
+    expect(heldEventStatusLabel("held")).toBe("Held");
   });
 });
 
@@ -78,8 +81,11 @@ describe("KillSwitchCard", () => {
     const paused = renderToStaticMarkup(<KillSwitchCard title="Payments" live={false} heldCount={2} onToggle={() => {}} onReplay={() => {}} lockedReason="Paused by env" />);
     expect(text(paused)).toContain("PAUSED");
     expect(paused).toContain("legz-kill--paused");
-    expect(text(paused)).toContain("2 held events waiting");
+    expect(text(paused)).toContain("2 payment events needing attention");
     expect(text(paused)).toContain("Paused by env");
+    const deadLetterOnly = renderToStaticMarkup(<KillSwitchCard title="Payments" live heldCount={pendingHeld([{ status: "dead_letter" }]).length} onToggle={() => {}} onReplay={() => {}} />);
+    expect(text(deadLetterOnly)).toContain("1 payment event needing attention");
+    expect(text(deadLetterOnly)).toContain("Replay payment events");
   });
 });
 
@@ -166,5 +172,19 @@ describe("order tabs", () => {
     expect(rowAction({ status: "shipped", paymentStatus: "paid" }).label).toBe("Mark delivered");
     expect(rowAction({ status: "delivered", paymentStatus: "partially_refunded" }).label).toBe("Refund rest");
     expect(rowAction({ status: "pending", paymentStatus: "awaiting_payment" }).label).toBe("View");
+  });
+  it("offers cancel for every backend-cancellable unpaid state", () => {
+    expect(canCancelOrder({ status: "pending", paymentStatus: null })).toBe(true);
+    expect(canCancelOrder({ status: "pending", paymentStatus: "unpaid" })).toBe(true);
+    expect(canCancelOrder({ status: "pending", paymentStatus: "awaiting_payment" })).toBe(true);
+    expect(canCancelOrder({ status: "confirmed", paymentStatus: "awaiting_payment" })).toBe(true);
+    expect(canCancelOrder({ status: "processing", paymentStatus: null })).toBe(true);
+    expect(canCancelOrder({ status: "shipped", paymentStatus: "awaiting_payment" })).toBe(false);
+    expect(canCancelOrder({ status: "delivered", paymentStatus: "unpaid" })).toBe(false);
+    expect(canCancelOrder({ status: "cancelled", paymentStatus: "unpaid" })).toBe(false);
+    expect(canCancelOrder({ status: "pending", paymentStatus: "paid" })).toBe(false);
+    expect(canCancelOrder({ status: "pending", paymentStatus: "partially_refunded" })).toBe(false);
+    expect(cancelOrderConfirmBody({ paymentStatus: "awaiting_payment" }).join(" ")).toContain("payment link will be deactivated");
+    expect(cancelOrderConfirmBody({ paymentStatus: null }).join(" ")).not.toContain("payment link");
   });
 });

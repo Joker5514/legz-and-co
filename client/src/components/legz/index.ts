@@ -19,7 +19,7 @@ export { AdminSidebar } from "./AdminSidebar";
 export { OwnerShell } from "./OwnerShell";
 export { ConfirmDialog, useConfirm } from "./ConfirmDialog";
 export { OWNER_NAV, MORE_NAV, isNavActive, navCounts, badgeText } from "./adminNav";
-export { paymentsConfirm, aiConfirm, autoConfirm, pendingHeld } from "./killSwitchCopy";
+export { paymentsConfirm, aiConfirm, autoConfirm, pendingHeld, heldEventStatusLabel } from "./killSwitchCopy";
 export { buildDecisions, decisionCount, greeting, needsYouLine, channelLabel } from "./decisions";
 export { parseRefundAmount, pendingRefundCents, centsToInput } from "./refund";
 export { ORDER_TABS, rowAction, tabCount } from "./orderTabs";

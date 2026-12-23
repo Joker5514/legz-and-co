@@ -29,3 +29,27 @@ export function rowAction(o: { status?: string | null; paymentStatus?: string | 
     default: return { label: "View", primary: false };
   }
 }
+
+/**
+ * Mirror server canTransitionOrderStatus(..., "cancelled"): cancellation is
+ * available before shipping only while no money is held. Legacy NULL payment
+ * status means unpaid, and awaiting_payment has a live Square link that the
+ * server deactivates after cancellation.
+ */
+export function canCancelOrder(o: { status?: string | null; paymentStatus?: string | null }): boolean {
+  const status = o.status ?? "pending";
+  const pay = o.paymentStatus ?? "unpaid";
+  return ["pending", "confirmed", "processing"].includes(status)
+    && (pay === "unpaid" || pay === "awaiting_payment");
+}
+
+export function cancelOrderConfirmBody(o: {
+  paymentStatus?: string | null;
+  squarePaymentLinkId?: string | null;
+}): string[] {
+  const body = ["The order closes for good and can't be reopened. No payment was taken on it."];
+  if ((o.paymentStatus ?? "unpaid") === "awaiting_payment" || o.squarePaymentLinkId) {
+    body.push("Its Square payment link will be deactivated so it can't be paid after cancellation.");
+  }
+  return body;
+}

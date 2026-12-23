@@ -3,6 +3,7 @@ import {
   buildSquareDeadLetter,
   deactivateSquarePaymentLinkForOrder,
   isSquareDeadLetterOutcome,
+  replayHeldEventBatches,
   squareDeadLetterEventId,
   SQUARE_DEAD_LETTER_STATUS,
 } from "./payments";
@@ -80,5 +81,45 @@ describe("Square dead-letter records", () => {
     const event = { type: "payment.updated", data: { object: { payment: { id: "pay_1" } } } };
     expect(squareDeadLetterEventId(event)).toBe(squareDeadLetterEventId({ ...event }));
     expect(squareDeadLetterEventId(event)).toMatch(/^sha256:[0-9a-f]{64}$/);
+  });
+});
+
+describe("held-event replay batches", () => {
+  it("progresses past more than one batch of unresolved dead letters", async () => {
+    const rows = Array.from({ length: 1205 }, (_, i) => ({ id: i + 1 }));
+    const cursors: number[] = [];
+    const attempted: number[] = [];
+
+    const result = await replayHeldEventBatches(
+      async (afterId, limit) => {
+        cursors.push(afterId);
+        return rows.filter((row) => row.id > afterId).slice(0, limit);
+      },
+      async (row) => {
+        attempted.push(row.id);
+        return row.id <= 1000
+          ? { replayed: false, outcome: "order_not_found" as const }
+          : { replayed: true, outcome: "marked_paid" as const };
+      },
+      500
+    );
+
+    expect(cursors).toEqual([0, 500, 1000]);
+    expect(attempted).toEqual(rows.map((row) => row.id));
+    expect(new Set(attempted).size).toBe(rows.length);
+    expect(result).toEqual({
+      replayed: 205,
+      failed: 1000,
+      outcomes: { order_not_found: 1000, marked_paid: 205 },
+      attempted: 1205,
+    });
+  });
+
+  it("fails instead of looping when a batch loader does not advance the cursor", async () => {
+    await expect(replayHeldEventBatches(
+      async () => [{ id: 1 }, { id: 1 }],
+      async () => ({ replayed: true }),
+      2
+    )).rejects.toThrow(/cursor did not advance/);
   });
 });

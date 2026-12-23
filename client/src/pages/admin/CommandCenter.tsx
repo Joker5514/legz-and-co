@@ -14,7 +14,7 @@ import { Tilt } from "@/components/legz/Tilt";
 import { useConfirm } from "@/components/legz/ConfirmDialog";
 import { decimalToCents } from "@/components/legz/money";
 import { normalizeMode } from "@/components/legz/modes";
-import { autoConfirm, paymentsConfirm } from "@/components/legz/killSwitchCopy";
+import { autoConfirm, paymentsConfirm, pendingHeld } from "@/components/legz/killSwitchCopy";
 import { buildDecisions, channelLabel, decisionCount, greeting, needsYouLine, type DecisionKind } from "@/components/legz/decisions";
 import { scrollToHash, useLocationHash } from "@/components/legz/useLocationHash";
 import { cn } from "@/lib/utils";
@@ -53,7 +53,7 @@ function CommandCenterBody() {
     onSuccess: (r) => { toast.success("Replayed " + r.replayed + " event(s)" + (r.failed ? ", " + r.failed + " failed" : "")); held.refetch(); refresh(); },
     onError: (e) => toast.error(e.message),
   });
-  const pendingHeld = (held.data ?? []).filter((h) => h.status === "held" || h.status === "failed");
+  const pendingHeldEvents = pendingHeld(held.data);
   const approve = trpc.ops.inboxApprove.useMutation({ onSuccess: refresh });
   const dismiss = trpc.ops.inboxDismiss.useMutation({ onSuccess: refresh });
   const ticketUpdate = trpc.ops.ticketUpdate.useMutation({ onSuccess: refresh });
@@ -112,10 +112,10 @@ function CommandCenterBody() {
       <Reveal i={1} solid>
         <KillSwitchCard level={2} title="Payments" live={!data.paymentsPaused} busy={updateSettings.isPending || replayHeld.isPending}
           description={data.paymentsPaused ? "Checkout records orders without charging. Square events are held for replay." : "Square checkout is accepting orders."}
-          heldCount={pendingHeld.length}
+          heldCount={pendingHeldEvents.length}
           lockedReason={envLocked ? "Paused by the hosting environment (PAYMENTS_KILL_SWITCH)." : undefined}
           toggleLabel={(live) => (live ? "Pause payments" : "Resume payments")}
-          confirmToggle={(next) => paymentsConfirm(next, pendingHeld.length)}
+          confirmToggle={(next) => paymentsConfirm(next, pendingHeldEvents.length)}
           onToggle={(next) => updateSettings.mutate({ paymentsKillSwitch: !next })}
           onReplay={() => replayHeld.mutate({ confirm: true })} />
       </Reveal>
