@@ -3,6 +3,7 @@ import { isAuthError } from "./authError";
 import { isFaithProduct, isProfanityProduct, productPriceCents, visibleInGallery } from "./catalog";
 import { personalizationPayload, personalizationText } from "./personalization";
 import { EMPTY_CONTACT, validateContact } from "../pages/contactValidation";
+import { orderItemLabel } from "./orderItemLabel";
 import { BRAND } from "@shared/brand";
 
 describe("brand spelling", () => {
@@ -39,6 +40,16 @@ describe("catalogue galleries", () => {
   });
   it("prices from catalogue decimals, not invented amounts", () => {
     expect(productPriceCents(faith, "2.00")).toBe(2600);
+  });
+});
+
+describe("order item labels", () => {
+  it("shows catalogue name, colour and size without raw ids", () => {
+    expect(orderItemLabel({ productName: "Crown graphic tee", color: "Black", size: "M", quantity: 1 })).toBe("Crown graphic tee · Black / M × 1");
+  });
+  it("falls back to a neutral label when the lookup fails", () => {
+    expect(orderItemLabel({ productName: null, quantity: 2 })).toBe("Item × 2");
+    expect(orderItemLabel({ quantity: 1 })).not.toMatch(/Product #/);
   });
 });
 

@@ -455,7 +455,7 @@
   @media (max-width: 639px) {
     .legz-stickybar { display: flex; position: fixed; inset: auto 0 0 0; z-index: 30; gap: 12px; align-items: center;
       padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: oklch(0.145 0.005 85.9 / 96%); border-top: 1px solid var(--line-700); }
-    .legz-has-sticky { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
+    .legz-has-sticky { padding-bottom: calc(128px + env(safe-area-inset-bottom)); }
     .legz-desktop-only { display: none !important; }
   }
 
@@ -474,6 +474,11 @@
   body:has(.legz-stickybar) [data-legz-float] { bottom: calc(88px + env(safe-area-inset-bottom)); }
   body:has(.legz-scope) { padding-bottom: 88px; }
   body:has(.legz-scope) [data-legz-float] { display: none; }
+}
+/* Unlayered so sticky clearance beats the main pb-16 utility. */
+@media (max-width: 639px) {
+  main.legz-has-sticky { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+  body:has(.legz-stickybar) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
 
 @keyframes legz-rise { from { opacity: 0; transform: translate3d(0, 18px, 0); } to { opacity: 1; transform: none; } }

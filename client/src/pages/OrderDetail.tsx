@@ -4,6 +4,7 @@ import { trpc } from "@/lib/trpc";
 import { useRoute, useLocation } from "wouter";
 import { Loader2, Truck } from "lucide-react";
 import { ResumePaymentButton, canResumePayment } from "@/components/ResumePaymentButton";
+import { OrderItemSummary } from "@/components/legz/OrderItemSummary";
 
 export default function OrderDetail() {
   const [match, params] = useRoute("/orders/:id");
@@ -86,8 +87,7 @@ export default function OrderDetail() {
                       <span className="text-xs text-muted-foreground">Image</span>
                     </div>
                     <div className="flex-1">
-                      <p className="font-semibold">Product {item.productId}</p>
-                      <p className="text-sm text-muted-foreground">Quantity: {item.quantity}</p>
+                      <p className="font-semibold"><OrderItemSummary item={item} /></p>
                       <p className="font-semibold mt-2">${formatPrice(item.totalPrice)}</p>
                     </div>
                   </div>

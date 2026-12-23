@@ -14,7 +14,7 @@ import { StoreLayout } from "@/components/legz/StoreLayout";
 import { TeeStage } from "@/components/legz/TeeStage";
 import { Tilt } from "@/components/legz/Tilt";
 import { isAuthError } from "@/lib/authError";
-import { personalizationText } from "@/lib/personalization";
+import { OrderItemSummary } from "@/components/legz/OrderItemSummary";
 import { paymentView, progressSteps } from "./orderConfirmationState";
 
 const ICONS = { check: CheckCircle2, hourglass: Hourglass, circle: Circle, x: XCircle, refund: RotateCcw };
@@ -110,18 +110,12 @@ export default function OrderConfirmation() {
           <Reveal i={2} as="section" className="legz-card mt-5" aria-labelledby="items-h">
             <h2 id="items-h" className="legz-h3">What you ordered</h2>
             <ul className="mt-3 flex flex-col gap-3">
-              {o.items.map((item: any) => {
-                const custom = personalizationText(item.customizationData);
-                return (
+              {o.items.map((item: any) => (
                   <li key={item.id} className="flex justify-between gap-3 text-sm">
-                    <span>
-                      {"Product #" + item.productId + " × " + item.quantity}
-                      {custom && <span className="block legz-muted">Personalization: {custom}</span>}
-                    </span>
+                    <OrderItemSummary item={item} />
                     <MoneyText cents={decimalToCents(item.totalPrice)} />
                   </li>
-                );
-              })}
+              ))}
             </ul>
             <p className="legz-muted mt-3 text-sm">Fulfillment: shipping to the address saved on this order.</p>
           </Reveal>
