@@ -9,6 +9,7 @@ import {
   isDemoCheckoutNoOpSuccess,
   isKnownOrderPaymentLink,
   squareDeadLetterEventId,
+  recoveredPaymentDuringCheckout,
   SQUARE_DEAD_LETTER_STATUS,
 } from "./payments";
 
@@ -121,6 +122,18 @@ describe("payment link deactivation service", () => {
     expect(methods).toEqual(["GET"]); // lookup failed; DELETE never attempted
     expect(receipts[0]).toMatchObject({ kind: "square_payment_link", status: "failed" });
     expect(notifications).toHaveLength(1);
+    // Preflight failure must never direct the owner to blindly delete.
+    expect(notifications[0][2]).toContain("Do not delete it manually");
+    expect(notifications[0][2]).not.toContain("deactivate it in Square or retry");
+  });
+
+  it("flags old-link payment recovery so checkout restart aborts the replacement link", () => {
+    expect(recoveredPaymentDuringCheckout(
+      { outcome: "skipped", orderId: 9, paymentLinkId: "pl_old", reconciledPaymentId: "pay_9" })).toBe(true);
+    expect(recoveredPaymentDuringCheckout(
+      { outcome: "deactivated", orderId: 9, paymentLinkId: "pl_old" })).toBe(false);
+    expect(recoveredPaymentDuringCheckout(
+      { outcome: "failed", orderId: 9, paymentLinkId: "pl_old", error: "503" })).toBe(false);
   });
 });
 

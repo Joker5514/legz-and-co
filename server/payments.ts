@@ -142,6 +142,7 @@ export async function deactivateSquarePaymentLinkForOrder(
   const notify = deps.notifyOwnerFn ?? notifyOwner;
   const reasonLabel = reason === "owner_retry" ? "settled (owner retry)"
     : reason === "superseded" ? "still open (checkout restarted with a new link)" : reason;
+  let phase: "reconcile" | "delete" = "reconcile";
   try {
     // Reconcile Square FIRST. Local state can lag a completed payment whose
     // webhook is delayed: deleting that link would cancel the paid Square
@@ -199,6 +200,7 @@ export async function deactivateSquarePaymentLinkForOrder(
           " is not confirmed unpaid; link not deleted");
       }
     }
+    phase = "delete";
     const result = linkState.alreadyGone
       ? { paymentLinkId, alreadyGone: true }
       : await deleteSquarePaymentLink({ paymentLinkId, env: deps.env, fetchFn: deps.fetchFn });
@@ -216,11 +218,19 @@ export async function deactivateSquarePaymentLinkForOrder(
       .catch((receiptErr) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: String((receiptErr as Error)?.message ?? receiptErr).slice(0, 300) })));
     await notify("payments", "Square payment link still live for order #" + order.id,
       "Order #" + order.id + " is " + reasonLabel + ", but deactivating its Square payment link (" + paymentLinkId + ") failed: " + error +
-      ". The link may still be reusable; deactivate it in Square or retry from the owner tools.",
+      (phase === "reconcile"
+        ? ". Square payment state could not be confirmed, so the link was NOT deleted. Do not delete it manually until the payment state is confirmed — retry from the owner tools or reconcile in Square first, because deleting a paid checkout cancels its Square order."
+        : ". The link may still be reusable; deactivate it in Square or retry from the owner tools."),
       "order", order.id)
       .catch((notifyErr) => console.error(JSON.stringify({ event: "square_payment_link_notify_failed", orderId: order.id, paymentLinkId, reason, error: String((notifyErr as Error)?.message ?? notifyErr).slice(0, 300) })));
     return { outcome: "failed", orderId: order.id, paymentLinkId, error };
   }
+}
+
+/** Old-link recovery during checkout restart means the order is already paid:
+ * the replacement checkout must be aborted, never handed out for a second payment. */
+export function recoveredPaymentDuringCheckout(result: PaymentLinkDeactivationResult): boolean {
+  return !!result.reconciledPaymentId;
 }
 
 export interface CheckoutLinkConflictOrder {
