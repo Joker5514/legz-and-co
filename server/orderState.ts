@@ -1,9 +1,10 @@
 /**
  * Order / payment state machine (C2, H2, H1).
  *
- * Pure functions only, so they are unit-tested without a database and the
- * same rules guard the Square webhook, checkout, refunds and admin updates.
+ * The state rules are unit-tested without a database and the same rules guard
+ * the Square webhook, checkout, refunds and admin updates.
  */
+import { inArray, isNull, or } from "drizzle-orm";
 
 export const ORDER_STATUSES = [
   "pending",
@@ -28,6 +29,20 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 /** Payment statuses from which a completed Square payment may mark an order paid. */
 export const PAYABLE_PAYMENT_STATUSES: PaymentStatus[] = ["unpaid", "awaiting_payment"];
 
+/**
+ * Legacy pending orders may have paymentStatus NULL. Everywhere in the state
+ * machine NULL means unpaid, so SQL guards must use IS NULL explicitly:
+ * `paymentStatus IN (...)` never matches NULL.
+ */
+export function isPayablePaymentStatus(status: string | null | undefined): boolean {
+  return status == null || PAYABLE_PAYMENT_STATUSES.includes(status as PaymentStatus);
+}
+
+/** Drizzle predicate matching payable payment statuses, including legacy NULL. */
+export function payablePaymentStatusPredicate(column: any) {
+  return or(isNull(column), inArray(column, PAYABLE_PAYMENT_STATUSES));
+}
+
 /** Forward-only fulfilment ladder. cancelled/refunded are terminal. */
 const FULFILMENT_RANK: Record<string, number> = {
   pending: 0,
@@ -48,15 +63,14 @@ export function canStartCheckout(order: OrderLike): { ok: boolean; reason?: stri
   const status = order.status ?? "pending";
   const pay = order.paymentStatus ?? "unpaid";
   if (status !== "pending") return { ok: false, reason: "Order is " + status + "; checkout is only available for pending orders" };
-  if (!PAYABLE_PAYMENT_STATUSES.includes(pay as PaymentStatus))
+  if (!isPayablePaymentStatus(order.paymentStatus))
     return { ok: false, reason: "Order payment is " + pay + "; checkout is not available" };
   return { ok: true };
 }
 
 /** A completed payment may mark the order paid only from pending/unpaid (C2). */
 export function canMarkPaid(order: OrderLike): boolean {
-  return (order.status ?? "pending") === "pending" &&
-    PAYABLE_PAYMENT_STATUSES.includes((order.paymentStatus ?? "unpaid") as PaymentStatus);
+  return (order.status ?? "pending") === "pending" && isPayablePaymentStatus(order.paymentStatus);
 }
 
 /**

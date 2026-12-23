@@ -248,6 +248,14 @@ describe("H2: closed orders cannot go back through checkout", () => {
     expect(res.mode).toBe("demo");
     expect((await getOrder(order.id)).paymentStatus).toBe("unpaid");
   });
+
+  it("lets a legacy pending order with paymentStatus NULL check out", async () => {
+    const order = await placeOrder();
+    await db.update(orders).set({ paymentStatus: null }).where(eq(orders.id, order.id));
+    const res = await asCustomer().payment.createCheckout({ orderId: order.id });
+    expect(res.mode).toBe("demo");
+    expect((await getOrder(order.id)).paymentStatus).toBe("unpaid");
+  });
 });
 
 describe("H1: refunds - remainder, completion-driven status, unique idempotency", () => {

@@ -2,19 +2,37 @@ import { describe, expect, it } from "vitest";
 import {
   canStartCheckout, canMarkPaid, canTransitionOrderStatus, deriveRefundState,
   refundableRemainder, mapSquareRefundStatus, canUpdateRefundStatus,
+  isPayablePaymentStatus, payablePaymentStatusPredicate,
 } from "./orderState";
+import { orders } from "../drizzle/schema";
 
 describe("order state machine (C2/H2)", () => {
   it("allows checkout only for pending + unpaid/awaiting orders (H2)", () => {
     expect(canStartCheckout({ status: "pending", paymentStatus: "unpaid" }).ok).toBe(true);
     expect(canStartCheckout({ status: "pending", paymentStatus: "awaiting_payment" }).ok).toBe(true);
+    // Legacy rows can have paymentStatus NULL; NULL means unpaid.
+    expect(canStartCheckout({ status: "pending", paymentStatus: null }).ok).toBe(true);
     expect(canStartCheckout({ status: "refunded", paymentStatus: "refunded" }).ok).toBe(false);
     expect(canStartCheckout({ status: "cancelled", paymentStatus: "unpaid" }).ok).toBe(false);
     expect(canStartCheckout({ status: "confirmed", paymentStatus: "paid" }).ok).toBe(false);
     expect(canStartCheckout({ status: "pending", paymentStatus: "partially_refunded" }).ok).toBe(false);
   });
 
+  it("treats NULL, unpaid and awaiting_payment as payable - and nothing else", () => {
+    expect(isPayablePaymentStatus(null)).toBe(true);
+    expect(isPayablePaymentStatus(undefined)).toBe(true);
+    expect(isPayablePaymentStatus("unpaid")).toBe(true);
+    expect(isPayablePaymentStatus("awaiting_payment")).toBe(true);
+    expect(isPayablePaymentStatus("paid")).toBe(false);
+    expect(isPayablePaymentStatus("partially_refunded")).toBe(false);
+    expect(isPayablePaymentStatus("refunded")).toBe(false);
+    // The SQL predicate must exist for conditional updates; `IN (...)` alone
+    // would exclude NULL, so the helper adds an explicit IS NULL branch.
+    expect(payablePaymentStatusPredicate(orders.paymentStatus)).toBeTruthy();
+  });
+
   it("marks paid only from pending/unpaid - never from shipped or refunded (C2)", () => {
+    expect(canMarkPaid({ status: "pending", paymentStatus: null })).toBe(true);
     expect(canMarkPaid({ status: "pending", paymentStatus: "awaiting_payment" })).toBe(true);
     expect(canMarkPaid({ status: "shipped", paymentStatus: "paid" })).toBe(false);
     expect(canMarkPaid({ status: "refunded", paymentStatus: "refunded" })).toBe(false);

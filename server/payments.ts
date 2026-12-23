@@ -14,7 +14,7 @@ import { squareBaseUrl, SQUARE_VERSION, createSquareRefund, deleteSquarePaymentL
 import { getSettings, addReceipt, notifyOwner } from "./opsStore";
 import { paymentsKillSwitchEnv, type ReceiptInput } from "./phase4";
 import {
-  PAYABLE_PAYMENT_STATUSES,
+  payablePaymentStatusPredicate,
   canMarkPaid,
   deriveRefundState,
   refundableRemainder,
@@ -300,7 +300,7 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
           .update(orders)
           .set({ status: "confirmed", paymentProvider: "square", paymentStatus: "paid", squarePaymentId: payment.id,
             squareOrderId: payment.order_id, paidAt: new Date(), updatedAt: new Date() })
-          .where(and(eq(orders.id, order.id), eq(orders.status, "pending"), inArray(orders.paymentStatus, PAYABLE_PAYMENT_STATUSES)));
+          .where(and(eq(orders.id, order.id), eq(orders.status, "pending"), payablePaymentStatusPredicate(orders.paymentStatus)));
         const affected = Number(res?.[0]?.affectedRows ?? res?.affectedRows ?? 0);
         if (affected === 0) {
           // Row is locked FOR UPDATE, so this only happens if canMarkPaid and the SQL guard ever disagree.

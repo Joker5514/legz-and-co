@@ -3,12 +3,12 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { getDb, getOrCreateCustomer, getOrderItems, priceItems } from "../db";
 import { orders } from "../../drizzle/schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { resolvePaymentMode, toCents, computeTotals } from "../pricing";
 import { addReceipt } from "../opsStore";
 import { PAYMENTS_PAUSED_MESSAGE } from "../phase4";
 import { createSquarePaymentLink } from "../square";
-import { canStartCheckout, PAYABLE_PAYMENT_STATUSES } from "../orderState";
+import { canStartCheckout, payablePaymentStatusPredicate } from "../orderState";
 import { deactivateSquarePaymentLinkForOrder, isPaymentsPaused, requestRefund, replayHeldSquareEvents, listHeldSquareEvents } from "../payments";
 
 /**
@@ -56,7 +56,7 @@ export const paymentRouter = router({
           .update(orders)
           .set({ paymentProvider: "demo", paymentStatus: "unpaid", updatedAt: new Date() })
           .where(and(eq(orders.id, order.id), eq(orders.status, "pending"),
-            inArray(orders.paymentStatus, PAYABLE_PAYMENT_STATUSES)));
+            payablePaymentStatusPredicate(orders.paymentStatus)));
         if (Number(demoRes?.[0]?.affectedRows ?? demoRes?.affectedRows ?? 0) === 0) {
           throw new TRPCError({ code: "CONFLICT", message: "Order changed; reload and try again" });
         }
@@ -114,7 +114,7 @@ export const paymentRouter = router({
           updatedAt: new Date(),
         })
         .where(and(eq(orders.id, order.id), eq(orders.status, "pending"),
-          inArray(orders.paymentStatus, PAYABLE_PAYMENT_STATUSES)));
+          payablePaymentStatusPredicate(orders.paymentStatus)));
       if (Number(linkRes?.[0]?.affectedRows ?? linkRes?.affectedRows ?? 0) === 0) {
         await deactivateSquarePaymentLinkForOrder(
           { id: order.id, squarePaymentLinkId: link.paymentLinkId }, "superseded");
