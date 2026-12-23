@@ -6,6 +6,8 @@
 
 > Dec 12, 2026: rebranded from Vibe / Royal Press Pod to **Legz and Co**, critical commerce/security fixes applied, payments moved to **Square** (demo mode until credentials are set). See `docs/legz-and-co.md`.
 
+> **Source of truth:** read [`docs/LEGZ_SOURCE_OF_TRUTH.md`](docs/LEGZ_SOURCE_OF_TRUTH.md) first — the implemented plan, architecture, money rules, and anti-drift rules for every AI and human on this repo.
+
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61dafb?logo=react)](https://react.dev/)
 [![tRPC](https://img.shields.io/badge/tRPC-11-398ccb?logo=trpc)](https://trpc.io/)
