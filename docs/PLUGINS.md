@@ -1,0 +1,93 @@
+# Legz & Co — Modular Plugin Architecture
+
+Steer (Randy, Dec 23 2026): break Legz into pieces, get the core site running
+first, then plug-ins. **Core must run with every plugin OFF.**
+
+## Core vs plugin boundary
+
+**Core (modular monolith, always on):** storefront, catalog, cart/checkout,
+orders, Owner Simple, Square payments. Core routes never import plugin
+adapters; the only bridge is `server/routers/plugins.ts`.
+
+**Plugins (replaceable adapters, OFF by default):**
+
+| Plugin id | Primary provider | Fallback | AUTO scope |
+|---|---|---|---|
+| `design_studio` | Ideogram (slogan / transparent PNG) | Recraft (vector) | Generate previews only; save needs spelling QA + customer action |
+| `customer_service` | Crisp (if SMS mandatory) | Tidio (lean, no SMS), internal | FAQ only; money/refund/complaint/order-change → human handoff |
+| `suppliers` | Jiffy | S&S Activewear, SanMar (trade), Printify/Printful (POD fallback) | Price/COGS lookup only; never places orders |
+| `ai_calls` | Retell voice runtime on a **Twilio-owned number** | TwiML → shop cell → voicemail + SMS | FAQ, order status, SMS Square link, warm transfer; never card by voice |
+| `outreach_social_ads` | Zernio | Buffer | Schedules already-approved drafts only; draft-approval gate always |
+
+Contracts live in `shared/plugins.ts`; registry/gates in
+`server/plugins/registry.ts`; adapter interfaces + stubs in
+`server/plugins/adapters.ts`. No vendor SDK is hard-wired into core. We do
+**not** build our own telephony stack now — third-party voice runtime,
+Randy-owned orchestration/data/contracts, so the provider can be swapped
+(the public number stays Twilio-owned, not Retell's).
+
+## Modes and gates
+
+- `OFF` (fail-closed default) → `DRAFT` (human approves every output) →
+  `AUTO` (narrow scope above).
+- Modes persist as JSON in `systemSettings` key `plugin_settings` (same
+  pattern as `ops_settings` / `owner_store_settings`). Missing/corrupt row,
+  or no DB, collapses to all-OFF.
+- A plugin cannot leave OFF until its provider env vars are present
+  (presence check only; values never leave the server or appear in status).
+- `plugins.status` / `plugins.setMode` are **admin-only**.
+- Stubs throw `PRECONDITION_FAILED` with an explicit reason (off /
+  not-configured / not-connected). They never return fake previews, replies,
+  prices, posts or success.
+
+## Data ownership
+
+Randy owns: plugin modes, customer/order/ticket records, design requests +
+personalization (`customizationData` on the cart line), call-event records,
+outreach drafts + approvals, COGS inputs. Providers hold only what their
+runtime needs; provider ids are stored as opaque references. Swapping a
+provider = new adapter implementing the same interface + env change; core
+and stored data do not change.
+
+## Per-plugin contracts
+
+- **Customer service:** inbound message → plan (`draft_reply` in DRAFT,
+  `auto_faq` in AUTO, `human_handoff` on money/refund/complaint/
+  order-change triggers, linked to a core support ticket). Pilot DRAFT for
+  ~2 weeks, then AUTO for FAQs only.
+- **Suppliers:** blank/DTF catalog search shape; COGS calculator
+  (blank + print + packaging + fees, margin at retail). Static provider
+  records are labelled estimates, never live prices. No purchases/accounts.
+- **Design studio:** text-bar prompt + exact words + style/size/color/
+  placement (`/design-studio`). Preview contract
+  `{imageUrl, transparentPngUrl, spellingReadback, qaStatus}`. Spelling
+  read-back must match the exact text or save-to-cart is blocked
+  server-side. Unconfigured provider shows an honest not-configured state.
+- **AI calls:** call events, recording announcement, warm transfer, SMS
+  Square payment link. Never cards by voice.
+- **Outreach:** drafts with `approval: pending|approved|rejected`; nothing
+  posts without approval in any mode.
+
+## Pilot order
+
+1. **Core live first** (storefront, catalog, cart/checkout, orders, Owner
+   Simple, Square) with all plugins OFF.
+2. Design studio: stub → Ideogram provider (Recraft fallback), QA gate on.
+3. Customer service in DRAFT, then AUTO FAQs only.
+4. Suppliers COGS (Jiffy first; S&S/SanMar trade accounts later).
+5. AI calls pilot (Retell on Twilio-owned number, voicemail/SMS fallback).
+6. Outreach/social/ads with draft approval.
+
+## Run costs (Dec 23 2026 sourcing — RE-VERIFY at signup)
+
+Prices below are sourcing estimates, not quotes. No signups have been made.
+
+- AI calls: Retell on Twilio-owned number ~$0.09–0.15/min.
+- Customer service: Crisp Essentials ~$95/mo if SMS is mandatory;
+  Tidio Lyro ~$39–75/mo lean, no SMS.
+- Outreach: Zernio ~$6/mo posting, draft-approval gate.
+- Design: Ideogram ~$0.12/final transparent PNG; Recraft ~$0.08/SVG vector.
+  QA spelling + alpha channel on every final.
+- Suppliers: POD does not work at $10 tee / $18 crew. Jiffy Gildan 5000
+  from ~$2.28, DTF gang ~$2.50/design, tee COGS ~$5.15, crew COGS ~$9.40
+  trade. S&S/SanMar trade accounts later.

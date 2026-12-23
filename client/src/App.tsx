@@ -17,6 +17,7 @@ import Checkout from "./pages/Checkout";
 const AIAssistant = lazy(() => import("./pages/AIAssistant"));
 const ProductCustomizer = lazy(() => import("./pages/ProductCustomizer"));
 const DesignGenerator = lazy(() => import("./pages/DesignGenerator"));
+const DesignStudio = lazy(() => import("./pages/DesignStudio"));
 const LoyaltyDashboard = lazy(() => import("./pages/LoyaltyDashboard"));
 const ProductDetail = lazy(() => import("./pages/ProductDetail"));
 const OrderConfirmation = lazy(() => import("./pages/OrderConfirmation"));
@@ -76,6 +77,7 @@ function Router() {
         <Route path={"/customize/:productId"} component={ProductCustomizer} />
         <Route path={"/customize"} component={ProductCustomizer} />
         <Route path={"/design-generator"} component={DesignGenerator} />
+        <Route path={"/design-studio"} component={DesignStudio} />
         <Route path={"/ai-assistant"} component={AIAssistant} />
 
         {/* Loyalty & Rewards */}

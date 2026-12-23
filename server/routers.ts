@@ -16,6 +16,7 @@ import { marketplaceRouter } from "./routers/marketplace";
 import { opsRouter } from "./routers/ops";
 import { ownerRouter } from "./routers/owner";
 import { squareConnectRouter } from "./routers/squareConnect";
+import { pluginsRouter } from "./routers/plugins";
 import { isPaymentsPaused } from "./payments";
 import { z } from "zod";
 import {
@@ -493,6 +494,8 @@ export const appRouter = router({
   referral: referralRouter,
   design: designRouter,
   marketing: marketingRouter,
+  // Modular plugins (OFF by default; core above never depends on these).
+  plugins: pluginsRouter,
 });
 
 export type AppRouter = typeof appRouter;
