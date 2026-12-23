@@ -12,6 +12,8 @@ import Home from "./pages/Home";
 import Products from "./pages/Products";
 import Cart from "./pages/Cart";
 import Checkout from "./pages/Checkout";
+import Policies from "./pages/Policies";
+import Contact from "./pages/Contact";
 
 // Lazy loaded (non-critical)
 const AIAssistant = lazy(() => import("./pages/AIAssistant"));
@@ -56,6 +58,8 @@ function Router() {
         <Route path={"/checkout"} component={Checkout} />
         <Route path={"/order-confirmation/:id"} component={OrderConfirmation} />
         <Route path={"/order-confirmation"} component={OrderConfirmation} />
+        <Route path={"/policies"} component={Policies} />
+        <Route path={"/contact"} component={Contact} />
         <Route path={"/orders"} component={OrderHistory} />
         <Route path={"/orders/:orderId"} component={OrderDetail} />
 

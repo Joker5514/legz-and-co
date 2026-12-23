@@ -47,10 +47,10 @@ export function ConfirmDialog({ open, onOpenChange, copy, onConfirm, busy, child
           {children}
           <div className="legz-dialog__actions">
             <button type="button" className={cn("legz-btn legz-btn--sm", danger ? "legz-btn--danger" : "legz-btn--primary")} disabled={busy}
-              onClick={() => { onConfirm(); onOpenChange(false); }}>
+              onClick={() => { onConfirm(); }}>
               {busy ? "Working…" : copy.confirmLabel}
             </button>
-            <AD.Cancel ref={cancelRef} className="legz-btn legz-btn--ghost legz-btn--sm">Cancel</AD.Cancel>
+            <AD.Cancel ref={cancelRef} className="legz-btn legz-btn--ghost legz-btn--sm" disabled={busy}>Cancel</AD.Cancel>
           </div>
         </AD.Content>
       </AD.Portal>

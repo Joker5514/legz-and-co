@@ -1,225 +1,135 @@
-import { useAuth } from "@/_core/hooks/useAuth";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Link } from "wouter";
+import { Loader2 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
-import { useLocation } from "wouter";
-import { Loader2, Sparkles, Zap, Heart, Share2 } from "lucide-react";
-import { getLoginUrl } from "@/const";
 import { BRAND } from "@shared/brand";
+import { MoneyText } from "@/components/legz/MoneyText";
+import { Reveal } from "@/components/legz/Reveal";
+import { StoreLayout } from "@/components/legz/StoreLayout";
+import { TeeStage } from "@/components/legz/TeeStage";
+import { Tilt } from "@/components/legz/Tilt";
+import { TrustBar } from "@/components/legz/TrustBar";
+import { productPriceCents } from "@/lib/catalog";
 
 export default function Home() {
-  const { user, loading: authLoading, isAuthenticated } = useAuth();
-  const [, navigate] = useLocation();
-  const { data: products, isLoading: productsLoading } = trpc.products.list.useQuery({ limit: 6 });
-
-  if (authLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="animate-spin w-8 h-8" />
-      </div>
-    );
-  }
+  const products = trpc.products.list.useQuery({ limit: 8 }, { retry: false });
+  const reviews = trpc.ops.reviewsPublic.useQuery(undefined, { retry: false });
+  const featured = products.data ?? [];
+  const verified = reviews.data?.reviews ?? [];
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Navigation */}
-      <nav className="border-b border-gold/20 sticky top-0 bg-background/90 backdrop-blur z-50">
-        <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3"><img src={BRAND.logoDark} alt="Legz and Co" className="h-12 w-auto" /><span className="text-2xl font-bold text-gold-gradient hidden sm:inline">{BRAND.name}</span></div>
-          <div className="flex items-center gap-4">
-            {isAuthenticated ? (
-              <>
-                <Button variant="ghost" onClick={() => navigate("/products")}>
-                  Shop
-                </Button>
-                <Button variant="ghost" onClick={() => navigate("/dashboard")}>
-                  Dashboard
-                </Button>
-                <Button variant="ghost" onClick={() => navigate("/cart")}>
-                  Cart
-                </Button>
-                {user?.role === "management_admin" && (
-                  <Button variant="ghost" onClick={() => navigate("/admin/management")}>
-                    Admin
-                  </Button>
-                )}
-                {user?.role === "super_admin" && (
-                  <Button variant="ghost" onClick={() => navigate("/admin/super")}>
-                    Super Admin
-                  </Button>
-                )}
-              </>
-            ) : (
-              <Button onClick={() => (window.location.href = getLoginUrl())}>
-                Sign In
-              </Button>
-            )}
-          </div>
-        </div>
-      </nav>
-
-      {/* Hero Section — premium black/gold, Anatomy of a Tee */}
-      <section className="premium-hero sparkle-field border-b border-gold/20">
-        <div className="container mx-auto px-4 py-20 md:py-28 text-center">
-          <img src={BRAND.logoDark} alt="Legz and Co — diamond crown logo" className="h-36 md:h-48 w-auto mx-auto mb-8 drop-shadow-[0_10px_40px_rgba(212,175,55,0.35)]" />
-          <p className="tracking-[0.35em] uppercase text-xs md:text-sm text-gold-bright mb-4">The Anatomy of a Tee</p>
-          <h1 className="text-5xl md:text-7xl font-bold mb-6 leading-tight text-gold-gradient">
-            {BRAND.tagline}
+    <StoreLayout>
+      <Reveal i={0} as="section" className="grid items-center gap-10 lg:grid-cols-[1.05fr_.95fr] lg:min-h-[560px]">
+        <div className="flex flex-col gap-5">
+          <p className="legz-eyebrow">Custom apparel · Mobile, Alabama</p>
+          <h1 className="legz-h1">
+            Custom shirts,<br />
+            <span className="legz-gradient-text">pressed like a crown.</span>
           </h1>
-          <p className="text-lg md:text-xl text-muted-foreground mb-10 max-w-2xl mx-auto">
-            Custom apparel &amp; design from Mobile, Alabama. Describe it, generate it, wear it — pressed for the few.
+          <p className="legz-muted max-w-xl text-lg">
+            Graphic tees, custom prints and one-of-one designs from {BRAND.name}. Describe it, approve the proof, wear it.
           </p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Button size="lg" onClick={() => navigate("/products")}>
-              Start Shopping
-            </Button>
-            <Button size="lg" variant="outline" className="border-gold/50 text-gold-bright" onClick={() => navigate("/design-generator")}>
-              <Sparkles className="w-4 h-4" /> Design with AI
-            </Button>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/products" className="legz-btn legz-btn--primary legz-btn--lg">Shop the collection</Link>
+            <Link href="/design-generator" className="legz-link inline-flex min-h-11 items-center">or design your own with AI →</Link>
           </div>
-          <div className="gold-rule max-w-md mx-auto mt-14" aria-hidden="true" />
-          <p className="mt-6 text-xs tracking-[0.25em] uppercase text-muted-foreground">01 The blank · 02 The ink · 03 The crown · 04 Pressed for the few</p>
+          <TrustBar items={["Secure checkout via Square", "Verified reviews from delivered orders", "Card details never touch this site"]} />
         </div>
-      </section>
+        <div className="relative hidden min-h-[420px] lg:block" aria-hidden="true">
+          <TeeStage size="lg" interactive className="absolute right-24 top-0 w-[280px]" />
+          <TeeStage size="lg" interactive className="absolute right-0 top-36 w-[240px]" />
+          <img src={BRAND.logo} alt="" className="absolute bottom-0 left-0 h-28 w-28 rounded-2xl opacity-95" />
+        </div>
+        <div className="grid grid-cols-2 gap-3 lg:hidden">
+          <TeeStage interactive alt="LEGZ & CO. garment preview" />
+          <TeeStage interactive alt="LEGZ & CO. garment preview" />
+        </div>
+      </Reveal>
 
-      {/* Features Section */}
-      <section className="py-16 border-b">
-        <div className="container mx-auto px-4">
-          <h2 className="text-3xl md:text-4xl font-bold mb-12 text-center text-gold-gradient">Why Choose Legz and Co</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <Card className="p-6">
-              <Sparkles className="w-8 h-8 mb-4 text-primary" />
-              <h3 className="text-xl font-semibold mb-2">AI-Powered Design</h3>
-              <p className="text-muted-foreground">
-                Generate custom designs with AI or use our intuitive design builder.
-              </p>
-            </Card>
-            <Card className="p-6">
-              <Zap className="w-8 h-8 mb-4 text-primary" />
-              <h3 className="text-xl font-semibold mb-2">Fast Production</h3>
-              <p className="text-muted-foreground">
-                From order to doorstep in days. Premium quality, every time.
-              </p>
-            </Card>
-            <Card className="p-6">
-              <Heart className="w-8 h-8 mb-4 text-primary" />
-              <h3 className="text-xl font-semibold mb-2">Loyalty Rewards</h3>
-              <p className="text-muted-foreground">
-                Earn points on every purchase and unlock exclusive rewards.
-              </p>
-            </Card>
+      <Reveal i={1} as="section" className="mt-14" aria-labelledby="feat-h">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+          <h2 id="feat-h" className="legz-h2">Featured pieces</h2>
+          <Link href="/products" className="legz-link inline-flex min-h-11 items-center">See all →</Link>
+        </div>
+        {products.isLoading ? (
+          <div className="flex min-h-[20vh] items-center justify-center" role="status">
+            <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <span className="sr-only">Loading featured pieces…</span>
           </div>
-        </div>
-      </section>
-
-      {/* Featured Products */}
-      <section className="py-16 border-b">
-        <div className="container mx-auto px-4">
-          <h2 className="text-3xl md:text-4xl font-bold mb-12 text-gold-gradient">Featured Products</h2>
-
-          {productsLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="animate-spin w-8 h-8" />
-            </div>
-          ) : products && products.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {products.map((product) => (
-                <Card
-                  key={product.id}
-                  className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow"
-                  onClick={() => navigate(`/products/${product.id}`)}
-                >
-                  <div className="bg-muted h-48 flex items-center justify-center">
-                    <span className="text-muted-foreground">Product Image</span>
-                  </div>
-                  <div className="p-4">
-                    <h3 className="text-lg font-semibold mb-2">{product.name}</h3>
-                    <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
-                      {product.description}
-                    </p>
-                    <div className="flex items-center justify-between">
-                      <span className="text-2xl font-bold">${product.basePrice}</span>
-                      <Button size="sm">View</Button>
+        ) : products.error ? (
+          <p className="legz-muted">The catalogue couldn't load. <button type="button" className="legz-link" onClick={() => void products.refetch()}>Try again</button></p>
+        ) : featured.length === 0 ? (
+          <p className="legz-muted">The catalogue is empty right now. You can still <Link href="/contact" className="legz-link">send an order request</Link>.</p>
+        ) : (
+          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {featured.map((p, i) => (
+              <li key={p.id}>
+                <Reveal i={i + 2}>
+                  <Tilt max={4} className="flex flex-col gap-3">
+                    <Link href={"/products/" + p.id} className="flex flex-col gap-3">
+                      <TeeStage alt={p.name + " preview"} label={<span className="legz-badge">Mockup</span>} />
+                      <span className="font-semibold">{p.name}</span>
+                      {p.category && <span className="text-sm legz-muted">{p.category}</span>}
+                    </Link>
+                    <div className="flex items-center justify-between gap-3">
+                      <MoneyText cents={productPriceCents(p)} className="text-lg font-bold" />
+                      <Link href={"/products/" + p.id} className="legz-btn legz-btn--ghost legz-btn--sm">View</Link>
                     </div>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          ) : (
-            <div className="text-center py-12">
-              <p className="text-muted-foreground mb-4">No products available yet. Check back soon!</p>
-            </div>
-          )}
+                  </Tilt>
+                </Reveal>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Reveal>
 
-          <div className="text-center mt-12">
-            <Button size="lg" variant="outline" onClick={() => navigate("/products")}>
-              View All Products
-            </Button>
-          </div>
-        </div>
-      </section>
+      <Reveal i={3} as="section" className="legz-card mt-14" aria-labelledby="how-h">
+        <h2 id="how-h" className="legz-h2 mb-6">How ordering works</h2>
+        <ol className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+          <li>
+            <p className="legz-eyebrow">01 · Online</p>
+            <h3 className="legz-h3 mt-2">Shop and check out</h3>
+            <p className="legz-muted text-sm mt-2">Pick a piece, choose size and colour, and pay on Square. Shipping and tax show in the cart before you pay.</p>
+          </li>
+          <li>
+            <p className="legz-eyebrow">02 · Pickup</p>
+            <h3 className="legz-h3 mt-2">Ask about pickup</h3>
+            <p className="legz-muted text-sm mt-2">Online checkout currently ships. For pickup, send a request on the contact form with a phone number or email.</p>
+          </li>
+          <li>
+            <p className="legz-eyebrow">03 · Delivery</p>
+            <h3 className="legz-h3 mt-2">Ship to your address</h3>
+            <p className="legz-muted text-sm mt-2">Enter the delivery address at checkout. Local delivery, if offered, is arranged through the contact form.</p>
+          </li>
+          <li>
+            <p className="legz-eyebrow">04 · Text-to-order</p>
+            <h3 className="legz-h3 mt-2">Send the idea</h3>
+            <p className="legz-muted text-sm mt-2">Use the contact form with a phone or email so we can reply. Custom requests stay unpaid until you approve.</p>
+          </li>
+        </ol>
+      </Reveal>
 
-      {/* CTA Section */}
-      <section className="py-20 premium-hero sparkle-field border-y border-gold/20">
-        <div className="container mx-auto px-4 text-center">
-          <h2 className="text-3xl font-bold mb-4">Ready to Create?</h2>
-          <p className="text-lg mb-8 opacity-90">
-            Join thousands of customers who have created their perfect custom shirts.
-          </p>
-          {isAuthenticated ? (
-            <Button size="lg" onClick={() => navigate("/products")}>
-              Start Designing
-            </Button>
-          ) : (
-            <Button size="lg" onClick={() => (window.location.href = getLoginUrl())}>
-              Sign In to Start
-            </Button>
-          )}
+      <Reveal i={4} as="section" className="mt-14" aria-labelledby="rev-h">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+          <h2 id="rev-h" className="legz-h2">Verified reviews</h2>
+          <Link href="/reviews" className="legz-link inline-flex min-h-11 items-center">All reviews →</Link>
         </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="border-t border-gold/20 py-10 bg-black/40">
-        <div className="container mx-auto px-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
-            <div>
-              <h4 className="font-semibold mb-4">Shop</h4>
-              <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="#" className="hover:text-foreground">Products</a></li>
-                <li><a href="#" className="hover:text-foreground">Bundles</a></li>
-                <li><a href="#" className="hover:text-foreground">Sale</a></li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="font-semibold mb-4">Support</h4>
-              <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="#" className="hover:text-foreground">Help Center</a></li>
-                <li><a href="#" className="hover:text-foreground">Contact</a></li>
-                <li><a href="#" className="hover:text-foreground">Shipping</a></li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="font-semibold mb-4">Company</h4>
-              <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="#" className="hover:text-foreground">About</a></li>
-                <li><a href="#" className="hover:text-foreground">Blog</a></li>
-                <li><a href="#" className="hover:text-foreground">Careers</a></li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="font-semibold mb-4">Legal</h4>
-              <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="#" className="hover:text-foreground">Privacy</a></li>
-                <li><a href="#" className="hover:text-foreground">Terms</a></li>
-                <li><a href="#" className="hover:text-foreground">Cookies</a></li>
-              </ul>
-            </div>
-          </div>
-          <div className="border-t pt-8 text-center text-sm text-muted-foreground">
-            <img src={BRAND.logoDark} alt="Legz and Co" className="h-16 w-auto mx-auto mb-4" /><p>&copy; 2026 Legz and Co. All rights reserved.</p>
-          </div>
-        </div>
-      </footer>
-    </div>
+        {reviews.isLoading ? (
+          <p className="legz-muted">Loading reviews…</p>
+        ) : verified.length === 0 ? (
+          <p className="legz-muted">No verified reviews yet. Only delivered orders can leave a review, and nothing is published without owner approval.</p>
+        ) : (
+          <ul className="grid gap-4 md:grid-cols-2">
+            {verified.slice(0, 4).map((r) => (
+              <li key={r.id} className="legz-card">
+                <p className="font-semibold" aria-label={r.rating + " out of 5 stars"}>{r.rating} / 5</p>
+                {r.title && <p className="mt-1 font-semibold">{r.title}</p>}
+                <p className="legz-muted mt-2">{r.body}</p>
+                <p className="legz-faint mt-2 text-sm">{r.displayName} · Verified delivered order</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Reveal>
+    </StoreLayout>
   );
 }

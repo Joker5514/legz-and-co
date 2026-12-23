@@ -19,7 +19,7 @@ export default function AIAssistant() {
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
-      content: "👋 Hi! I'm your Legz and Co shopping assistant. I can help you find the perfect custom apparel, provide styling tips, and answer any questions about our products. What are you looking for today?",
+      content: "Hi! I'm your LEGZ & CO. shopping assistant. I can help you find custom apparel, sizing, shipping, or your order. What are you looking for today?",
     },
   ]);
   const [input, setInput] = useState("");
@@ -102,7 +102,7 @@ export default function AIAssistant() {
           <div className="mb-8">
             <div className="flex items-center gap-3 mb-2">
               <Sparkles className="w-6 h-6 text-primary" />
-              <h1 className="text-4xl font-bold">Legz and Co Shopping Assistant</h1>
+              <h1 className="text-4xl font-bold">LEGZ &amp; CO. Shopping Assistant</h1>
             </div>
             <p className="text-muted-foreground">
               Get personalized product recommendations and styling advice powered by AI

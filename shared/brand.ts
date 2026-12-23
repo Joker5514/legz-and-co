@@ -1,13 +1,14 @@
 export const BRAND = {
-  name: "Legz and Co",
-  shortName: "Legz",
-  tagline: "Wear Your Identity",
+  name: "LEGZ & CO.",
+  shortName: "LEGZ",
+  tagline: "Custom shirts, pressed like a crown.",
   description:
-    "Legz and Co — custom apparel & design, Mobile, Alabama. Wear Your Identity.",
-  // Diamond-crown logo (transparent PNGs in client/public)
-  logoDark: "/legz-co-logo-dark.png", // for dark backgrounds
-  logoLight: "/legz-co-logo-light.png", // for light backgrounds
-  // Premium diamond-crown palette (matches the logo)
+    "LEGZ & CO. — custom apparel & design, Mobile, Alabama.",
+  logo: "/logo.svg",
+  logoPng: "/logo.png",
+  // Existing PNGs remain as fallbacks if the crown SVG is unavailable.
+  logoDark: "/logo.svg",
+  logoLight: "/logo.svg",
   colors: {
     black: "#0a0908",
     charcoal: "#171512",

@@ -79,7 +79,7 @@ export function AdminSidebar({ onSignOut, userName }: { onSignOut?: () => void; 
     <>
       <aside className="legz-side" aria-label="Owner tools">
         <Link href="/admin/command-center" className="legz-side__brand">
-          <img src={BRAND.logoDark} alt={BRAND.name} className="h-10 w-auto" width={80} height={40} />
+          <img src={BRAND.logo} alt={BRAND.name} className="h-10 w-10 rounded-md" width={40} height={40} />
           <span className="legz-muted font-medium">Owner</span>
         </Link>
         <nav aria-label="Owner" className="legz-side__nav">

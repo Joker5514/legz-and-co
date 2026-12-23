@@ -472,6 +472,8 @@
    global chat launchers clear of the mobile sticky total + CTA. */
 @media (max-width: 639px) {
   body:has(.legz-stickybar) [data-legz-float] { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  body:has(.legz-scope) { padding-bottom: 88px; }
+  body:has(.legz-scope) [data-legz-float] { display: none; }
 }
 
 @keyframes legz-rise { from { opacity: 0; transform: translate3d(0, 18px, 0); } to { opacity: 1; transform: none; } }
@@ -619,9 +621,12 @@
 
 /* Owner console (unlayered so it beats the shadcn utilities on legacy admin markup). */
 body:has(.legz-owner) [data-legz-float] { display: none; } /* shopper chat launchers would cover the owner tab bar */
+body:has(.legz-scope) [data-legz-float] { display: none; } /* storefront pages already have Contact, Shop and Design with AI in the nav */
 .legz-sheet > button.absolute { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; top: 8px; right: 8px; }
 .legz-owner [data-slot="card"] { background: var(--legz-surface) padding-box, var(--legz-hairline) border-box; border: 1px solid transparent; border-radius: 16px; box-shadow: var(--legz-sh-depth); }
-.legz-ops [data-slot="button"], .legz-ops [data-slot="input"] { min-height: 44px; }
+  .legz-ops [data-slot="button"], .legz-ops [data-slot="input"] { min-height: 44px; }
+  .legz-demo-banner { border: 2px dashed var(--warning); background: repeating-linear-gradient(135deg, oklch(0.785 0.146 73.8 / 14%) 0 8px, oklch(0.785 0.146 73.8 / 4%) 8px 16px); color: var(--text-100); padding: 12px 16px; border-radius: 12px; font-size: 14px; }
+  textarea.legz-field { height: auto; }
 .legz-table td { white-space: nowrap; }
 .legz-table td.wrap { white-space: normal; }
 .legz-nav .legz-badge { white-space: nowrap; }

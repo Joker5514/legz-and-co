@@ -7,6 +7,7 @@ import { ModePill } from "@/components/legz/ModePill";
 import { ModeSegmented } from "@/components/legz/ModeSegmented";
 import { MoneyText } from "@/components/legz/MoneyText";
 import { Placeholder } from "@/components/legz/Placeholder";
+import { DemoBanner } from "@/components/legz/DemoBanner";
 import { EmptyState } from "@/components/legz/EmptyState";
 import { ErrorState } from "@/components/legz/ErrorState";
 import { Reveal } from "@/components/legz/Reveal";
@@ -46,7 +47,9 @@ function CommandCenterBody() {
       // C1: lifting the kill switch replays stored Square events - tell the owner what happened.
       if (res?.replay && "replayed" in res.replay) toast.success("Replayed " + res.replay.replayed + " held payment event(s)" + (res.replay.failed ? ", " + res.replay.failed + " failed" : ""));
       else if (res?.replay?.error) toast.error("Held payment events were not replayed: " + res.replay.error);
+      else toast.success("Settings saved");
     },
+    onError: (e) => toast.error(e.message || "Couldn't save settings"),
   });
   const held = trpc.payment.heldEvents.useQuery(undefined, { retry: retryUnlessForbidden });
   const replayHeld = trpc.payment.replayHeldEvents.useMutation({
@@ -54,17 +57,18 @@ function CommandCenterBody() {
     onError: (e) => toast.error(e.message),
   });
   const pendingHeld = (held.data ?? []).filter((h) => h.status === "held" || h.status === "failed");
-  const approve = trpc.ops.inboxApprove.useMutation({ onSuccess: refresh });
-  const dismiss = trpc.ops.inboxDismiss.useMutation({ onSuccess: refresh });
-  const ticketUpdate = trpc.ops.ticketUpdate.useMutation({ onSuccess: refresh });
-  const generate = trpc.ops.socialGenerate.useMutation({ onSuccess: refresh });
-  const socialApprove = trpc.ops.socialApprove.useMutation({ onSuccess: refresh });
-  const publishDue = trpc.ops.socialPublishDue.useMutation({ onSuccess: refresh });
-  const outreachGenerate = trpc.ops.outreachGenerate.useMutation({ onSuccess: refresh });
-  const outreachApprove = trpc.ops.outreachApprove.useMutation({ onSuccess: refresh });
-  const outreachDismiss = trpc.ops.outreachDismiss.useMutation({ onSuccess: refresh });
-  const productionUpdate = trpc.ops.productionUpdate.useMutation({ onSuccess: refresh });
-  const reviewModerate = trpc.ops.reviewModerate.useMutation({ onSuccess: refresh });
+  const toastFail = (e: { message?: string }) => toast.error(e.message || "That change didn't save.");
+  const approve = trpc.ops.inboxApprove.useMutation({ onSuccess: () => { refresh(); toast.success("Reply approved"); }, onError: toastFail });
+  const dismiss = trpc.ops.inboxDismiss.useMutation({ onSuccess: () => { refresh(); toast.success("Message dismissed"); }, onError: toastFail });
+  const ticketUpdate = trpc.ops.ticketUpdate.useMutation({ onSuccess: () => { refresh(); toast.success("Ticket updated"); }, onError: toastFail });
+  const generate = trpc.ops.socialGenerate.useMutation({ onSuccess: () => { refresh(); toast.success("Drafts generated"); }, onError: toastFail });
+  const socialApprove = trpc.ops.socialApprove.useMutation({ onSuccess: () => { refresh(); toast.success("Post updated"); }, onError: toastFail });
+  const publishDue = trpc.ops.socialPublishDue.useMutation({ onSuccess: () => { refresh(); toast.success("Due posts published"); }, onError: toastFail });
+  const outreachGenerate = trpc.ops.outreachGenerate.useMutation({ onSuccess: () => { refresh(); toast.success("Outreach drafts generated"); }, onError: toastFail });
+  const outreachApprove = trpc.ops.outreachApprove.useMutation({ onSuccess: () => { refresh(); toast.success("Outreach approved"); }, onError: toastFail });
+  const outreachDismiss = trpc.ops.outreachDismiss.useMutation({ onSuccess: () => { refresh(); toast.success("Outreach dismissed"); }, onError: toastFail });
+  const productionUpdate = trpc.ops.productionUpdate.useMutation({ onSuccess: () => { refresh(); toast.success("Production updated"); }, onError: toastFail });
+  const reviewModerate = trpc.ops.reviewModerate.useMutation({ onSuccess: () => { refresh(); toast.success("Review updated"); }, onError: toastFail });
   const [receiptFilter, setReceiptFilter] = useState("");
 
   const { confirm, dialog } = useConfirm();
@@ -97,6 +101,7 @@ function CommandCenterBody() {
   return (
     <div className="legz-page">
       {dialog}
+      <DemoBanner persistence={data.persistence} paymentMode={data.paymentMode} />
       <Reveal i={0} as="header" className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="legz-eyebrow">Owner</p>

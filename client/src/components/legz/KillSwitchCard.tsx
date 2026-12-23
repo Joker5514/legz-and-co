@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CirclePause, CirclePlay, History } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -33,6 +33,14 @@ type Props = {
 export function KillSwitchCard({ title, description, live, heldCount = 0, onToggle, confirmToggle, toggleLabel, onReplay, lockedReason, busy, level = 3, className }: Props) {
   const [replaying, setReplaying] = useState(false);
   const [pending, setPending] = useState<ConfirmCopy | null>(null);
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !busy) {
+      setPending(null);
+      setReplaying(false);
+    }
+    wasBusy.current = !!busy;
+  }, [busy]);
   const Icon = live ? CirclePlay : CirclePause;
   const H = level === 2 ? "h2" : "h3";
   const state = live ? "LIVE" : "PAUSED";

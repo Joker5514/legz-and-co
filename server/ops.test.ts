@@ -115,7 +115,7 @@ describe("voice TwiML", () => {
     const t = twimlGreeting({});
     expect(t).toContain("<Gather");
     expect(t).toContain('input="speech"');
-    expect(t).toContain("Legz and Co");
+    expect(t).toContain("LEGZ &amp; CO.");
   });
   it("escalation transfers when number set, voicemail otherwise", () => {
     expect(twimlAnswer("Sorry.", { escalate: true, transferNumber: "+12515550100" })).toContain("<Dial>+12515550100</Dial>");

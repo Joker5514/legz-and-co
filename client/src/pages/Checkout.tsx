@@ -3,16 +3,18 @@ import { Link, useLocation } from "wouter";
 import { AlertTriangle, Loader2, ShoppingBag } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { AuthRequired } from "@/components/legz/AuthRequired";
 import { CheckoutStepper } from "@/components/legz/CheckoutStepper";
-import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { EmptyState } from "@/components/legz/EmptyState";
 import { ErrorState } from "@/components/legz/ErrorState";
 import { MoneyText } from "@/components/legz/MoneyText";
-import { Placeholder } from "@/components/legz/Placeholder";
 import { Reveal } from "@/components/legz/Reveal";
-import { StoreHeader } from "@/components/legz/StoreHeader";
+import { StoreLayout } from "@/components/legz/StoreLayout";
 import { Tilt } from "@/components/legz/Tilt";
 import { TrustBar } from "@/components/legz/TrustBar";
+import { isAuthError } from "@/lib/authError";
+import { personalizationText } from "@/lib/personalization";
 import { EMPTY_FORM, FIELD_ORDER, validateCheckout, type CheckoutForm, type FieldErrors } from "./checkoutValidation";
 
 const STEPS = [
@@ -22,15 +24,19 @@ const STEPS = [
 ];
 
 /**
- * Checkout (mockup c06): address + email, then Square's hosted page.
- * Money shown here is cart.quote (server-priced, integer cents); the order is
- * re-priced by orders.create, and no money value is ever sent from the client.
+ * Checkout: address + email, then Square's hosted page.
+ * Cart size/colour/personalization stay on the cart lines; this form never
+ * rewrites them. Guest checkout is not available — cart and orders require sign-in.
+ *
+ * TODO: guest cart + checkout procedures (cart currently requires auth).
+ * TODO: pickup and local-delivery fulfillment on orders.create.
  */
 export default function Checkout() {
   const [, navigate] = useLocation();
+  const { isAuthenticated, loading: authLoading } = useAuth();
   const utils = trpc.useUtils();
-  const { data: cartItems, isLoading: cartLoading, error: cartError, refetch: refetchCart, isFetching: cartFetching } = trpc.cart.getItems.useQuery(undefined, { retry: false });
-  const quote = trpc.cart.quote.useQuery(undefined, { retry: false });
+  const { data: cartItems, isLoading: cartLoading, error: cartError, refetch: refetchCart, isFetching: cartFetching } = trpc.cart.getItems.useQuery(undefined, { enabled: isAuthenticated, retry: false });
+  const quote = trpc.cart.quote.useQuery(undefined, { enabled: isAuthenticated, retry: false });
   const createOrderMutation = trpc.orders.create.useMutation();
   const createCheckoutMutation = trpc.payment.createCheckout.useMutation();
 
@@ -43,12 +49,12 @@ export default function Checkout() {
   const totals = quote.data?.totals ?? null;
   const lines = quote.data?.lines ?? [];
   const itemCount = lines.reduce((n, l) => n + l.quantity, 0);
+  const extras = new Map((cartItems ?? []).map((it) => [it.id, it]));
 
   const onChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const name = e.target.name as keyof CheckoutForm;
     const next = { ...form, [name]: e.target.value };
     setForm(next);
-    // Once a field has been left, keep its message in step with what's typed.
     if (touched[name]) setErrors((prev) => ({ ...prev, [name]: validateCheckout(next)[name] }));
   };
   const onBlur = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -75,10 +81,6 @@ export default function Checkout() {
 
     let order: { id: number; orderNumber: string };
     try {
-      // Server computes all pricing from product/variant IDs — no money
-      // values are sent from the client.
-      // C3: the address collected here is sent, stored and linked to the order;
-      // the cart is cleared in the same server transaction.
       order = await createOrderMutation.mutateAsync({
         fromCart: true,
         contactEmail: form.email.trim(),
@@ -100,13 +102,10 @@ export default function Checkout() {
         })),
       });
     } catch (error: any) {
-      // Only validation messages are shown to shoppers; anything else stays generic.
       const msg = error?.data?.code === "BAD_REQUEST" && error?.message ? "Couldn't place your order: " + error.message : "Failed to place order. Please try again.";
       toast.error(msg);
       return;
     }
-    // The order now exists and the ordered lines left the cart. Refresh the
-    // cart only after checkout so this form stays on screen while it runs.
     const refreshCart = () => Promise.all([utils.cart.getItems.invalidate(), utils.cart.quote.invalidate()]);
     try {
       const checkout = await createCheckoutMutation.mutateAsync({ orderId: order.id });
@@ -160,22 +159,19 @@ export default function Checkout() {
   };
 
   let content: React.ReactNode;
-  if (cartLoading || quote.isLoading) {
+  if (authLoading || (isAuthenticated && (cartLoading || quote.isLoading))) {
     content = (
       <div className="flex min-h-[40vh] items-center justify-center" role="status">
         <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
         <span className="sr-only">Loading checkout…</span>
       </div>
     );
+  } else if (!isAuthenticated || isAuthError(cartError) || isAuthError(quote.error)) {
+    content = <div className="mt-8"><AuthRequired title="Sign in to check out" body="Checkout is tied to your account so size, colour and personalization stay with the order. Sign in to continue — your selections are not reset." /></div>;
   } else if ((cartError && !cartItems) || (quote.error && !quote.data)) {
     content = (
       <div className="legz-card mt-8">
-        <ErrorState
-          title="We couldn't load checkout"
-          body="Your cart is safe. Check your connection and try again."
-          onRetry={() => { void refetchCart(); void quote.refetch(); }}
-          retrying={cartFetching || quote.isFetching}
-        />
+        <ErrorState title="We couldn't load checkout" body="Your cart is safe. Check your connection and try again." onRetry={() => { void refetchCart(); void quote.refetch(); }} retrying={cartFetching || quote.isFetching} />
       </div>
     );
   } else if (!cartItems || cartItems.length === 0) {
@@ -214,21 +210,15 @@ export default function Checkout() {
           </div>
 
           <fieldset className="flex flex-col gap-3">
-            <legend className="mb-1 font-semibold">Delivery</legend>
+            <legend className="mb-1 font-semibold">Fulfillment</legend>
             <div className="legz-option legz-option--selected">
-              <span>
-                Standard shipping — arrives by{" "}
-                {/* TODO(owner): delivery estimate (date or business-day range) for standard shipping. */}
-                <Placeholder>DATE</Placeholder>
-              </span>
+              <span>Standard shipping</span>
               <MoneyText cents={totals?.shippingCents} className="font-semibold" />
             </div>
-            <p className="text-sm legz-faint">
-              Local pickup in Mobile, AL{" "}
-              {/* TODO(owner): say whether local pickup is offered; the server has no pickup option yet. */}
-              <Placeholder>if owner offers</Placeholder>
+            <p className="text-sm legz-muted">
+              Pickup and local delivery are not available in online checkout.{" "}
+              <Link href="/contact" className="legz-link">Send a request</Link> if you need either.
             </p>
-            {/* Shipping/tax wording comes only from server/pricing.ts shippingPolicyText() via cart.quote. */}
             {quote.data?.shippingPolicy && <p className="text-sm legz-muted">{quote.data.shippingPolicy}</p>}
           </fieldset>
           <p className="text-sm legz-faint">Next you'll pay on Square's secure page. We never see your card number.</p>
@@ -236,53 +226,55 @@ export default function Checkout() {
 
         <Reveal i={3} solid as="aside" className="lg:sticky lg:top-24" aria-label="Order summary">
           <Tilt max={4} className="legz-card legz-card--raised flex flex-col gap-3">
-          <h2 className="legz-h3 legz-z">Order summary</h2>
-          <ul className="flex flex-col gap-2 text-sm">
-            {lines.map((l) => (
-              <li key={l.cartItemId} className="flex justify-between gap-3">
-                <span className="min-w-0 truncate legz-muted">{(l.name ?? "Product #" + l.productId) + " × " + l.quantity}</span>
-                <MoneyText cents={l.lineCents} />
-              </li>
-            ))}
-          </ul>
-          <hr className="legz-rule" />
-          <Row label={"Subtotal (" + itemCount + (itemCount === 1 ? " item)" : " items)")}><MoneyText cents={totals?.subtotalCents} /></Row>
-          <Row label="Shipping"><MoneyText cents={totals?.shippingCents} /></Row>
-          <Row label="Tax"><MoneyText cents={totals?.taxCents} /></Row>
-          <hr className="legz-rule" />
-          <div className="flex items-baseline justify-between">
-            <span className="font-bold">Total</span>
-            <MoneyText cents={totals?.totalCents} className="text-[22px] font-bold" />
-          </div>
-          {quote.data?.issue && <p className="text-sm" role="alert" style={{ color: "var(--danger)" }}>{quote.data.issue}</p>}
-          <p className="text-xs legz-faint">Totals are priced on the server; you pay exactly this on Square.</p>
-          <button type="submit" className="legz-btn legz-btn--primary legz-btn--lg legz-btn--block legz-desktop-only" disabled={submitting || !totals} aria-busy={submitting || undefined}>
-            {submitting ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Placing your order…</> : "Continue to secure payment"}
-          </button>
-          <Link href="/cart" className="legz-btn legz-btn--ghost legz-btn--sm legz-btn--block">Back to cart</Link>
-          <TrustBar items={["Square secure checkout", "Card details never touch this site"]} />
-        </Tilt>
+            <h2 className="legz-h3 legz-z">Order summary</h2>
+            <ul className="flex flex-col gap-2 text-sm">
+              {lines.map((l) => {
+                const custom = personalizationText(extras.get(l.cartItemId)?.customizationData);
+                return (
+                  <li key={l.cartItemId} className="flex justify-between gap-3">
+                    <span className="min-w-0 legz-muted">
+                      {(l.name ?? "Product #" + l.productId) + " × " + l.quantity}
+                      {custom && <span className="block text-xs">Personalization: {custom}</span>}
+                    </span>
+                    <MoneyText cents={l.lineCents} />
+                  </li>
+                );
+              })}
+            </ul>
+            <hr className="legz-rule" />
+            <Row label={"Subtotal (" + itemCount + (itemCount === 1 ? " item)" : " items)")}><MoneyText cents={totals?.subtotalCents} /></Row>
+            <Row label="Shipping"><MoneyText cents={totals?.shippingCents} /></Row>
+            <Row label="Tax"><MoneyText cents={totals?.taxCents} /></Row>
+            <hr className="legz-rule" />
+            <div className="flex items-baseline justify-between">
+              <span className="font-bold">Total</span>
+              <MoneyText cents={totals?.totalCents} className="text-[22px] font-bold" />
+            </div>
+            {quote.data?.issue && <p className="text-sm" role="alert" style={{ color: "var(--danger)" }}>{quote.data.issue}</p>}
+            <p className="text-xs legz-faint">This total includes shipping and tax. You pay exactly this on Square.</p>
+            <button type="submit" className="legz-btn legz-btn--primary legz-btn--lg legz-btn--block legz-desktop-only" disabled={submitting || !totals} aria-busy={submitting || undefined}>
+              {submitting ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Placing your order…</> : "Continue to secure payment"}
+            </button>
+            <Link href="/cart" className="legz-btn legz-btn--ghost legz-btn--sm legz-btn--block">Back to cart</Link>
+            <TrustBar items={["Square secure checkout", "Card details never touch this site"]} />
+          </Tilt>
         </Reveal>
       </form>
     );
   }
 
-  const ready = !!cartItems && cartItems.length > 0 && !cartLoading;
+  const ready = !!cartItems && cartItems.length > 0 && !cartLoading && isAuthenticated;
   return (
-    <div className="legz-scope legz-backdrop min-h-screen">
-      <CutoffBanner />
-      <StoreHeader secure />
-      <main className={"mx-auto max-w-[1280px] px-4 pb-16 pt-7 sm:px-10" + (ready ? " legz-has-sticky" : "")}>
-        <Reveal i={0} as="header" className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="legz-h2 legz-gradient-text">Checkout</h1>
-          <CheckoutStepper steps={STEPS} />
-        </Reveal>
-        {content}
-      </main>
+    <StoreLayout secure sticky={ready}>
+      <Reveal i={0} as="header" className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="legz-h2 legz-gradient-text">Checkout</h1>
+        <CheckoutStepper steps={STEPS} />
+      </Reveal>
+      {content}
       {ready && (
         <div className="legz-stickybar">
           <div className="flex flex-col">
-            <span className="text-xs legz-faint">Total</span>
+            <span className="text-xs legz-faint">Total, including shipping and tax</span>
             <MoneyText cents={totals?.totalCents} className="font-bold" />
           </div>
           <button type="submit" form="checkout-form" className="legz-btn legz-btn--primary flex-1" disabled={submitting || !totals}>
@@ -290,7 +282,7 @@ export default function Checkout() {
           </button>
         </div>
       )}
-    </div>
+    </StoreLayout>
   );
 }
 
