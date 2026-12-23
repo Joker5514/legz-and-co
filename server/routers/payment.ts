@@ -108,6 +108,22 @@ export const paymentRouter = router({
         redirectUrl,
       });
 
+      // Checkout restart with a different link: reconcile/deactivate the
+      // previous link BEFORE storing the replacement. If the old link was
+      // already paid (reconciliation marks the order paid) or its Square
+      // payment state cannot be confirmed, abort without storing the new
+      // link — the stored old-link ID is preserved so the next attempt
+      // rechecks the original instead of returning the replacement blind.
+      if (previousPaymentLinkId && previousPaymentLinkId !== link.paymentLinkId) {
+        const previous = await deactivateSquarePaymentLinkForOrder(
+          { id: order.id, squarePaymentLinkId: previousPaymentLinkId }, "superseded", { db });
+        if (checkoutRestartMustAbort(previous)) {
+          await deactivateSquarePaymentLinkForOrder(
+            { id: order.id, squarePaymentLinkId: link.paymentLinkId }, "superseded", { db });
+          throw new TRPCError({ code: "CONFLICT", message: previous.squarePaid || previous.reconciledPaymentId ? "Order already paid; checkout closed" : "Previous checkout could not be reconciled; try again" });
+        }
+      }
+
       // Conditional: a checkout in flight while the order is paid/cancelled
       // must never resurrect it to awaiting_payment with a fresh live link.
       const linkRes: any = await db
@@ -141,23 +157,6 @@ export const paymentRouter = router({
         }
         throw new TRPCError({ code: "CONFLICT", message: "Order changed; reload and try again" });
       }
-      // Checkout restart with a different link: the superseded URL must not
-      // stay live/reusable after this order is later paid or cancelled.
-      if (previousPaymentLinkId && previousPaymentLinkId !== link.paymentLinkId) {
-        const previous = await deactivateSquarePaymentLinkForOrder(
-          { id: order.id, squarePaymentLinkId: previousPaymentLinkId }, "superseded", { db });
-        if (checkoutRestartMustAbort(previous)) {
-          // The old link was already paid (reconciliation marked the order
-          // paid) or its Square payment state could not be confirmed. Never
-          // hand out the replacement checkout for a possible second payment:
-          // deactivate it (its own Square order is confirmed unpaid by the
-          // same reconciliation guard) and abort for reconciliation/retry.
-          await deactivateSquarePaymentLinkForOrder(
-            { id: order.id, squarePaymentLinkId: link.paymentLinkId }, "superseded", { db });
-          throw new TRPCError({ code: "CONFLICT", message: previous.squarePaid || previous.reconciledPaymentId ? "Order already paid; checkout closed" : "Previous checkout could not be reconciled; try again" });
-        }
-      }
-
       await addReceipt({ kind: "square_checkout", channel: "square", target: String(order.id),
         status: "sent", providerId: link.paymentLinkId, actor: "system",
         relatedType: "order", relatedId: order.id, detail: "Square payment link created" });
