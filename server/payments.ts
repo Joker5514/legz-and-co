@@ -247,13 +247,22 @@ export function isKnownOrderPaymentLink(input: {
  */
 export async function runCancellationLinkCleanup(deps: {
   order: { id: number; squarePaymentLinkId?: string | null };
-  readFresh: () => Promise<{ id: number; squarePaymentLinkId?: string | null } | null | undefined>;
+  readFresh: () => Promise<{ id: number; squarePaymentLinkId?: string | null;
+    status?: string | null; paymentStatus?: string | null } | null | undefined>;
   deactivate?: typeof deactivateSquarePaymentLinkForOrder;
 }): Promise<PaymentLinkDeactivationResult["outcome"]> {
-  let target = deps.order;
+  let target: { id: number; squarePaymentLinkId?: string | null } = deps.order;
   try {
     const fresh = await deps.readFresh();
-    if (fresh) target = fresh;
+    if (fresh) {
+      // A completed-payment webhook may have recovered this cancelled order
+      // to paid/confirmed while cleanup was starting. Deleting its link now
+      // would cancel the just-paid Square order: skip cleanup entirely.
+      if (["paid", "partially_refunded", "refunded"].includes(fresh.paymentStatus ?? "")) {
+        return "skipped";
+      }
+      target = fresh;
+    }
   } catch (err) {
     console.error(JSON.stringify({ event: "square_cancellation_fresh_read_failed", orderId: deps.order.id,
       error: String((err as Error)?.message ?? err).slice(0, 300) }));

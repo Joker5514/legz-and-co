@@ -210,6 +210,20 @@ describe("cancellation link cleanup", () => {
     expect(seen).toEqual([{ id: 11, squarePaymentLinkId: "pl_new" }]);
   });
 
+  it("skips deactivation when payment recovery raced the cancellation", async () => {
+    let deactivateCalled = false;
+    const outcome = await runCancellationLinkCleanup({
+      order: { id: 11, squarePaymentLinkId: "pl_11" },
+      readFresh: async () => ({ id: 11, squarePaymentLinkId: "pl_11", status: "confirmed", paymentStatus: "paid" }),
+      deactivate: async (target: any) => {
+        deactivateCalled = true;
+        return { outcome: "deactivated", orderId: target.id, paymentLinkId: target.squarePaymentLinkId };
+      },
+    });
+    expect(outcome).toBe("skipped");
+    expect(deactivateCalled).toBe(false);
+  });
+
   it("reports failed instead of throwing if deactivation itself throws", async () => {
     await expect(runCancellationLinkCleanup({
       order: { id: 11, squarePaymentLinkId: "pl_11" },
