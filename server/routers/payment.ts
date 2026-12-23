@@ -189,7 +189,8 @@ export const paymentRouter = router({
 
   /**
    * Owner retry for a Square payment link that failed to deactivate after
-   * the order was paid or cancelled. Idempotent; never touches order state.
+   * cancellation, or a superseded link. Never deletes a paid order's stored
+   * link (Square would cancel the paid Square order). Idempotent.
    */
   deactivatePaymentLink: adminProcedure
     .input(z.object({
@@ -203,11 +204,16 @@ export const paymentRouter = router({
       const [order] = await db.select().from(orders).where(eq(orders.id, input.orderId)).limit(1);
       if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Order not found" });
       const targetLinkId = input.paymentLinkId ?? order.squarePaymentLinkId;
-      const settled = order.status === "cancelled" ||
-        ["paid", "partially_refunded", "refunded"].includes(order.paymentStatus ?? "");
+      const paidLike = ["paid", "partially_refunded", "refunded"].includes(order.paymentStatus ?? "");
       const superseded = !!targetLinkId && targetLinkId !== order.squarePaymentLinkId;
-      if (!settled && !superseded) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Payment link can be deactivated only after the order is paid or cancelled" });
+      // Square DELETE cancels the associated Square order: never delete the
+      // stored link of a paid order. Cancelled orders and superseded links
+      // (separate unpaid Square checkout orders) are safe to deactivate.
+      if (paidLike && !superseded) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "A paid order's Square payment link must not be deleted; Square would cancel the paid Square order" });
+      }
+      if (order.status !== "cancelled" && !superseded) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Payment link can be deactivated only after the order is cancelled or the link is superseded" });
       }
       return deactivateSquarePaymentLinkForOrder(
         { id: order.id, squarePaymentLinkId: targetLinkId }, "owner_retry");

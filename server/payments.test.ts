@@ -25,12 +25,20 @@ describe("payment link deactivation service", () => {
     const fetchFn = async () => ({ ok: true, status: 200, json: async () => ({ id: "pl_7" }) }) as Response;
     const result = await deactivateSquarePaymentLinkForOrder(
       { id: 7, squarePaymentLinkId: "pl_7" },
-      "paid",
+      "cancelled",
       { env, fetchFn: fetchFn as typeof fetch, addReceiptFn: async (r) => { receipts.push(r); }, notifyOwnerFn: async () => ({}) as any }
     );
     expect(result).toEqual({ outcome: "deactivated", orderId: 7, paymentLinkId: "pl_7", alreadyGone: false });
     expect(receipts).toHaveLength(1);
     expect(receipts[0]).toMatchObject({ kind: "square_payment_link", status: "sent", providerId: "pl_7", relatedId: 7 });
+  });
+
+  it("never deletes a paid order's link (Square DELETE cancels the Square order)", async () => {
+    const fetchFn = vi.fn();
+    await expect(deactivateSquarePaymentLinkForOrder(
+      { id: 7, squarePaymentLinkId: "pl_7" }, "paid", { env, fetchFn: fetchFn as any }
+    )).resolves.toEqual({ outcome: "skipped", orderId: 7, paymentLinkId: "pl_7" });
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 
   it("records and owner-notifies failure without throwing", async () => {
@@ -148,15 +156,18 @@ describe("concurrent checkout link reuse", () => {
     )).toEqual({ action: "conflict", deactivateLink: true });
   });
 
-  it("conflicts and deactivates when the order settled meanwhile (paid/cancelled)", () => {
+  it("conflicts without deactivating when paid meanwhile; deactivates when cancelled", () => {
     for (const fresh of [
       { id: 9, status: "pending", paymentStatus: "paid", squarePaymentLinkId: "pl_shared" },
-      { id: 9, status: "cancelled", paymentStatus: "awaiting_payment", squarePaymentLinkId: "pl_shared" },
       { id: 9, status: "confirmed", paymentStatus: "paid", squarePaymentLinkId: "pl_shared" },
+      { id: 9, status: "confirmed", paymentStatus: "partially_refunded", squarePaymentLinkId: "pl_shared" },
     ]) {
       expect(resolveCheckoutLinkConflict(fresh, link))
-        .toEqual({ action: "conflict", deactivateLink: true });
+        .toEqual({ action: "conflict", deactivateLink: false });
     }
+    expect(resolveCheckoutLinkConflict(
+      { id: 9, status: "cancelled", paymentStatus: "awaiting_payment", squarePaymentLinkId: "pl_shared" }, link
+    )).toEqual({ action: "conflict", deactivateLink: true });
   });
 
   it("never deactivates when the fresh order cannot be read (link may be shared)", () => {

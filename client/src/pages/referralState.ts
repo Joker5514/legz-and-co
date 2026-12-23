@@ -23,3 +23,6 @@ export function referralViewState(input: {
   if (input.isLoading || !input.hasStats) return "loading";
   return "ready";
 }
+
+/** Same mock-gate detection for other gated features (e.g. spinner). */
+export const isMockNotConfigured = isReferralNotConfigured;

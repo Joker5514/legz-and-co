@@ -115,10 +115,16 @@ export interface PaymentLinkDeactivationResult {
 }
 
 /**
- * Deactivate an order's Square payment link after it is paid or cancelled.
- * Idempotent (Square 404 = already gone). A failure never corrupts the
- * paid/cancelled order state: it is structured-logged, receipted as failed,
- * and owner-notified for follow-up/retry.
+ * Deactivate an order's Square payment link after cancellation or when a
+ * checkout restart supersedes it. Idempotent (Square 404 = already gone).
+ * A failure never corrupts order state: it is structured-logged, receipted
+ * as failed, and owner-notified for follow-up/retry.
+ *
+ * NEVER after successful payment: Square's DELETE payment-link sets the
+ * associated Square order to CANCELED, so deleting a paid checkout's link
+ * would cancel the Square-side order we just marked paid/confirmed. A
+ * completed payment link cannot be paid again, so reason "paid" is a
+ * deliberate no-op here (central guard for every caller).
  */
 export async function deactivateSquarePaymentLinkForOrder(
   order: { id: number; squarePaymentLinkId?: string | null },
@@ -127,6 +133,7 @@ export async function deactivateSquarePaymentLinkForOrder(
 ): Promise<PaymentLinkDeactivationResult> {
   const paymentLinkId = order.squarePaymentLinkId?.trim() || null;
   if (!paymentLinkId) return { outcome: "skipped", orderId: order.id, paymentLinkId: null };
+  if (reason === "paid") return { outcome: "skipped", orderId: order.id, paymentLinkId };
   const receipt = deps.addReceiptFn ?? addReceipt;
   const notify = deps.notifyOwnerFn ?? notifyOwner;
   const reasonLabel = reason === "owner_retry" ? "settled (owner retry)"
@@ -176,8 +183,9 @@ export type CheckoutLinkConflictDecision =
  * from under the first request.
  *
  * - Fresh order still pending/payable and already storing this link: reuse.
- * - Fresh order settled (paid/cancelled/non-payable): conflict; deactivate
- *   the link so a settled order's URL cannot be reused.
+ * - Fresh order cancelled: conflict; deactivate the link so its URL
+ *   cannot be reused. Fresh order paid/refunded: conflict WITHOUT
+ *   deactivating (Square DELETE would cancel the paid Square order).
  * - Fresh order payable but storing a DIFFERENT link: our link was
  *   superseded; deactivate ours and conflict.
  * - Fresh order unreadable/missing: conflict WITHOUT deactivating, because
@@ -193,7 +201,8 @@ export function resolveCheckoutLinkConflict(
   if (payable && fresh.squarePaymentLinkId === link.paymentLinkId) {
     return { action: "reuse", checkoutUrl: fresh.squareCheckoutUrl || link.checkoutUrl };
   }
-  return { action: "conflict", deactivateLink: true };
+  const paidLike = ["paid", "partially_refunded", "refunded"].includes(fresh.paymentStatus ?? "");
+  return { action: "conflict", deactivateLink: !paidLike };
 }
 
 /**
