@@ -14,6 +14,7 @@ import { assistantRouter } from "./routers/assistant";
 import { designGenerationRouter } from "./routers/designGeneration";
 import { marketplaceRouter } from "./routers/marketplace";
 import { opsRouter } from "./routers/ops";
+import { squareConnectRouter } from "./routers/squareConnect";
 import { z } from "zod";
 import {
   getProducts,
@@ -483,6 +484,7 @@ export const appRouter = router({
 
   admin: adminRouter,
   ops: opsRouter,
+  squareConnect: squareConnectRouter,
   payment: paymentRouter,
   spinner: spinnerRouter,
   referral: referralRouter,

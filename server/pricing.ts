@@ -169,14 +169,22 @@ export function validateSquareConfig(env: NodeJS.ProcessEnv = process.env): stri
     problems.push("PAYMENT_MODE must be demo or square");
   }
 
+  // OAuth connect/import config (Lane D) is not payment config: Heather can
+  // connect Square and import products before checkout credentials exist.
+  const oauthConnectConfigured = !!env.SQUARE_OAUTH_CLIENT_ID?.trim();
   const anySquareConfig = Object.entries(env)
-    .some(([name, value]) => name.startsWith("SQUARE_") && !!value?.trim());
+    .some(([name, value]) => name.startsWith("SQUARE_") &&
+      !name.startsWith("SQUARE_OAUTH_") && name !== "SQUARE_TOKEN_ENCRYPTION_KEY" &&
+      // SQUARE_ENVIRONMENT is shared: it only signals partial PAYMENT config
+      // when OAuth connect is not the reason it is set.
+      !(name === "SQUARE_ENVIRONMENT" && oauthConnectConfigured) &&
+      !!value?.trim());
   if (mode === "square" || anySquareConfig) {
     const missing = SQUARE_REQUIRED_ENV.filter((name) => !envPresent(env, name));
     if (missing.length) {
       problems.push(
         "Square payments are partially configured; missing " + missing.join(", ") +
-        ". Set the complete Square configuration or remove all SQUARE_* values and use PAYMENT_MODE=demo."
+        ". Set the complete Square payment configuration or remove the Square payment values and use PAYMENT_MODE=demo."
       );
     }
   }
