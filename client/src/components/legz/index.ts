@@ -7,6 +7,8 @@ export { MODE_META, MODES, DEFAULT_AI_MODE, normalizeMode, type Mode } from "./m
 export { KillSwitchCard } from "./KillSwitchCard";
 export { CheckoutStepper, type Step, type StepState } from "./CheckoutStepper";
 export { CutoffBanner } from "./CutoffBanner";
+export { SignInCta } from "./SignInCta";
+export { shopperToast } from "./shopperToast";
 export { TrustBar } from "./TrustBar";
 export { TeeStage } from "./TeeStage";
 export { TeeArt } from "./TeeArt";

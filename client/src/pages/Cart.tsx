@@ -1,23 +1,24 @@
 import { trpc } from "@/lib/trpc";
 import { Link, useLocation } from "wouter";
 import { Loader2, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
-import { toast } from "sonner";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { AuthRequired } from "@/components/legz/AuthRequired";
 import { EmptyState } from "@/components/legz/EmptyState";
 import { ErrorState } from "@/components/legz/ErrorState";
 import { MoneyText } from "@/components/legz/MoneyText";
+import { Placeholder } from "@/components/legz/Placeholder";
 import { Reveal } from "@/components/legz/Reveal";
 import { StoreLayout } from "@/components/legz/StoreLayout";
 import { TeeStage } from "@/components/legz/TeeStage";
 import { Tilt } from "@/components/legz/Tilt";
 import { TrustBar } from "@/components/legz/TrustBar";
+import { shopperToast } from "@/components/legz/shopperToast";
 import { isAuthError } from "@/lib/authError";
 import { personalizationText } from "@/lib/personalization";
 
 /**
- * Cart. Amounts are integer cents from cart.quote. Size, colour and
- * personalization stay on the cart line through checkout.
+ * Cart. Lines and totals come from cart.quote integer cents.
+ * Size, colour and personalization stay on the cart line through checkout.
  */
 export default function Cart() {
   const [, navigate] = useLocation();
@@ -35,10 +36,10 @@ export default function Cart() {
   const onRemove = async (cartItemId: number, name: string) => {
     try {
       await removeItem.mutateAsync({ cartItemId });
-      toast.success("Removed " + name);
+      shopperToast.success("Removed " + name);
       await refresh();
     } catch {
-      toast.error("Couldn't remove that item. Please try again.");
+      shopperToast.error("Couldn't remove that item. Please try again.");
     }
   };
 
@@ -46,9 +47,10 @@ export default function Cart() {
     if (quantity < 1 || quantity > 999) return;
     try {
       await updateQuantity.mutateAsync({ cartItemId, quantity });
+      shopperToast.success("Quantity updated");
       await refresh();
     } catch {
-      toast.error("Couldn't update the quantity. Please try again.");
+      shopperToast.error("Couldn't update the quantity. Please try again.");
     }
   };
 
@@ -56,21 +58,35 @@ export default function Cart() {
   const lines = q?.lines ?? [];
   const itemCount = lines.reduce((n, l) => n + l.quantity, 0);
   const totals = q?.totals ?? null;
+  const showContent = !!q;
 
   let body: React.ReactNode;
-  if (authLoading || (isAuthenticated && (quote.isLoading || items.isLoading))) {
+  if (authLoading || (isAuthenticated && quote.isLoading && !q)) {
     body = (
       <div className="flex min-h-[40vh] items-center justify-center" role="status">
         <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
         <span className="sr-only">Loading your cart…</span>
       </div>
     );
-  } else if (!isAuthenticated || isAuthError(quote.error) || isAuthError(items.error)) {
-    body = <div className="mt-8"><AuthRequired title="Sign in to view your cart" body="Your cart is saved to your account. Sign in to see items, sizes and personalization." /></div>;
+  } else if (!isAuthenticated || isAuthError(quote.error)) {
+    body = (
+      <div className="mt-8">
+        <AuthRequired
+          headingLevel={2}
+          title="Sign in to view your cart"
+          body="Your cart is saved to your account. Sign in to see items, sizes and personalization."
+        />
+      </div>
+    );
   } else if (quote.error && !q) {
     body = (
       <div className="legz-card mt-8">
-        <ErrorState title="We couldn't load your cart" body="Check your connection and try again. Nothing in your cart has changed." onRetry={() => void quote.refetch()} retrying={quote.isFetching} />
+        <ErrorState
+          title="We couldn't load your cart"
+          body="Check your connection and try again. Nothing in your cart has changed."
+          onRetry={() => void quote.refetch()}
+          retrying={quote.isFetching}
+        />
       </div>
     );
   } else if (lines.length === 0) {
@@ -99,24 +115,24 @@ export default function Cart() {
               const extra = extras.get(l.cartItemId);
               const custom = personalizationText(extra?.customizationData);
               return (
-                <li key={l.cartItemId} className="flex flex-wrap items-center gap-4 py-4 sm:flex-nowrap" style={idx > 0 ? { borderTop: "1px solid var(--line-700)" } : undefined}>
+                <li key={l.cartItemId} className="flex min-w-0 flex-wrap items-center gap-4 py-4 sm:flex-nowrap" style={idx > 0 ? { borderTop: "1px solid var(--line-700)" } : undefined}>
                   <TeeStage size="sm" interactive alt={name} />
                   <div className="min-w-0 flex-1">
                     <h2 className="line-clamp-2 font-sans text-base font-semibold">{name}</h2>
                     {custom && <p className="text-sm">Personalization: <b>{custom}</b></p>}
                     <p className="text-sm legz-muted"><MoneyText cents={l.unitCents} /> each</p>
-                    <div className="mt-2 flex items-center gap-2">
+                    <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
                       <div className="legz-qty" role="group" aria-label={"Quantity for " + name}>
-                        <button type="button" className="legz-btn legz-btn--ghost legz-btn--icon" aria-label="Decrease quantity" disabled={busy || l.quantity <= 1} onClick={() => void onQuantity(l.cartItemId, l.quantity - 1)}>
+                        <button type="button" className="legz-btn legz-btn--ghost legz-btn--icon" aria-label={"Decrease quantity for " + name} disabled={busy || l.quantity <= 1} aria-busy={busy || undefined} onClick={() => void onQuantity(l.cartItemId, l.quantity - 1)}>
                           <Minus className="h-4 w-4" aria-hidden="true" />
                         </button>
                         <span className="legz-qty__v legz-num" aria-live="polite">{l.quantity}</span>
-                        <button type="button" className="legz-btn legz-btn--ghost legz-btn--icon" aria-label="Increase quantity" disabled={busy || l.quantity >= 999} onClick={() => void onQuantity(l.cartItemId, l.quantity + 1)}>
+                        <button type="button" className="legz-btn legz-btn--ghost legz-btn--icon" aria-label={"Increase quantity for " + name} disabled={busy || l.quantity >= 999} aria-busy={busy || undefined} onClick={() => void onQuantity(l.cartItemId, l.quantity + 1)}>
                           <Plus className="h-4 w-4" aria-hidden="true" />
                         </button>
                       </div>
-                      <button type="button" className="legz-btn legz-btn--sm ml-1 px-3 legz-faint" style={{ background: "transparent" }} disabled={busy} onClick={() => void onRemove(l.cartItemId, name)}>
-                        <Trash2 className="h-4 w-4" aria-hidden="true" /> Remove<span className="sr-only"> {name}</span>
+                      <button type="button" className="legz-btn legz-btn--sm ml-1 px-3 legz-faint" style={{ background: "transparent" }} disabled={busy} aria-busy={busy || undefined} aria-label={"Remove " + name} onClick={() => void onRemove(l.cartItemId, name)}>
+                        <Trash2 className="h-4 w-4" aria-hidden="true" /> Remove
                       </button>
                     </div>
                   </div>
@@ -132,6 +148,7 @@ export default function Cart() {
               <strong style={{ color: "var(--danger)" }}>Can't check out yet:</strong> {q.issue} Remove the item to continue.
             </p>
           )}
+          {/* Shipping/tax wording comes only from server/pricing.ts shippingPolicyText() via cart.quote. */}
           {q?.shippingPolicy && (
             <p className="mt-3 rounded-xl px-4 py-3 text-sm text-center" style={{ border: "1px solid var(--gold-700)", background: "oklch(0.755 0.133 86.6 / 7%)", color: "var(--gold-300)" }}>
               {q.shippingPolicy}
@@ -150,8 +167,12 @@ export default function Cart() {
               <span className="font-bold">Total</span>
               <MoneyText cents={totals?.totalCents} className="text-[22px] font-bold" />
             </div>
-            <p className="text-xs legz-faint">This total includes shipping and tax. Totals are priced on the server; the order is charged exactly this on Square.</p>
-            <button type="button" className="legz-btn legz-btn--primary legz-btn--lg legz-btn--block legz-desktop-only" disabled={!totals} onClick={() => navigate("/checkout")}>
+            <p className="text-xs legz-faint">Totals are priced on the server; the order is charged exactly this on Square.</p>
+            <p className="text-xs legz-faint">
+              {/* TODO(owner): delivery estimate for the cart summary. */}
+              Delivery estimate: <Placeholder>DATE — owner sets</Placeholder>
+            </p>
+            <button type="button" className="legz-btn legz-btn--primary legz-btn--lg legz-btn--block legz-desktop-only" disabled={!totals || busy} aria-busy={busy || undefined} onClick={() => navigate("/checkout")}>
               Checkout
             </button>
             <Link href="/products" className="legz-btn legz-btn--ghost legz-btn--sm legz-btn--block">Continue shopping</Link>
@@ -163,18 +184,18 @@ export default function Cart() {
   }
 
   return (
-    <StoreLayout cartCount={itemCount || undefined} sticky={lines.length > 0}>
+    <StoreLayout cartCount={itemCount || undefined} sticky={showContent && lines.length > 0}>
       <Reveal i={0} as="header">
         <h1 className="legz-h1 legz-gradient-text">Your cart</h1>
       </Reveal>
       {body}
-      {lines.length > 0 && (
+      {showContent && lines.length > 0 && (
         <div className="legz-stickybar">
           <div className="flex flex-col">
-            <span className="text-xs legz-faint">Total, including shipping and tax</span>
+            <span className="text-xs legz-faint">Total</span>
             <MoneyText cents={totals?.totalCents} className="font-bold" />
           </div>
-          <button type="button" className="legz-btn legz-btn--primary flex-1" disabled={!totals} onClick={() => navigate("/checkout")}>
+          <button type="button" className="legz-btn legz-btn--primary flex-1" disabled={!totals || busy} aria-busy={busy || undefined} onClick={() => navigate("/checkout")}>
             Checkout
           </button>
         </div>
