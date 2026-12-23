@@ -64,6 +64,12 @@ export const products = mysqlTable("products", {
   isCustomizable: boolean("isCustomizable").default(true),
   isSourced: boolean("isSourced").default(false),
   sku: varchar("sku", { length: 100 }).unique(),
+  // Lane D Square import identity. Public/owner reads coalesce
+  // imageUrl ?? squareImageUrl (owner-entered image wins).
+  squareItemId: varchar("squareItemId", { length: 255 }).unique(),
+  squareImageUrl: varchar("squareImageUrl", { length: 1000 }),
+  squareImportHash: varchar("squareImportHash", { length: 64 }),
+  squareImportedAt: timestamp("squareImportedAt"),
   status: mysqlEnum("status", ["active", "inactive", "archived"]).default("active"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -86,6 +92,8 @@ export const productVariants = mysqlTable("productVariants", {
   stock: int("stock").default(0),
   sku: varchar("sku", { length: 100 }).unique(),
   status: mysqlEnum("status", ["active", "archived"]).default("active"),
+  squareVariationId: varchar("squareVariationId", { length: 255 }).unique(),
+  squareImportHash: varchar("squareImportHash", { length: 64 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -758,3 +766,51 @@ export const heldWebhookEvents = mysqlTable("heldWebhookEvents", {
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, (t) => [index("heldWebhookEvents_status_idx").on(t.status)]);
 export type HeldWebhookEvent = typeof heldWebhookEvents.$inferSelect;
+
+/**
+ * Square OAuth connection for Heather's switch (Lane D). Access/refresh
+ * tokens are stored ONLY as AES-256-GCM ciphertext; plaintext tokens and
+ * the OAuth client secret must never be returned by an API or logged.
+ */
+export const squareConnections = mysqlTable("squareConnections", {
+  id: int("id").autoincrement().primaryKey(),
+  merchantId: varchar("merchantId", { length: 255 }).notNull().unique(),
+  locationId: varchar("locationId", { length: 255 }),
+  locationName: varchar("locationName", { length: 255 }),
+  encryptedAccessToken: longtext("encryptedAccessToken"),
+  encryptedRefreshToken: longtext("encryptedRefreshToken"),
+  tokenExpiresAt: timestamp("tokenExpiresAt"),
+  scopes: text("scopes"),
+  status: varchar("status", { length: 30 }).notNull().default("connected"), // connected | disconnected
+  connectedByUserId: int("connectedByUserId"),
+  connectedAt: timestamp("connectedAt").defaultNow().notNull(),
+  disconnectedAt: timestamp("disconnectedAt"),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export type SquareConnection = typeof squareConnections.$inferSelect;
+
+/** One-time, expiring OAuth CSRF states. Only the SHA-256 hash is stored. */
+export const squareOAuthStates = mysqlTable("squareOAuthStates", {
+  id: int("id").autoincrement().primaryKey(),
+  stateHash: varchar("stateHash", { length: 64 }).notNull().unique(),
+  userId: int("userId").notNull(),
+  expiresAt: timestamp("expiresAt").notNull(),
+  usedAt: timestamp("usedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+/** Audit receipt for every approved Square catalog import apply. */
+export const squareImportRuns = mysqlTable("squareImportRuns", {
+  id: int("id").autoincrement().primaryKey(),
+  connectionId: int("connectionId"),
+  actorUserId: int("actorUserId").notNull(),
+  status: varchar("status", { length: 30 }).notNull().default("completed"),
+  createdCount: int("createdCount").notNull().default(0),
+  updatedCount: int("updatedCount").notNull().default(0),
+  unchangedCount: int("unchangedCount").notNull().default(0),
+  skippedCount: int("skippedCount").notNull().default(0),
+  conflictCount: int("conflictCount").notNull().default(0),
+  details: json("details"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+export type SquareImportRun = typeof squareImportRuns.$inferSelect;
