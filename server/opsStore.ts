@@ -12,6 +12,12 @@ import {
 } from "../drizzle/schema";
 import { getDb } from "./db";
 import { DEFAULT_KB, type KbEntry } from "./customerService";
+import {
+  DEFAULT_STORE_SETTINGS,
+  OWNER_STORE_SETTINGS_KEY,
+  parseStoreSettings,
+  type StoreSettings,
+} from "./storeSettings";
 
 export type Channel = "website" | "email" | "messenger" | "instagram" | "whatsapp" | "sms" | "tiktok" | "x" | "phone";
 export type Mode = "off" | "draft" | "auto";
@@ -23,6 +29,18 @@ export interface OpsSettings {
   digestEnabled: boolean;
   /** Phase 4: owner payments kill switch (env PAYMENTS_KILL_SWITCH also forces). */
   paymentsKillSwitch: boolean;
+  /**
+   * Owner Simple Mode store rules, merged read-only from
+   * systemSettings.owner_store_settings. The top-level aliases are the exact
+   * shape Lane D switch-readiness reads; saveSettings strips them before
+   * persisting ops_settings so the owner row stays the single source.
+   */
+  storeSettings?: StoreSettings;
+  pickup?: StoreSettings["pickup"];
+  delivery?: StoreSettings["delivery"];
+  shipping?: StoreSettings["shipping"];
+  turnaround?: StoreSettings["turnaround"];
+  storeRulesConfirmed?: boolean;
 }
 export const DEFAULT_SETTINGS: OpsSettings = {
   aiEnabled: true,
@@ -55,24 +73,52 @@ export async function persistence(): Promise<"database" | "memory-demo"> {
 }
 async function db() { return (await persistence()) === "database" ? getDb() : null; }
 
+function withStoreAliases(base: OpsSettings, store: StoreSettings): OpsSettings {
+  return {
+    ...base,
+    storeSettings: store,
+    pickup: store.pickup,
+    delivery: store.delivery,
+    shipping: store.shipping,
+    turnaround: store.turnaround,
+    storeRulesConfirmed: store.storeRulesConfirmed,
+    ownerNotifyEmail: base.ownerNotifyEmail || store.ownerAlerts.email || "",
+  };
+}
+
 export async function getSettings(): Promise<OpsSettings> {
   const d = await db();
   if (d) {
+    let base = DEFAULT_SETTINGS;
     const rows = await d.select().from(systemSettings).where(eq(systemSettings.key, "ops_settings")).limit(1);
     if (rows[0]) {
       try {
         // A present but empty/null value is unreadable, not "use defaults".
         if (!rows[0].value || !rows[0].value.trim()) throw new Error("ops_settings row is empty");
-        return upgradeSettings(validateSavedSettings(JSON.parse(rows[0].value)));
+        base = upgradeSettings(validateSavedSettings(JSON.parse(rows[0].value)));
       } catch (err) {
         // H9: corrupt settings must not silently resume payments or AUTO replies.
         console.error("[ops] ops_settings is unreadable - failing closed (payments paused, AI off)", err);
-        return { ...DEFAULT_SETTINGS, aiEnabled: false, paymentsKillSwitch: true };
+        base = { ...DEFAULT_SETTINGS, aiEnabled: false, paymentsKillSwitch: true };
       }
     }
-    return DEFAULT_SETTINGS;
+    try {
+      const storeRows = await d.select().from(systemSettings)
+        .where(eq(systemSettings.key, OWNER_STORE_SETTINGS_KEY)).limit(1);
+      if (!storeRows[0]) return withStoreAliases(base, DEFAULT_STORE_SETTINGS);
+      if (!storeRows[0].value || !storeRows[0].value.trim()) {
+        throw new Error("owner_store_settings row is empty");
+      }
+      return withStoreAliases(base, parseStoreSettings(JSON.parse(storeRows[0].value)));
+    } catch (err) {
+      console.error("[ops] owner_store_settings is unreadable - failing closed (payments paused, AI off)", err);
+      return withStoreAliases(
+        { ...base, aiEnabled: false, paymentsKillSwitch: true },
+        DEFAULT_STORE_SETTINGS,
+      );
+    }
   }
-  return mem.settings ?? DEFAULT_SETTINGS;
+  return withStoreAliases(mem.settings ?? DEFAULT_SETTINGS, DEFAULT_STORE_SETTINGS);
 }
 /**
  * Settings saved before settingsVersion 2 may carry the old AUTO defaults for
@@ -107,15 +153,26 @@ export function upgradeSettings(saved: any): OpsSettings {
   }
   return { ...DEFAULT_SETTINGS, ...saved, modes };
 }
-export async function saveSettings(s: OpsSettings) {
-  s = { ...s, settingsVersion: SETTINGS_VERSION } as OpsSettings;
+export async function saveSettings(input: OpsSettings) {
+  // Store-rule aliases are merged on read from owner_store_settings; never
+  // persist a second copy inside ops_settings where it could go stale.
+  const {
+    storeSettings: _storeSettings,
+    pickup: _pickup,
+    delivery: _delivery,
+    shipping: _shipping,
+    turnaround: _turnaround,
+    storeRulesConfirmed: _storeRulesConfirmed,
+    ...rest
+  } = input;
+  const s = { ...rest, settingsVersion: SETTINGS_VERSION } as OpsSettings;
   const d = await db();
   if (d) {
     const existing = await d.select().from(systemSettings).where(eq(systemSettings.key, "ops_settings")).limit(1);
     if (existing.length) await d.update(systemSettings).set({ value: JSON.stringify(s) }).where(eq(systemSettings.key, "ops_settings"));
     else await d.insert(systemSettings).values({ key: "ops_settings", value: JSON.stringify(s), type: "json" });
   } else mem.settings = s;
-  return s;
+  return input.storeSettings ? withStoreAliases(s, input.storeSettings) : s;
 }
 
 function withCurrentShipping(entries: KbEntry[]): KbEntry[] {

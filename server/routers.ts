@@ -14,6 +14,8 @@ import { assistantRouter } from "./routers/assistant";
 import { designGenerationRouter } from "./routers/designGeneration";
 import { marketplaceRouter } from "./routers/marketplace";
 import { opsRouter } from "./routers/ops";
+import { ownerRouter } from "./routers/owner";
+import { isPaymentsPaused } from "./payments";
 import { z } from "zod";
 import {
   getProducts,
@@ -276,7 +278,7 @@ export const appRouter = router({
         // Server-side pricing from DB — client money fields do not exist here.
         const lines = await priceItems(input.items);
         const totals = computeTotals(lines);
-        const mode = resolvePaymentMode();
+        const mode = resolvePaymentMode(process.env, await isPaymentsPaused());
 
         const created = await createOrderWithItems(customer.id, {
           orderData: {
@@ -482,6 +484,7 @@ export const appRouter = router({
   }),
 
   admin: adminRouter,
+  owner: ownerRouter,
   ops: opsRouter,
   payment: paymentRouter,
   spinner: spinnerRouter,

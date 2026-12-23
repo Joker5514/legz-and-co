@@ -12,6 +12,7 @@ import { orders, processedWebhookEvents, heldWebhookEvents, refunds } from "../d
 import { toCents } from "./pricing";
 import { squareBaseUrl, SQUARE_VERSION, createSquareRefund, deleteSquarePaymentLink, getSquarePaymentLink, getSquareOrderPaymentState, SquareRefundError } from "./square";
 import { getSettings, addReceipt, notifyOwner } from "./opsStore";
+import { isStoreLiveForPayments } from "./ownerSimple";
 import { paymentsKillSwitchEnv, type ReceiptInput } from "./phase4";
 import {
   payablePaymentStatusPredicate,
@@ -31,6 +32,9 @@ type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 export async function isPaymentsPaused(): Promise<boolean> {
   if (paymentsKillSwitchEnv()) return true;
   try {
+    // Owner Simple Mode: draft/preview/paused stores must never silently
+    // take live Square payments, even if the ops kill switch was lifted.
+    if (!(await isStoreLiveForPayments())) return true;
     const s = await getSettings();
     return !!s.paymentsKillSwitch;
   } catch (err) {

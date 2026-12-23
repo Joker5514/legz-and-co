@@ -60,6 +60,7 @@ export const products = mysqlTable("products", {
   category: varchar("category", { length: 100 }),
   subcategory: varchar("subcategory", { length: 100 }),
   basePrice: decimal("basePrice", { precision: 10, scale: 2 }).notNull(),
+  imageUrl: varchar("imageUrl", { length: 500 }),
   isCustomizable: boolean("isCustomizable").default(true),
   isSourced: boolean("isSourced").default(false),
   sku: varchar("sku", { length: 100 }).unique(),
@@ -84,6 +85,7 @@ export const productVariants = mysqlTable("productVariants", {
   priceModifier: decimal("priceModifier", { precision: 10, scale: 2 }).default("0"),
   stock: int("stock").default(0),
   sku: varchar("sku", { length: 100 }).unique(),
+  status: mysqlEnum("status", ["active", "archived"]).default("active"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
