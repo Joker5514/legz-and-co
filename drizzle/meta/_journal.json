@@ -15,6 +15,13 @@
       "when": 1798041928751,
       "tag": "0001_owner_simple_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1798041088205,
+      "tag": "0001_square_connect_import",
+      "breakpoints": true
     }
   ]
 }
