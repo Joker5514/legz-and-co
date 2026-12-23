@@ -24,13 +24,24 @@ describe("payment link deactivation service", () => {
 
   it("deactivates and receipts success", async () => {
     const receipts: any[] = [];
-    const fetchFn = async () => ({ ok: true, status: 200, json: async () => ({ id: "pl_7" }) }) as Response;
+    const methods: string[] = [];
+    const fetchFn = async (url: any, init: any) => {
+      methods.push(init.method + " " + String(url));
+      if (String(url).includes("/payment-links/")) {
+        return init.method === "DELETE"
+          ? { ok: true, status: 200, json: async () => ({ id: "pl_7" }) } as Response
+          : { ok: true, status: 200, json: async () => ({ payment_link: { id: "pl_7", order_id: "sq_7" } }) } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ order: { id: "sq_7", state: "OPEN", tenders: [] } }) } as Response;
+    };
     const result = await deactivateSquarePaymentLinkForOrder(
       { id: 7, squarePaymentLinkId: "pl_7" },
       "cancelled",
       { env, fetchFn: fetchFn as typeof fetch, addReceiptFn: async (r) => { receipts.push(r); }, notifyOwnerFn: async () => ({}) as any }
     );
     expect(result).toEqual({ outcome: "deactivated", orderId: 7, paymentLinkId: "pl_7", alreadyGone: false });
+    // Square state reconciled (link + order GETs) before the DELETE.
+    expect(methods.map((m) => m.split(" ")[0])).toEqual(["GET", "GET", "DELETE"]);
     expect(receipts).toHaveLength(1);
     expect(receipts[0]).toMatchObject({ kind: "square_payment_link", status: "sent", providerId: "pl_7", relatedId: 7 });
   });
@@ -46,7 +57,11 @@ describe("payment link deactivation service", () => {
   it("records and owner-notifies failure without throwing", async () => {
     const receipts: any[] = [];
     const notifications: any[] = [];
-    const fetchFn = async () => ({ ok: false, status: 503, json: async () => ({ errors: [{ code: "UNAVAILABLE" }] }) }) as Response;
+    const fetchFn = async (url: any, init: any) => {
+      if (init.method === "DELETE") return { ok: false, status: 503, json: async () => ({ errors: [{ code: "UNAVAILABLE" }] }) } as Response;
+      if (String(url).includes("/payment-links/")) return { ok: true, status: 200, json: async () => ({ payment_link: { id: "pl_8", order_id: "sq_8" } }) } as Response;
+      return { ok: true, status: 200, json: async () => ({ order: { id: "sq_8", state: "OPEN", tenders: [] } }) } as Response;
+    };
     const result = await deactivateSquarePaymentLinkForOrder(
       { id: 8, squarePaymentLinkId: "pl_8" },
       "cancelled",
@@ -63,6 +78,49 @@ describe("payment link deactivation service", () => {
     expect(notifications).toHaveLength(1);
     expect(notifications[0][1]).toContain("still live");
     expect(notifications[0][2]).toContain("pl_8");
+  });
+
+  it("never DELETEs when Square shows a completed payment (delayed webhook)", async () => {
+    const methods: string[] = [];
+    const receipts: any[] = [];
+    const notifications: any[] = [];
+    const fetchFn = async (url: any, init: any) => {
+      methods.push(init.method);
+      if (String(url).includes("/payment-links/")) return { ok: true, status: 200, json: async () => ({ payment_link: { id: "pl_9", order_id: "sq_9" } }) } as Response;
+      return { ok: true, status: 200, json: async () => ({ order: { id: "sq_9", state: "COMPLETED",
+        total_money: { amount: 6400, currency: "USD" },
+        tenders: [{ payment_id: "pay_9", amount_money: { amount: 6400, currency: "USD" } }] } }) } as Response;
+    };
+    const result = await deactivateSquarePaymentLinkForOrder(
+      { id: 9, squarePaymentLinkId: "pl_9" }, "cancelled",
+      { env, fetchFn: fetchFn as typeof fetch,
+        addReceiptFn: async (r) => { receipts.push(r); },
+        notifyOwnerFn: async (...args: any[]) => { notifications.push(args); return {} as any; } }
+    );
+    expect(result).toEqual({ outcome: "skipped", orderId: 9, paymentLinkId: "pl_9", reconciledPaymentId: "pay_9" });
+    expect(methods).toEqual(["GET", "GET"]); // no DELETE
+    expect(receipts[0]).toMatchObject({ kind: "square_payment_link", status: "failed" });
+    expect(notifications[0][1]).toContain("was paid");
+  });
+
+  it("fails safe without DELETE when Square state is unknown/unreachable", async () => {
+    const methods: string[] = [];
+    const receipts: any[] = [];
+    const notifications: any[] = [];
+    const fetchFn = async (_url: any, init: any) => {
+      methods.push(init.method);
+      return { ok: false, status: 503, json: async () => ({ errors: [{ code: "UNAVAILABLE" }] }) } as Response;
+    };
+    const result = await deactivateSquarePaymentLinkForOrder(
+      { id: 10, squarePaymentLinkId: "pl_10" }, "cancelled",
+      { env, fetchFn: fetchFn as typeof fetch,
+        addReceiptFn: async (r) => { receipts.push(r); },
+        notifyOwnerFn: async (...args: any[]) => { notifications.push(args); return {} as any; } }
+    );
+    expect(result.outcome).toBe("failed");
+    expect(methods).toEqual(["GET"]); // lookup failed; DELETE never attempted
+    expect(receipts[0]).toMatchObject({ kind: "square_payment_link", status: "failed" });
+    expect(notifications).toHaveLength(1);
   });
 });
 

@@ -170,6 +170,7 @@ export const adminRouter = router({
           // best-effort: if it fails after the commit, cleanup still runs
           // against the snapshot so deactivation/owner notification happen.
           paymentLinkDeactivation = await runCancellationLinkCleanup({
+            db,
             order,
             readFresh: async () => {
               const [fresh] = await db.select().from(orders).where(eq(orders.id, order.id)).limit(1);

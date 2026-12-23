@@ -137,7 +137,7 @@ export const paymentRouter = router({
         }
         if (decision.deactivateLink) {
           await deactivateSquarePaymentLinkForOrder(
-            { id: order.id, squarePaymentLinkId: link.paymentLinkId }, "superseded");
+            { id: order.id, squarePaymentLinkId: link.paymentLinkId }, "superseded", { db });
         }
         throw new TRPCError({ code: "CONFLICT", message: "Order changed; reload and try again" });
       }
@@ -145,7 +145,7 @@ export const paymentRouter = router({
       // stay live/reusable after this order is later paid or cancelled.
       if (previousPaymentLinkId && previousPaymentLinkId !== link.paymentLinkId) {
         await deactivateSquarePaymentLinkForOrder(
-          { id: order.id, squarePaymentLinkId: previousPaymentLinkId }, "superseded");
+          { id: order.id, squarePaymentLinkId: previousPaymentLinkId }, "superseded", { db });
       }
 
       await addReceipt({ kind: "square_checkout", channel: "square", target: String(order.id),
@@ -241,7 +241,7 @@ export const paymentRouter = router({
         throw new TRPCError({ code: "BAD_REQUEST", message: "Payment link can be deactivated only after the order is cancelled or the link is superseded" });
       }
       return deactivateSquarePaymentLinkForOrder(
-        { id: order.id, squarePaymentLinkId: targetLinkId }, "owner_retry");
+        { id: order.id, squarePaymentLinkId: targetLinkId }, "owner_retry", { db });
     }),
 
   /** C1: Square events stored while the payments kill switch was ON, plus dead-letters. */

@@ -10,7 +10,7 @@ import { eq } from "drizzle-orm";
 import { appRouter } from "./routers";
 import { getDb } from "./db";
 import { handleSquareWebhook } from "./webhook";
-import { requestRefund, isPaymentsPaused, processSquareEvent } from "./payments";
+import { requestRefund, isPaymentsPaused, processSquareEvent, deactivateSquarePaymentLinkForOrder } from "./payments";
 import { getSettings } from "./opsStore";
 import { getOrCreateCustomer } from "./db";
 import type { TrpcContext } from "./_core/context";
@@ -410,7 +410,7 @@ describe("PR #5 review fixes: webhook retries", () => {
     expect((await getOrder(id)).squarePaymentId).toBe("pay-" + id);
   });
 
-  it("deactivates the payment link when the order becomes paid", async () => {
+  it("never deletes the payment link when the order becomes paid (DELETE would cancel the Square order)", async () => {
     const order = await placeOrder();
     const sq = await linkToSquare(order.id, "pl-paid-" + order.id);
     const calls: any[] = [];
@@ -424,15 +424,17 @@ describe("PR #5 review fixes: webhook retries", () => {
     });
     expect(outcome).toBe("marked_paid");
     expect((await getOrder(order.id)).paymentStatus).toBe("paid");
-    expect(calls).toEqual([{ url: expect.stringContaining("/v2/online-checkout/payment-links/pl-paid-" + order.id), method: "DELETE" }]);
+    // Paid-link deactivation is a deliberate no-op: no Square call at all.
+    expect(calls).toEqual([]);
     const receipts = await db.select().from(outboundReceipts).where(eq(outboundReceipts.relatedId, order.id));
-    expect(receipts.some((r) => r.kind === "square_payment_link" && r.status === "sent")).toBe(true);
+    expect(receipts.some((r) => r.kind === "square_payment_link")).toBe(false);
   });
 
-  it("a deactivation failure after payment is recorded and never un-pays the order", async () => {
+  it("a Square outage after payment cannot un-pay the order (paid link is never deleted)", async () => {
     const order = await placeOrder();
     const sq = await linkToSquare(order.id, "pl-paid-fail-" + order.id);
-    const fakeFetch = (async () => respond(500, { errors: [{ code: "INTERNAL" }] })) as unknown as typeof fetch;
+    let fetchCalls = 0;
+    const fakeFetch = (async () => { fetchCalls++; return respond(500, { errors: [{ code: "INTERNAL" }] }); }) as unknown as typeof fetch;
     const outcome = await processSquareEvent(db, paymentEvent(sq, 6400), {
       fetchFn: fakeFetch,
       env: { SQUARE_ACCESS_TOKEN: "test-token", SQUARE_ENVIRONMENT: "sandbox" } as NodeJS.ProcessEnv,
@@ -440,10 +442,52 @@ describe("PR #5 review fixes: webhook retries", () => {
     expect(outcome).toBe("marked_paid");
     const row = await getOrder(order.id);
     expect([row.status, row.paymentStatus]).toEqual(["confirmed", "paid"]);
+    expect(fetchCalls).toBe(0); // no DELETE attempted for a paid link
+    const receipts = await db.select().from(outboundReceipts).where(eq(outboundReceipts.relatedId, order.id));
+    expect(receipts.some((r) => r.kind === "square_payment_link")).toBe(false);
+    const notes = await db.select().from(ownerNotifications).where(eq(ownerNotifications.relatedId, order.id));
+    expect(notes.some((n) => n.title.includes("still live"))).toBe(false);
+  });
+
+  it("cancellation cleanup reconciles a delayed Square payment instead of deleting its link", async () => {
+    const order = await placeOrder();
+    const sq = await linkToSquare(order.id, "pl-late-" + order.id);
+    await db.update(orders).set({ status: "cancelled" }).where(eq(orders.id, order.id));
+    const methods: string[] = [];
+    const fakeFetch = (async (url: any, init: any) => {
+      methods.push(init.method);
+      if (String(url).includes("/payment-links/")) return respond(200, { payment_link: { id: "pl-late-" + order.id, order_id: sq } });
+      return respond(200, { order: { id: sq, state: "COMPLETED", reference_id: String(order.id),
+        total_money: { amount: 6400, currency: "USD" },
+        tenders: [{ payment_id: "pay-late-" + order.id, amount_money: { amount: 6400, currency: "USD" } }] } });
+    }) as unknown as typeof fetch;
+    const result = await deactivateSquarePaymentLinkForOrder(
+      { id: order.id, squarePaymentLinkId: "pl-late-" + order.id }, "cancelled",
+      { db, fetchFn: fakeFetch, env: { SQUARE_ACCESS_TOKEN: "test-token", SQUARE_ENVIRONMENT: "sandbox" } as NodeJS.ProcessEnv });
+    expect(result.outcome).toBe("skipped");
+    expect(result.reconciledPaymentId).toBe("pay-late-" + order.id);
+    expect(methods).not.toContain("DELETE");
+    const row = await getOrder(order.id);
+    expect([row.status, row.paymentStatus, row.squarePaymentId]).toEqual(["confirmed", "paid", "pay-late-" + order.id]);
+  });
+
+  it("cancellation cleanup fails safe without DELETE when Square state is unknown", async () => {
+    const order = await placeOrder();
+    await linkToSquare(order.id, "pl-unknown-" + order.id);
+    await db.update(orders).set({ status: "cancelled" }).where(eq(orders.id, order.id));
+    const methods: string[] = [];
+    const fakeFetch = (async (_url: any, init: any) => {
+      methods.push(init.method);
+      return respond(503, { errors: [{ code: "UNAVAILABLE" }] });
+    }) as unknown as typeof fetch;
+    const result = await deactivateSquarePaymentLinkForOrder(
+      { id: order.id, squarePaymentLinkId: "pl-unknown-" + order.id }, "cancelled",
+      { db, fetchFn: fakeFetch, env: { SQUARE_ACCESS_TOKEN: "test-token", SQUARE_ENVIRONMENT: "sandbox" } as NodeJS.ProcessEnv });
+    expect(result.outcome).toBe("failed");
+    expect(methods).toEqual(["GET"]);
+    expect((await getOrder(order.id)).status).toBe("cancelled");
     const receipts = await db.select().from(outboundReceipts).where(eq(outboundReceipts.relatedId, order.id));
     expect(receipts.some((r) => r.kind === "square_payment_link" && r.status === "failed")).toBe(true);
-    const notes = await db.select().from(ownerNotifications).where(eq(ownerNotifications.relatedId, order.id));
-    expect(notes.some((n) => n.title.includes("still live"))).toBe(true);
   });
 });
 
