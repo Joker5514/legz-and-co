@@ -4,15 +4,15 @@
  * in ./orderState so a late, duplicate or replayed event can never move an
  * order backwards (C1, C2, H1, H9).
  */
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { getDb } from "./db";
 import { orders, processedWebhookEvents, heldWebhookEvents, refunds } from "../drizzle/schema";
 import { toCents } from "./pricing";
-import { squareBaseUrl, SQUARE_VERSION, createSquareRefund, SquareRefundError } from "./square";
+import { squareBaseUrl, SQUARE_VERSION, createSquareRefund, deleteSquarePaymentLink, SquareRefundError } from "./square";
 import { getSettings, addReceipt, notifyOwner } from "./opsStore";
-import { paymentsKillSwitchEnv } from "./phase4";
+import { paymentsKillSwitchEnv, type ReceiptInput } from "./phase4";
 import {
   PAYABLE_PAYMENT_STATUSES,
   canMarkPaid,
@@ -55,7 +55,103 @@ export type SquareEventOutcome =
   | "refund_recorded"
   | "ignored";
 
-export interface SquareEventDeps { fetchFn?: typeof fetch }
+export interface SquareEventDeps {
+  fetchFn?: typeof fetch;
+  env?: NodeJS.ProcessEnv;
+  notifyOwnerFn?: typeof notifyOwner;
+  addReceiptFn?: (input: ReceiptInput) => Promise<unknown>;
+}
+
+export type SquareDeadLetterOutcome = "amount_mismatch" | "order_not_found";
+export const SQUARE_DEAD_LETTER_STATUS = "dead_letter";
+
+export function isSquareDeadLetterOutcome(outcome: SquareEventOutcome): outcome is SquareDeadLetterOutcome {
+  return outcome === "amount_mismatch" || outcome === "order_not_found";
+}
+
+/** Stable dead-letter identity even if Square omitted event_id. */
+export function squareDeadLetterEventId(event: any): string {
+  const eventId = typeof event?.event_id === "string" ? event.event_id.trim() : "";
+  if (eventId) return eventId.slice(0, 255);
+  return "sha256:" + createHash("sha256").update(JSON.stringify(event ?? {})).digest("hex");
+}
+
+export interface SquareDeadLetterDetails {
+  orderId?: number;
+  squareOrderId?: string;
+  squarePaymentId?: string;
+  expectedCents?: number;
+  receivedCents?: number;
+  currency?: string;
+}
+
+export function buildSquareDeadLetter(event: any, outcome: SquareDeadLetterOutcome, details: SquareDeadLetterDetails) {
+  return {
+    provider: "square",
+    eventId: squareDeadLetterEventId(event),
+    eventType: String(event?.type ?? "unknown").slice(0, 100),
+    payload: JSON.stringify(event ?? {}),
+    status: SQUARE_DEAD_LETTER_STATUS,
+    lastError: JSON.stringify({ reason: outcome, ...details }).slice(0, 1000),
+  };
+}
+
+function deadLetterOutcomeFromRecord(lastError: string | null | undefined): SquareDeadLetterOutcome {
+  try {
+    const reason = JSON.parse(lastError ?? "{}")?.reason;
+    if (reason === "amount_mismatch" || reason === "order_not_found") return reason;
+  } catch { /* fall through */ }
+  return "order_not_found";
+}
+
+export type PaymentLinkDeactivationReason = "paid" | "cancelled" | "owner_retry" | "superseded";
+export interface PaymentLinkDeactivationResult {
+  outcome: "skipped" | "deactivated" | "failed";
+  orderId: number;
+  paymentLinkId: string | null;
+  alreadyGone?: boolean;
+  error?: string;
+}
+
+/**
+ * Deactivate an order's Square payment link after it is paid or cancelled.
+ * Idempotent (Square 404 = already gone). A failure never corrupts the
+ * paid/cancelled order state: it is structured-logged, receipted as failed,
+ * and owner-notified for follow-up/retry.
+ */
+export async function deactivateSquarePaymentLinkForOrder(
+  order: { id: number; squarePaymentLinkId?: string | null },
+  reason: PaymentLinkDeactivationReason,
+  deps: SquareEventDeps = {}
+): Promise<PaymentLinkDeactivationResult> {
+  const paymentLinkId = order.squarePaymentLinkId?.trim() || null;
+  if (!paymentLinkId) return { outcome: "skipped", orderId: order.id, paymentLinkId: null };
+  const receipt = deps.addReceiptFn ?? addReceipt;
+  const notify = deps.notifyOwnerFn ?? notifyOwner;
+  const reasonLabel = reason === "owner_retry" ? "settled (owner retry)"
+    : reason === "superseded" ? "still open (checkout restarted with a new link)" : reason;
+  try {
+    const result = await deleteSquarePaymentLink({ paymentLinkId, env: deps.env, fetchFn: deps.fetchFn });
+    await receipt({ kind: "square_payment_link", channel: "square", target: String(order.id), status: "sent",
+      providerId: paymentLinkId, actor: "system", relatedType: "order", relatedId: order.id,
+      detail: "Square payment link deactivated after order " + reasonLabel + (result.alreadyGone ? " (already gone)" : "") })
+      .catch((err) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: String((err as Error)?.message ?? err).slice(0, 300) })));
+    return { outcome: "deactivated", orderId: order.id, paymentLinkId, alreadyGone: result.alreadyGone };
+  } catch (err) {
+    const error = String((err as Error)?.message ?? err).slice(0, 500);
+    console.error(JSON.stringify({ event: "square_payment_link_deactivation_failed", orderId: order.id, paymentLinkId, reason, error }));
+    await receipt({ kind: "square_payment_link", channel: "square", target: String(order.id), status: "failed",
+      providerId: paymentLinkId, actor: "system", relatedType: "order", relatedId: order.id,
+      detail: "Square payment link deactivation FAILED after order " + reasonLabel + ": " + error })
+      .catch((receiptErr) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: String((receiptErr as Error)?.message ?? receiptErr).slice(0, 300) })));
+    await notify("payments", "Square payment link still live for order #" + order.id,
+      "Order #" + order.id + " is " + reasonLabel + ", but deactivating its Square payment link (" + paymentLinkId + ") failed: " + error +
+      ". The link may still be reusable; deactivate it in Square or retry from the owner tools.",
+      "order", order.id)
+      .catch((notifyErr) => console.error(JSON.stringify({ event: "square_payment_link_notify_failed", orderId: order.id, paymentLinkId, reason, error: String((notifyErr as Error)?.message ?? notifyErr).slice(0, 300) })));
+    return { outcome: "failed", orderId: order.id, paymentLinkId, error };
+  }
+}
 
 /**
  * Resolve our order for a Square order id. Returns null only when the order is
@@ -66,12 +162,13 @@ export interface SquareEventDeps { fetchFn?: typeof fetch }
 async function findInternalOrder(db: Db, squareOrderId: string, deps: SquareEventDeps = {}) {
   const bySquareId = await db.select().from(orders).where(eq(orders.squareOrderId, squareOrderId)).limit(1);
   if (bySquareId[0]) return bySquareId[0];
-  const token = process.env.SQUARE_ACCESS_TOKEN;
+  const env = deps.env ?? process.env;
+  const token = env.SQUARE_ACCESS_TOKEN;
   if (!token) return null;
   const fetchFn = deps.fetchFn ?? fetch;
   let res: Response;
   try {
-    res = await fetchFn(squareBaseUrl() + "/v2/orders/" + encodeURIComponent(squareOrderId), {
+    res = await fetchFn(squareBaseUrl(env) + "/v2/orders/" + encodeURIComponent(squareOrderId), {
       headers: { Authorization: "Bearer " + token, "Square-Version": SQUARE_VERSION },
     });
   } catch (err) {
@@ -87,48 +184,115 @@ async function findInternalOrder(db: Db, squareOrderId: string, deps: SquareEven
   return rows[0] ?? null;
 }
 
+interface ProcessSquareEventResult {
+  outcome: SquareEventOutcome;
+  deadLetter?: { eventId: string; created: boolean; details: SquareDeadLetterDetails };
+  deactivateLink?: { orderId: number; squarePaymentLinkId: string | null };
+  ignoredPayment?: { order: { id: number; status: string | null; paymentStatus: string | null; squarePaymentId: string | null }; paymentId: string };
+}
+
 /**
- * Apply one verified Square event exactly once. The processedWebhookEvents
- * row is inserted inside the same transaction as the order update, so a
- * crash rolls both back and Square's retry is processed cleanly, while a
- * duplicate delivery hits the unique key and is a no-op.
+ * Apply one verified Square event exactly once. Reconciled outcomes insert
+ * the processedWebhookEvents row inside the same transaction as the order
+ * update, so a crash rolls both back and Square's retry is processed
+ * cleanly, while a duplicate delivery is a no-op.
+ *
+ * amount_mismatch / order_not_found are NOT reconciled: no processed row is
+ * written. The full event is persisted as a dead-letter in
+ * heldWebhookEvents (status=dead_letter, owner-visible via heldEvents) for
+ * idempotent replay/reconciliation, and the owner is notified.
+ *
+ * Payment-link deactivation and owner notifications run AFTER the
+ * transaction commits, so a network failure can never roll back or corrupt
+ * the paid order state.
  */
 export async function processSquareEvent(db: Db, event: any, deps: SquareEventDeps = {}): Promise<SquareEventOutcome> {
-  const eventId: string | undefined = event?.event_id;
+  const eventId: string | undefined = typeof event?.event_id === "string" && event.event_id.trim() ? event.event_id.trim() : undefined;
   const type: string = event?.type ?? "";
+  const payment = event?.data?.object?.payment;
+  const refund = event?.data?.object?.refund;
   if (eventId) {
     const seen = await db.select().from(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, eventId)).limit(1);
-    if (seen.length) return "duplicate";
+    if (seen.length) {
+      // A redelivery is also a deactivation retry: if the first delivery
+      // marked the order paid but link deactivation failed, try again here
+      // instead of leaving a reusable link behind a duplicate ack.
+      if ((type === "payment.created" || type === "payment.updated") && payment?.status === "COMPLETED" && payment?.order_id) {
+        try {
+          const existing = await findInternalOrder(db, payment.order_id, deps);
+          if (existing && (existing.status === "cancelled" ||
+              ["paid", "partially_refunded", "refunded"].includes(existing.paymentStatus ?? ""))) {
+            await deactivateSquarePaymentLinkForOrder(existing, existing.status === "cancelled" ? "cancelled" : "paid", deps);
+          }
+        } catch (err) {
+          console.error(JSON.stringify({ event: "square_duplicate_deactivation_retry_failed", eventId,
+            error: String((err as Error)?.message ?? err).slice(0, 300) }));
+        }
+      }
+      return "duplicate";
+    }
   }
 
   // Resolve the order outside the transaction (may call Square's API).
   let target: { id: number } | null = null;
-  const payment = event?.data?.object?.payment;
-  const refund = event?.data?.object?.refund;
   if ((type === "payment.created" || type === "payment.updated") && payment?.order_id) {
     target = await findInternalOrder(db, payment.order_id, deps);
   }
 
+  let result: ProcessSquareEventResult;
   try {
-    return await db.transaction(async (tx) => {
-      if (eventId) await tx.insert(processedWebhookEvents).values({ provider: "square", eventId });
+    result = await db.transaction(async (tx) => {
+      const finalize = async (r: ProcessSquareEventResult): Promise<ProcessSquareEventResult> => {
+        if (isSquareDeadLetterOutcome(r.outcome)) {
+          const record = buildSquareDeadLetter(event, r.outcome, r.deadLetter?.details ?? {});
+          const [existing] = await tx.select().from(heldWebhookEvents)
+            .where(eq(heldWebhookEvents.eventId, record.eventId)).limit(1);
+          if (existing) {
+            const created = existing.status !== SQUARE_DEAD_LETTER_STATUS;
+            await tx.update(heldWebhookEvents)
+              .set({ eventType: record.eventType, payload: record.payload, status: SQUARE_DEAD_LETTER_STATUS,
+                lastError: record.lastError, replayedAt: null, updatedAt: new Date() })
+              .where(eq(heldWebhookEvents.id, existing.id));
+            return { ...r, deadLetter: { eventId: record.eventId, created, details: r.deadLetter?.details ?? {} } };
+          }
+          await tx.insert(heldWebhookEvents).values(record);
+          return { ...r, deadLetter: { eventId: record.eventId, created: true, details: r.deadLetter?.details ?? {} } };
+        }
+        if (eventId) await tx.insert(processedWebhookEvents).values({ provider: "square", eventId });
+        // A previously held/failed/dead-lettered copy of this event is now
+        // reconciled; close it so it never replays as if still outstanding.
+        const heldId = eventId ?? squareDeadLetterEventId(event);
+        const [held] = await tx.select().from(heldWebhookEvents)
+          .where(eq(heldWebhookEvents.eventId, heldId)).limit(1);
+        if (held && held.status !== "replayed") {
+          await tx.update(heldWebhookEvents)
+            .set({ status: "replayed", replayedAt: new Date(), lastError: null, updatedAt: new Date() })
+            .where(eq(heldWebhookEvents.id, held.id));
+        }
+        return r;
+      };
 
       if (type === "payment.created" || type === "payment.updated") {
-        if (payment?.status !== "COMPLETED" || !payment.order_id) return "ignored" as const;
-        if (!target) return "order_not_found" as const;
+        if (payment?.status !== "COMPLETED" || !payment.order_id) return finalize({ outcome: "ignored" });
+        const baseDetails: SquareDeadLetterDetails = {
+          squareOrderId: payment.order_id,
+          squarePaymentId: payment.id,
+          receivedCents: typeof payment.amount_money?.amount === "number" ? payment.amount_money.amount : undefined,
+          currency: payment.amount_money?.currency,
+        };
+        if (!target) return finalize({ outcome: "order_not_found", deadLetter: { eventId: "", created: false, details: baseDetails } });
         const [order] = await tx.select().from(orders).where(eq(orders.id, target.id)).for("update");
-        if (!order) return "order_not_found" as const;
+        if (!order) return finalize({ outcome: "order_not_found", deadLetter: { eventId: "", created: false, details: { ...baseDetails, orderId: target.id } } });
         if (order.squarePaymentId && order.squarePaymentId === payment.id && order.paymentStatus !== "unpaid" && order.paymentStatus !== "awaiting_payment")
-          return "already_paid" as const;
+          return finalize({ outcome: "already_paid", deactivateLink: { orderId: order.id, squarePaymentLinkId: order.squarePaymentLinkId } });
         if (!canMarkPaid(order)) {
-          await notifyIgnoredPayment(order, payment.id);
-          return "ignored_state" as const;
+          return finalize({ outcome: "ignored_state", ignoredPayment: { order, paymentId: payment.id } });
         }
         const amount = payment.amount_money?.amount;
         const currency = payment.amount_money?.currency;
         if (currency !== "USD" || amount !== toCents(order.total)) {
-          console.error("[Square webhook] amount/currency mismatch for order " + order.id + ": got " + amount + " " + currency + ", expected " + toCents(order.total) + " USD - NOT marking paid");
-          return "amount_mismatch" as const;
+          return finalize({ outcome: "amount_mismatch", deadLetter: { eventId: "", created: false,
+            details: { ...baseDetails, orderId: order.id, expectedCents: toCents(order.total) } } });
         }
         // C2: conditional, forward-only update. A late/duplicate payment.updated
         // for a shipped, refunded or cancelled order changes nothing.
@@ -140,28 +304,71 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
         const affected = Number(res?.[0]?.affectedRows ?? res?.affectedRows ?? 0);
         if (affected === 0) {
           // Row is locked FOR UPDATE, so this only happens if canMarkPaid and the SQL guard ever disagree.
-          await notifyIgnoredPayment(order, payment.id);
-          return "ignored_state" as const;
+          return finalize({ outcome: "ignored_state", ignoredPayment: { order, paymentId: payment.id } });
         }
-        return "marked_paid" as const;
+        return finalize({ outcome: "marked_paid", deactivateLink: { orderId: order.id, squarePaymentLinkId: order.squarePaymentLinkId } });
       }
 
       if ((type === "refund.created" || type === "refund.updated") && refund?.id) {
         await applyRefundUpdate(tx as unknown as Db, refund);
-        return "refund_recorded" as const;
+        return finalize({ outcome: "refund_recorded" });
       }
-      return "ignored" as const;
+      return finalize({ outcome: "ignored" });
     });
   } catch (err) {
     // Only an already-recorded event id is a duplicate. Any other unique-key
     // conflict (e.g. two refund events racing on squareRefundId) rolls back
     // and is rethrown so the webhook answers 500 and Square redelivers.
-    if (isDuplicateKeyError(err) && eventId) {
-      const seen = await db.select().from(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, eventId)).limit(1);
-      if (seen.length) return "duplicate";
+    if (isDuplicateKeyError(err)) {
+      if (eventId) {
+        const seen = await db.select().from(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, eventId)).limit(1);
+        if (seen.length) return "duplicate";
+      }
+      const deadId = squareDeadLetterEventId(event);
+      const [dead] = await db.select().from(heldWebhookEvents)
+        .where(and(eq(heldWebhookEvents.eventId, deadId), eq(heldWebhookEvents.status, SQUARE_DEAD_LETTER_STATUS))).limit(1);
+      if (dead) return deadLetterOutcomeFromRecord(dead.lastError);
     }
     throw err;
   }
+
+  // Post-commit side effects: alerting + payment-link deactivation. None of
+  // these may change the committed order outcome.
+  if (result.deadLetter && isSquareDeadLetterOutcome(result.outcome)) {
+    const details = result.deadLetter.details;
+    console.error(JSON.stringify({ event: "square_webhook_dead_letter", outcome: result.outcome,
+      eventId: result.deadLetter.eventId, created: result.deadLetter.created, ...details }));
+    if (result.deadLetter.created) {
+      const notify = deps.notifyOwnerFn ?? notifyOwner;
+      const receipt = deps.addReceiptFn ?? addReceipt;
+      await receipt({ kind: "square_webhook", channel: "square", status: "failed", providerId: result.deadLetter.eventId,
+        actor: "system", relatedType: details.orderId ? "order" : undefined, relatedId: details.orderId,
+        detail: type + " " + result.outcome + " - dead-letter stored for owner reconciliation (not marked processed)" })
+        .catch((err) => console.error(JSON.stringify({ event: "square_dead_letter_receipt_failed", eventId: result.deadLetter!.eventId, error: String((err as Error)?.message ?? err).slice(0, 300) })));
+      await notify("payments",
+        result.outcome === "amount_mismatch"
+          ? "Square payment amount mismatch" + (details.orderId ? " for order #" + details.orderId : "")
+          : "Square payment for unknown order",
+        result.outcome === "amount_mismatch"
+          ? "Square reported " + details.receivedCents + " " + (details.currency ?? "") + " but order #" + details.orderId +
+            " totals " + details.expectedCents + " USD cents. The order was NOT marked paid. The event is stored as a dead-letter; fix the cause, then replay held events to reconcile."
+          : "Square reported a completed payment (" + (details.squarePaymentId ?? "unknown") + ") for Square order " +
+            (details.squareOrderId ?? "unknown") + ", which matches no order here. It was NOT applied. The event is stored as a dead-letter; fix the cause, then replay held events to reconcile.",
+        details.orderId ? "order" : "webhook", details.orderId)
+        .catch((err) => console.error(JSON.stringify({ event: "square_dead_letter_notify_failed", eventId: result.deadLetter!.eventId, error: String((err as Error)?.message ?? err).slice(0, 300) })));
+    }
+  }
+  if (result.ignoredPayment) {
+    await notifyIgnoredPayment(result.ignoredPayment.order, result.ignoredPayment.paymentId, deps);
+  }
+  if (result.deactivateLink) {
+    await deactivateSquarePaymentLinkForOrder(
+      { id: result.deactivateLink.orderId, squarePaymentLinkId: result.deactivateLink.squarePaymentLinkId },
+      "paid",
+      deps
+    );
+  }
+  return result.outcome;
 }
 
 /**
@@ -169,10 +376,11 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
  * refunded, already paid by a different payment, or otherwise not payable.
  * Money may have been taken twice, so the owner is always told.
  */
-async function notifyIgnoredPayment(order: { id: number; status: string | null; paymentStatus: string | null; squarePaymentId: string | null }, paymentId: string) {
+async function notifyIgnoredPayment(order: { id: number; status: string | null; paymentStatus: string | null; squarePaymentId: string | null }, paymentId: string, deps: SquareEventDeps = {}) {
   const second = !!order.squarePaymentId && order.squarePaymentId !== paymentId;
   const why = second ? "already paid by payment " + order.squarePaymentId : "is " + order.status + " / " + order.paymentStatus;
-  await notifyOwner("payments", "Unapplied Square payment for order #" + order.id,
+  const notify = deps.notifyOwnerFn ?? notifyOwner;
+  await notify("payments", "Unapplied Square payment for order #" + order.id,
     "Square reported a completed payment (" + paymentId + ") for an order that " + why + ". It was NOT applied. Review and refund in Square if needed.",
     "order", order.id).catch(() => {});
 }
@@ -240,29 +448,50 @@ export async function holdSquareEvent(db: Db, event: any, rawBody: string): Prom
   }
 }
 
-/** C1: replay held events through the same idempotent handler. */
-export async function replayHeldSquareEvents(): Promise<{ replayed: number; failed: number; outcomes: Record<string, number> }> {
+/**
+ * C1: replay held events through the same idempotent handler. Dead-letter
+ * events (amount_mismatch / order_not_found) replay too, but a replay that
+ * still cannot reconcile stays dead_letter and counts as failed — it is
+ * never marked replayed/reconciled.
+ */
+export async function replayHeldSquareEvents(deps: SquareEventDeps = {}): Promise<{ replayed: number; failed: number; outcomes: Record<string, number> }> {
   if (await isPaymentsPaused()) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Payments are still paused; lift the kill switch first" });
   const db = await getDb();
   if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
-  // Failed replays are retried too: processSquareEvent is idempotent per event id.
-  const held = await db.select().from(heldWebhookEvents).where(inArray(heldWebhookEvents.status, ["held", "failed"])).orderBy(asc(heldWebhookEvents.id)).limit(500);
+  // Failed/dead-letter replays are retried too: processSquareEvent is idempotent per event id.
+  const held = await db.select().from(heldWebhookEvents)
+    .where(inArray(heldWebhookEvents.status, ["held", "failed", SQUARE_DEAD_LETTER_STATUS]))
+    .orderBy(asc(heldWebhookEvents.id)).limit(500);
   let replayed = 0, failed = 0;
   const outcomes: Record<string, number> = {};
   for (const h of held) {
     try {
-      const outcome = await processSquareEvent(db, JSON.parse(h.payload));
+      const outcome = await processSquareEvent(db, JSON.parse(h.payload), deps);
       outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
-      await db.update(heldWebhookEvents).set({ status: "replayed", replayedAt: new Date(), lastError: null }).where(eq(heldWebhookEvents.id, h.id));
-      replayed++;
+      if (isSquareDeadLetterOutcome(outcome)) {
+        failed++;
+        await db.update(heldWebhookEvents)
+          .set({ status: SQUARE_DEAD_LETTER_STATUS, replayedAt: null, updatedAt: new Date() })
+          .where(eq(heldWebhookEvents.id, h.id));
+      } else {
+        await db.update(heldWebhookEvents).set({ status: "replayed", replayedAt: new Date(), lastError: null }).where(eq(heldWebhookEvents.id, h.id));
+        replayed++;
+      }
     } catch (err) {
       failed++;
-      await db.update(heldWebhookEvents).set({ status: "failed", lastError: String((err as Error)?.message ?? err).slice(0, 1000) }).where(eq(heldWebhookEvents.id, h.id));
+      const replayError = String((err as Error)?.message ?? err).slice(0, 800);
+      await db.update(heldWebhookEvents)
+        .set({ status: h.status === SQUARE_DEAD_LETTER_STATUS ? SQUARE_DEAD_LETTER_STATUS : "failed",
+          lastError: h.status === SQUARE_DEAD_LETTER_STATUS
+            ? JSON.stringify({ reason: deadLetterOutcomeFromRecord(h.lastError), replayError }).slice(0, 1000)
+            : replayError.slice(0, 1000),
+          updatedAt: new Date() })
+        .where(eq(heldWebhookEvents.id, h.id));
     }
   }
   if (held.length) {
     await addReceipt({ kind: "square_webhook", channel: "square", status: failed ? "failed" : "sent", actor: "owner",
-      detail: "Replayed " + replayed + " held event(s), " + failed + " failed" }).catch(() => {});
+      detail: "Replayed " + replayed + " held event(s), " + failed + " failed/dead-letter" }).catch(() => {});
   }
   return { replayed, failed, outcomes };
 }
@@ -270,9 +499,18 @@ export async function replayHeldSquareEvents(): Promise<{ replayed: number; fail
 export async function listHeldSquareEvents(limit = 100) {
   const db = await getDb();
   if (!db) return [];
-  return db.select({ id: heldWebhookEvents.id, eventId: heldWebhookEvents.eventId, eventType: heldWebhookEvents.eventType,
-    status: heldWebhookEvents.status, lastError: heldWebhookEvents.lastError, createdAt: heldWebhookEvents.createdAt, replayedAt: heldWebhookEvents.replayedAt })
-    .from(heldWebhookEvents).orderBy(asc(heldWebhookEvents.id)).limit(limit);
+  const fields = { id: heldWebhookEvents.id, eventId: heldWebhookEvents.eventId, eventType: heldWebhookEvents.eventType,
+    status: heldWebhookEvents.status, lastError: heldWebhookEvents.lastError, createdAt: heldWebhookEvents.createdAt, replayedAt: heldWebhookEvents.replayedAt };
+  // Outstanding work first: a dead-letter must never be buried behind a
+  // long history of replayed rows in the owner view.
+  const outstanding = await db.select(fields).from(heldWebhookEvents)
+    .where(inArray(heldWebhookEvents.status, ["held", "failed", SQUARE_DEAD_LETTER_STATUS]))
+    .orderBy(asc(heldWebhookEvents.id)).limit(limit);
+  if (outstanding.length >= limit) return outstanding;
+  const replayed = await db.select(fields).from(heldWebhookEvents)
+    .where(eq(heldWebhookEvents.status, "replayed"))
+    .orderBy(asc(heldWebhookEvents.id)).limit(limit - outstanding.length);
+  return [...outstanding, ...replayed];
 }
 
 /**

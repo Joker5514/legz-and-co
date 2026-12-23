@@ -33,8 +33,10 @@ describe("order state machine (C2/H2)", () => {
     expect(canTransitionOrderStatus({ status: "pending", paymentStatus: "unpaid" }, "shipped").ok).toBe(false);
     expect(canTransitionOrderStatus({ status: "pending", paymentStatus: "unpaid" }, "cancelled").ok).toBe(true);
     expect(canTransitionOrderStatus(paid("confirmed"), "cancelled").ok).toBe(false); // refund instead
-    // A live checkout link could still be paid after cancelling (PR #5 review).
-    expect(canTransitionOrderStatus({ status: "pending", paymentStatus: "awaiting_payment" }, "cancelled").ok).toBe(false);
+    // Awaiting-payment orders can be cancelled; the caller deactivates the
+    // Square payment link immediately after the status change commits.
+    expect(canTransitionOrderStatus({ status: "pending", paymentStatus: "awaiting_payment" }, "cancelled").ok).toBe(true);
+    expect(canTransitionOrderStatus({ status: "pending", paymentStatus: "refunded" }, "cancelled").ok).toBe(false);
   });
 });
 

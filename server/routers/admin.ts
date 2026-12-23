@@ -9,7 +9,7 @@ import { auditLogs,
   orders, orderItems, products, productVariants, customers, users, addresses, refunds, productionJobs, heldWebhookEvents,
 } from "../../drizzle/schema";
 import { ORDER_STATUSES, canTransitionOrderStatus, refundableRemainder } from "../orderState";
-import { isPaymentsPaused } from "../payments";
+import { deactivateSquarePaymentLinkForOrder, isPaymentsPaused, SQUARE_DEAD_LETTER_STATUS } from "../payments";
 
 async function requireDb() {
   const db = await getDb();
@@ -57,7 +57,8 @@ export const adminRouter = router({
       unpaid: sql<string>`coalesce(sum(case when ${orders.paymentStatus} in ('unpaid','awaiting_payment') and ${orders.status} = 'pending' then 1 else 0 end), 0)`,
     }).from(orders);
     const [custAgg] = await db.select({ n: count() }).from(customers);
-    const [heldAgg] = await db.select({ n: count() }).from(heldWebhookEvents).where(eq(heldWebhookEvents.status, "held"));
+    const [heldAgg] = await db.select({ n: count() }).from(heldWebhookEvents)
+      .where(inArray(heldWebhookEvents.status, ["held", "failed", SQUARE_DEAD_LETTER_STATUS]));
     const [pendingRefunds] = await db.select({ n: count() }).from(refunds).where(eq(refunds.status, "pending"));
     const recent = await db.select({ id: orders.id, orderNumber: orders.orderNumber, status: orders.status, paymentStatus: orders.paymentStatus,
       total: orders.total, createdAt: orders.createdAt }).from(orders).orderBy(desc(orders.createdAt)).limit(5);
@@ -158,7 +159,18 @@ export const adminRouter = router({
           await tx.insert(auditLogs).values({ userId: ctx.user.id, action: "UPDATE_ORDER_STATUS", entityType: "order", entityId: order.id,
             changes: { from: order.status, to: input.status } });
         });
-        return { id: order.id, status: input.status };
+        // A cancelled order's Square checkout URL must not stay reusable.
+        // Deactivation runs after the status commit; a failure is logged,
+        // receipted and owner-notified inside the service and never rolls
+        // the cancellation back.
+        let paymentLinkDeactivation: string | undefined;
+        if (input.status === "cancelled") {
+          // Re-read: a checkout that landed concurrently may have stored a
+          // newer link than the pre-transaction snapshot.
+          const [fresh] = await db.select().from(orders).where(eq(orders.id, order.id)).limit(1);
+          paymentLinkDeactivation = (await deactivateSquarePaymentLinkForOrder(fresh ?? order, "cancelled")).outcome;
+        }
+        return { id: order.id, status: input.status, paymentLinkDeactivation };
       }),
   }),
 

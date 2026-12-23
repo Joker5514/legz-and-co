@@ -5,6 +5,8 @@
  * works, no code change. This module only reports slot status and the
  * NAMES of missing env vars; it never exposes secret values.
  */
+import { SQUARE_REQUIRED_ENV } from "./pricing";
+
 export type ConnectionStatus = "connected" | "ready_to_plug_in" | "manual";
 
 export interface ConnectionSlot {
@@ -56,7 +58,7 @@ export const CONNECTION_SLOTS: SlotDef[] = [
     createFirst: "Buy a Twilio local number (~$1.15/mo), point its voice/SMS webhooks at this site; plug SID/token/numbers into env." },
   { id: "email", label: "Email (Resend)", requiredEnv: ["RESEND_API_KEY", "EMAIL_FROM", "INBOUND_WEBHOOK_SECRET"],
     createFirst: "Verify the sending domain in Resend; plug API key + from-address + inbound secret into env." },
-  { id: "square", label: "Square payments", requiredEnv: ["SQUARE_ACCESS_TOKEN", "SQUARE_LOCATION_ID", "SQUARE_WEBHOOK_SIGNATURE_KEY", "SQUARE_WEBHOOK_NOTIFICATION_URL"],
+  { id: "square", label: "Square payments", requiredEnv: [...SQUARE_REQUIRED_ENV],
     createFirst: "Create the Square developer app (sandbox first); plug token/location/webhook key into env and set PAYMENT_MODE=square." },
   { id: "llm", label: "AI brain (LLM, optional)", requiredEnv: ["LLM_API_KEY", "LLM_MODEL"],
     createFirst: "Optional: any OpenAI-compatible key. Without it the AI answers from the knowledge base only." },

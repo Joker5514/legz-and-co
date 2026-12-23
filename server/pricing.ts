@@ -140,8 +140,80 @@ export function assertOwnership(
 export type PaymentMode = "demo" | "square";
 
 /**
- * Demo unless PAYMENT_MODE=square AND Square credentials are present.
- * Demo orders are recorded server-priced and are NEVER marked paid.
+ * The complete Square configuration. Checkout without the webhook half can
+ * take money that the app can never mark paid, so token+location alone is
+ * NOT a usable Square setup.
+ */
+export const SQUARE_REQUIRED_ENV = [
+  "SQUARE_ACCESS_TOKEN",
+  "SQUARE_LOCATION_ID",
+  "SQUARE_WEBHOOK_SIGNATURE_KEY",
+  "SQUARE_WEBHOOK_NOTIFICATION_URL",
+] as const;
+
+function envPresent(env: NodeJS.ProcessEnv, name: string): boolean {
+  return !!env[name]?.trim();
+}
+
+/**
+ * Fail-closed Square env validation. An explicitly unconfigured demo mode
+ * (PAYMENT_MODE unset/demo and every SQUARE_* value blank) is valid and
+ * never charges. But PAYMENT_MODE=square, or ANY Square value present,
+ * requires the complete required set — a half-configured Square must not
+ * start and silently fall back. Problems name variables only, never values.
+ */
+export function validateSquareConfig(env: NodeJS.ProcessEnv = process.env): string[] {
+  const problems: string[] = [];
+  const mode = (env.PAYMENT_MODE ?? "").trim().toLowerCase();
+  if (mode && mode !== "demo" && mode !== "square") {
+    problems.push("PAYMENT_MODE must be demo or square");
+  }
+
+  const anySquareConfig = Object.entries(env)
+    .some(([name, value]) => name.startsWith("SQUARE_") && !!value?.trim());
+  if (mode === "square" || anySquareConfig) {
+    const missing = SQUARE_REQUIRED_ENV.filter((name) => !envPresent(env, name));
+    if (missing.length) {
+      problems.push(
+        "Square payments are partially configured; missing " + missing.join(", ") +
+        ". Set the complete Square configuration or remove all SQUARE_* values and use PAYMENT_MODE=demo."
+      );
+    }
+  }
+
+  const environment = (env.SQUARE_ENVIRONMENT ?? "").trim().toLowerCase();
+  if (environment && environment !== "sandbox" && environment !== "production") {
+    problems.push("SQUARE_ENVIRONMENT must be sandbox or production");
+  }
+
+  const notificationUrl = env.SQUARE_WEBHOOK_NOTIFICATION_URL?.trim();
+  if (notificationUrl) {
+    let valid = false;
+    try {
+      const url = new URL(notificationUrl);
+      valid = url.protocol === "https:" &&
+        url.pathname === "/api/webhooks/square" &&
+        !/your[-_]?domain/i.test(url.hostname);
+    } catch { valid = false; }
+    if (!valid) {
+      problems.push("SQUARE_WEBHOOK_NOTIFICATION_URL must be the exact https://<your-domain>/api/webhooks/square URL registered with Square");
+    }
+  }
+
+  const redirectUrl = env.SQUARE_REDIRECT_URL?.trim();
+  if (redirectUrl) {
+    try { new URL(redirectUrl); }
+    catch { problems.push("SQUARE_REDIRECT_URL must be a valid URL"); }
+  }
+
+  return problems;
+}
+
+/**
+ * Demo unless PAYMENT_MODE=square AND the complete Square configuration is
+ * present and valid. Demo orders are recorded server-priced and are NEVER
+ * marked paid. Startup validation (validateSquareConfig) refuses to boot
+ * half-configured; this resolver also fails closed if env changes at runtime.
  */
 export function resolvePaymentMode(
   env: NodeJS.ProcessEnv = process.env,
@@ -150,7 +222,7 @@ export function resolvePaymentMode(
   // Phase 4 kill switch: env or owner setting instantly forces demo.
   if (ownerKillSwitch || /^(1|true|on|yes)$/i.test((env.PAYMENTS_KILL_SWITCH ?? "").trim()))
     return "demo";
-  if (env.PAYMENT_MODE !== "square") return "demo";
-  if (!env.SQUARE_ACCESS_TOKEN || !env.SQUARE_LOCATION_ID) return "demo";
+  if ((env.PAYMENT_MODE ?? "").trim().toLowerCase() !== "square") return "demo";
+  if (validateSquareConfig(env).length) return "demo";
   return "square";
 }
