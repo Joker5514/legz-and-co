@@ -3,7 +3,7 @@
  * place, in-memory demo otherwise (clearly labeled via `persistence`).
  * In-memory data resets on restart — never presented as durable.
  */
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import {
   csConversations, inboxMessages, callLogs, ownerNotifications, kbEntries,
   socialPosts, supportTickets, systemSettings, orders, users, customers,
@@ -175,9 +175,15 @@ export async function saveSettings(input: OpsSettings) {
   return input.storeSettings ? withStoreAliases(s, input.storeSettings) : s;
 }
 
-function withCurrentShipping(entries: KbEntry[]): KbEntry[] {
-  const shipping = DEFAULT_KB.find((k) => k.slug === "shipping");
-  return entries.map((r) => (r.slug === "shipping" && shipping ? { ...r, body: shipping.body } : r));
+async function withCurrentShipping(entries: KbEntry[]): Promise<KbEntry[]> {
+  // Shipping wording always comes from owner-confirmed store settings so a
+  // stored KB row can never quote stale or invented fees/tax.
+  const { fulfillmentPolicyText } = await import("./pricing");
+  const settings = (await getSettings()).storeSettings ?? DEFAULT_STORE_SETTINGS;
+  const body =
+    fulfillmentPolicyText(settings) +
+    " You will get an order confirmation after checkout; tracking is shared once your order ships.";
+  return entries.map((r) => (r.slug === "shipping" ? { ...r, body } : r));
 }
 export async function getKb(): Promise<KbEntry[]> {
   const d = await db();
@@ -186,9 +192,9 @@ export async function getKb(): Promise<KbEntry[]> {
     // Shipping wording always comes from server/pricing.ts so a stored row can
     // never quote stale thresholds.
     if (rows.length) return withCurrentShipping(rows as KbEntry[]);
-    return DEFAULT_KB;
+    return withCurrentShipping(DEFAULT_KB);
   }
-  return mem.kb.length ? withCurrentShipping(mem.kb) : DEFAULT_KB;
+  return withCurrentShipping(mem.kb.length ? mem.kb : DEFAULT_KB);
 }
 export async function upsertKb(entry: KbEntry) {
   const d = await db();
@@ -338,21 +344,36 @@ export async function updatePost(id: number, patch: Row) {
   else { const p = mem.posts.find((x) => x.id === id); if (p) Object.assign(p, patch, { updatedAt: new Date() }); }
 }
 
-/** Order lookup with email verification (order id or orderNumber + checkout email). */
+/**
+ * Order lookup with contact verification for the AI assistant. Exact
+ * order number (or a bare numeric id) plus the checkout/account email.
+ * A mismatch and a missing order both return found:false.
+ */
 export async function lookupOrder(orderRef: string, email: string) {
   const d = await db();
   if (!d) return { found: false as const };
-  const idNum = Number(orderRef.replace(/\D/g, ""));
-  const rows = idNum
-    ? await d.select().from(orders).where(eq(orders.id, idNum)).limit(1)
-    : await d.select().from(orders).where(eq(orders.orderNumber, orderRef)).limit(1);
+  const ref = orderRef.trim();
+  const rows = /^#?\d+$/.test(ref)
+    ? await d.select().from(orders).where(eq(orders.id, Number(ref.replace("#", "")))).limit(1)
+    : await d.select().from(orders).where(sql`lower(${orders.orderNumber}) = ${ref.toLowerCase()}`).limit(1);
   if (!rows.length) return { found: false as const };
   const order = rows[0];
+  const wanted = email.trim().toLowerCase();
+  const known = [order.contactEmail];
   const cust = await d.select().from(customers).where(eq(customers.id, order.customerId)).limit(1);
-  if (!cust.length) return { found: false as const };
-  const user = await d.select().from(users).where(eq(users.id, cust[0].userId)).limit(1);
-  if (!user.length || (user[0].email ?? "").toLowerCase() !== email.trim().toLowerCase()) return { found: false as const };
-  return { found: true as const, status: order.status ?? "pending", paymentStatus: order.paymentStatus ?? "unpaid", total: String(order.total) };
+  if (cust.length) {
+    const user = await d.select().from(users).where(eq(users.id, cust[0].userId)).limit(1);
+    known.push(user[0]?.email);
+  }
+  if (!known.some((k) => k && k.toLowerCase() === wanted)) return { found: false as const };
+  return {
+    found: true as const,
+    status: order.status ?? "pending",
+    paymentStatus: order.paymentStatus ?? "unpaid",
+    total: String(order.total),
+    orderNumber: order.orderNumber,
+    fulfillmentMethod: order.fulfillmentMethod ?? "shipping",
+  };
 }
 
 export async function todayStats() {

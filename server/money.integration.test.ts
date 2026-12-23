@@ -15,8 +15,8 @@ import { getSettings } from "./opsStore";
 import { getOrCreateCustomer } from "./db";
 import type { TrpcContext } from "./_core/context";
 import {
-  users, products, orders, orderItems, refunds, heldWebhookEvents, processedWebhookEvents, systemSettings, cartItems, addresses, inboxMessages, customers,
-  ownerNotifications, outboundReceipts,
+  users, products, productVariants, orders, orderItems, refunds, heldWebhookEvents, processedWebhookEvents, systemSettings, cartItems, addresses, inboxMessages, customers,
+  ownerNotifications, outboundReceipts, supportTickets,
 } from "../drizzle/schema";
 
 type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
@@ -74,6 +74,34 @@ function paymentEvent(squareOrderId: string, amountCents: number, opts: { eventI
 function refundEvent(refundId: string, paymentId: string, amountCents: number, status = "COMPLETED") {
   return { event_id: randomUUID(), type: "refund.updated", data: { object: { refund: { id: refundId, payment_id: paymentId, status, amount_money: { amount: amountCents, currency: "USD" } } } } };
 }
+/** Owner-confirmed store rules: $10 shipping (free >= $100), 8% tax, pickup/delivery on, $6 name add-on. */
+const CONFIRMED_STORE_SETTINGS = {
+  version: 1,
+  contactPhone: "(251) 555-0100",
+  contactEmail: "shop@example.test",
+  pickup: { enabled: true, location: "Mobile pickup counter", hours: "Mon-Fri 9-5" },
+  delivery: { enabled: true, area: "Mobile and Saraland", feeCents: 500 },
+  shipping: { enabled: true, feeCents: 1000, freeThresholdCents: 10000 },
+  taxRateBps: 800,
+  turnaround: "3-5 business days",
+  policies: { refund: null, privacy: null, terms: null },
+  saleBanner: { enabled: false, text: null },
+  personalization: { nameAddOnFeeCents: 600 },
+  ownerAlerts: { email: "owner@example.test", phone: null },
+  storeRulesConfirmed: true,
+  confirmedAt: "2026-12-23T17:00:00.000Z",
+  confirmedByUserId: 1,
+};
+async function setStoreSettings(value: any) {
+  await db.delete(systemSettings).where(eq(systemSettings.key, "owner_store_settings"));
+  if (value !== null) {
+    await db.insert(systemSettings).values({
+      key: "owner_store_settings",
+      value: typeof value === "string" ? value : JSON.stringify(value),
+      type: "json",
+    });
+  }
+}
 async function setSettings(value: any) {
   await db.delete(systemSettings).where(eq(systemSettings.key, "ops_settings"));
   if (value !== null) await db.insert(systemSettings).values({ key: "ops_settings", value: typeof value === "string" ? value : JSON.stringify(value), type: "json" });
@@ -106,6 +134,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await setSettings(null); // defaults: payments live, every channel DRAFT
+  await setStoreSettings(CONFIRMED_STORE_SETTINGS);
 });
 
 describe("C3: checkout stores the shipping address and clears the cart", () => {
@@ -619,5 +648,120 @@ describe("PR #5 review fixes: orders, settings, customers", () => {
     const [a, b, c] = await Promise.all([getOrCreateCustomer(u.id), getOrCreateCustomer(u.id), getOrCreateCustomer(u.id)]);
     expect(new Set([a!.id, b!.id, c!.id]).size).toBe(1);
     expect(await db.select().from(customers).where(eq(customers.userId, u.id))).toHaveLength(1);
+  });
+});
+
+describe("backend integration: settings checkout, personalization, tracking, contact", () => {
+  it("pickup order needs no address and charges no fulfillment fee", async () => {
+    const order: any = await asCustomer().orders.create({
+      fulfillmentMethod: "pickup",
+      contactEmail: "buyer@example.test",
+      items: [{ productId, quantity: 1 }],
+    });
+    const row = await getOrder(order.id);
+    expect(row.fulfillmentMethod).toBe("pickup");
+    expect(row.shippingAddressId).toBeNull();
+    expect(row.shippingCost).toBe("0.00");
+    expect(row.total).toBe("27.00"); // 25 + 0 pickup + 2 tax
+    expect(order.totals.fulfillmentCents).toBe(0);
+  });
+
+  it("delivery outside the owner area is rejected; inside charges the delivery fee", async () => {
+    await expect(
+      asCustomer().orders.create({
+        fulfillmentMethod: "delivery",
+        contactEmail: "buyer@example.test",
+        shippingAddress: { ...ADDRESS, city: "Pensacola", state: "FL", postalCode: "32501" },
+        items: [{ productId, quantity: 1 }],
+      }),
+    ).rejects.toThrow(/outside the local delivery area/);
+    const order: any = await asCustomer().orders.create({
+      fulfillmentMethod: "delivery",
+      contactEmail: "buyer@example.test",
+      shippingAddress: ADDRESS,
+      items: [{ productId, quantity: 1 }],
+    });
+    expect((await getOrder(order.id)).shippingCost).toBe("5.00");
+  });
+
+  it("variant choice is required and personalization is priced and preserved", async () => {
+    const r: any = await db.insert(products).values({
+      name: "Variant Tee", basePrice: "20.00", status: "active",
+      sku: "IT-VAR-" + randomUUID().slice(0, 6), isCustomizable: true,
+    });
+    const variantProductId = Number(r[0].insertId);
+    const v: any = await db.insert(productVariants).values({
+      productId: variantProductId, name: "Large / Cream", size: "L", color: "Cream",
+      material: "Cotton", priceModifier: "2.00", stock: 5, status: "active",
+    });
+    const variantId = Number(v[0].insertId);
+    await expect(
+      asCustomer().orders.create({
+        contactEmail: "buyer@example.test", shippingAddress: ADDRESS,
+        items: [{ productId: variantProductId, quantity: 1 }],
+      }),
+    ).rejects.toThrow(/Choose a size\/color\/material option/);
+    await expect(
+      asCustomer().orders.create({
+        contactEmail: "buyer@example.test", shippingAddress: ADDRESS,
+        items: [{ productId: variantProductId, variantId, quantity: 1, personalization: { nameAddOn: true } }],
+      }),
+    ).rejects.toThrow(/Enter the name to print/);
+    const order: any = await asCustomer().orders.create({
+      contactEmail: "buyer@example.test", shippingAddress: ADDRESS,
+      items: [{
+        productId: variantProductId, variantId, quantity: 1,
+        personalization: { nameAddOn: true, text: "Heather" },
+      }],
+    });
+    const [item] = await db.select().from(orderItems).where(eq(orderItems.orderId, order.id));
+    const personalization = typeof item.personalization === "string"
+      ? JSON.parse(item.personalization) : item.personalization;
+    const snapshot = typeof item.variantSnapshot === "string"
+      ? JSON.parse(item.variantSnapshot) : item.variantSnapshot;
+    expect(personalization).toMatchObject({ text: "Heather", nameAddOn: true });
+    expect(snapshot).toMatchObject({ size: "L", color: "Cream", material: "Cotton" });
+    expect(item.pricePerUnit).toBe("28.00"); // 20 + 2 variant + 6 name add-on
+  });
+
+  it("unconfirmed store rules block checkout plainly", async () => {
+    await setStoreSettings(null);
+    await expect(placeOrder(1)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+  });
+
+  it("tracking requires the checkout contact and leaks nothing on mismatch", async () => {
+    const order: any = await placeOrder(1);
+    const tracked = await asOther().orders.track({
+      orderNumber: order.orderNumber, contact: "BUYER@example.test",
+    });
+    expect(tracked.orderNumber).toBe(order.orderNumber);
+    expect(tracked.timeline.length).toBeGreaterThan(0);
+    expect(JSON.stringify(tracked)).not.toContain("buyer@example.test");
+    await expect(
+      asOther().orders.track({ orderNumber: order.orderNumber, contact: "wrong@example.test" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      asOther().orders.track({ orderNumber: "ORD-DOES-NOT-EXIST", contact: "buyer@example.test" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("contact intake persists a ticket with honest alert status", async () => {
+    const result = await asOther().support.contact({
+      name: "Sam Buyer",
+      email: "sam@example.test",
+      message: "Question about my order",
+      orderNumber: "ORD-UNKNOWN",
+    });
+    expect(result.ticketNumber).toMatch(/^TKT-/);
+    // No Resend/Twilio provider in the integration env: explicit state.
+    expect(result.alertStatus).toBe("not_configured");
+    expect(result.message).toMatch(/not configured/);
+    const [ticket] = await db.select().from(supportTickets)
+      .where(eq(supportTickets.ticketNumber, result.ticketNumber));
+    expect(ticket.contactName).toBe("Sam Buyer");
+    expect(ticket.contactEmail).toBe("sam@example.test");
+    expect(ticket.orderId).toBeNull(); // unverified order number is not linked
+    const inbox = await asOwner().support.listAllTickets({ limit: 50, offset: 0 });
+    expect(inbox.tickets.some((t: any) => t.ticketNumber === result.ticketNumber)).toBe(true);
   });
 });

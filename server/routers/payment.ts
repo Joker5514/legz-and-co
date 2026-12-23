@@ -4,7 +4,8 @@ import { TRPCError } from "@trpc/server";
 import { getDb, getOrCreateCustomer, getOrderItems, priceItems } from "../db";
 import { orders, outboundReceipts } from "../../drizzle/schema";
 import { and, eq } from "drizzle-orm";
-import { resolvePaymentMode, toCents, computeTotals } from "../pricing";
+import { resolvePaymentMode, toCents, computeTotals, type FulfillmentMethod } from "../pricing";
+import { getCheckoutSettings, settingsFromSnapshot } from "../storefront";
 import { addReceipt } from "../opsStore";
 import { PAYMENTS_PAUSED_MESSAGE } from "../phase4";
 import { createSquarePaymentLink } from "../square";
@@ -76,16 +77,34 @@ export const paymentRouter = router({
         };
       }
 
-      // Re-price from DB order items; never trust stored client-era totals blindly.
+      // Re-price from DB order items with the settings snapshot taken at
+      // order time (legacy orders fall back to current owner settings);
+      // never trust stored client-era totals blindly. Unconfirmed settings
+      // or a changed catalog total blocks checkout plainly.
       const items = await getOrderItems(order.id);
-      const lines = await priceItems(
-        items.map((i) => ({
-          productId: i.productId,
-          variantId: i.variantId ?? undefined,
-          quantity: i.quantity,
-        }))
-      );
-      const totals = computeTotals(lines);
+      const settings = settingsFromSnapshot(order.settingsSnapshot) ?? (await getCheckoutSettings());
+      const method = (order.fulfillmentMethod ?? "shipping") as FulfillmentMethod;
+      let lines;
+      let totals;
+      try {
+        lines = await priceItems(
+          items.map((i) => ({
+            productId: i.productId,
+            variantId: i.variantId ?? undefined,
+            quantity: i.quantity,
+            personalization: (i.personalization as any) ?? undefined,
+            customizationData: i.customizationData,
+          })),
+          settings,
+        );
+        totals = computeTotals(lines, settings, method);
+      } catch (e) {
+        if (e instanceof TRPCError) throw e;
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: e instanceof Error ? e.message : "Checkout is not available right now.",
+        });
+      }
       if (totals.totalCents !== toCents(order.total)) {
         throw new TRPCError({
           code: "BAD_REQUEST",
@@ -103,7 +122,7 @@ export const paymentRouter = router({
       const link = await createSquarePaymentLink({
         orderId: order.id,
         lineItems: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitCents: l.unitCents })),
-        shippingCents: totals.shippingCents,
+        shippingCents: totals.fulfillmentCents,
         taxCents: totals.taxCents,
         redirectUrl,
       });

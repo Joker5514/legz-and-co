@@ -65,6 +65,18 @@ export const storeSettingsSchema = z
         text: nullableText(255),
       })
       .strict(),
+    /**
+     * Paid name/personalization add-on, per item. Null = owner has not set
+     * a price, so a paid name add-on cannot be sold (checkout blocks plainly
+     * instead of silently charging $0). Defaulted so settings persisted
+     * before this field existed still parse.
+     */
+    personalization: z
+      .object({
+        nameAddOnFeeCents: nullableCents,
+      })
+      .strict()
+      .default({ nameAddOnFeeCents: null }),
     ownerAlerts: z
       .object({
         email: nullableEmail,
@@ -90,6 +102,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   turnaround: null,
   policies: { refund: null, privacy: null, terms: null },
   saleBanner: { enabled: false, text: null },
+  personalization: { nameAddOnFeeCents: null },
   ownerAlerts: { email: null, phone: null },
   storeRulesConfirmed: false,
   confirmedAt: null,
@@ -146,6 +159,12 @@ export const storeSettingsPatchSchema = z
       })
       .strict()
       .optional(),
+    personalization: z
+      .object({
+        nameAddOnFeeCents: partialNullableCents,
+      })
+      .strict()
+      .optional(),
     ownerAlerts: z
       .object({
         email: partialNullableEmail,
@@ -182,6 +201,7 @@ export function mergeStoreSettings(
     shipping: { ...current.shipping, ...(patch.shipping ?? {}) },
     policies: { ...current.policies, ...(patch.policies ?? {}) },
     saleBanner: { ...current.saleBanner, ...(patch.saleBanner ?? {}) },
+    personalization: { ...current.personalization, ...(patch.personalization ?? {}) },
     ownerAlerts: { ...current.ownerAlerts, ...(patch.ownerAlerts ?? {}) },
     // Any rule edit requires a fresh explicit confirmation before publish.
     storeRulesConfirmed: false,

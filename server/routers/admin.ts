@@ -101,7 +101,9 @@ export const adminRouter = router({
         const rows = await db.select({
           id: orders.id, orderNumber: orders.orderNumber, status: orders.status, paymentStatus: orders.paymentStatus,
           paymentProvider: orders.paymentProvider, total: orders.total, refundedCents: orders.refundedCents,
-          contactEmail: orders.contactEmail, createdAt: orders.createdAt, customerName: users.name, customerEmail: users.email,
+          contactEmail: orders.contactEmail, contactPhone: orders.contactPhone,
+          fulfillmentMethod: orders.fulfillmentMethod,
+          createdAt: orders.createdAt, customerName: users.name, customerEmail: users.email,
           shippingAddressId: orders.shippingAddressId,
         }).from(orders)
           .leftJoin(customers, eq(orders.customerId, customers.id))
@@ -122,6 +124,8 @@ export const adminRouter = router({
         id: orderItems.id, productId: orderItems.productId, productName: products.name, variantName: productVariants.name,
         quantity: orderItems.quantity, pricePerUnit: orderItems.pricePerUnit, totalPrice: orderItems.totalPrice,
         customizationData: orderItems.customizationData,
+        variantSnapshot: orderItems.variantSnapshot,
+        personalization: orderItems.personalization,
       }).from(orderItems)
         .leftJoin(products, eq(orderItems.productId, products.id))
         .leftJoin(productVariants, eq(orderItems.variantId, productVariants.id))

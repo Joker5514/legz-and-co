@@ -17,8 +17,10 @@ describe("customer service core", () => {
   it("answers shipping from KB without inventing", () => {
     const a = answerFromKb("How much is shipping and how long?");
     expect(a.escalate).toBe(false);
-    expect(a.reply).toContain("$10");
-    expect(a.reply).toContain("free");
+    // No invented fees: owner-confirmed settings text is injected by
+    // opsStore.getKb; the static KB only says fees are shown at checkout.
+    expect(a.reply).not.toMatch(/\$\d/);
+    expect(a.reply).toContain("shown at checkout");
   });
   it("escalates refunds/complaints/human, never promises refund", () => {
     for (const msg of ["I want my money back", "This is terrible, it arrived damaged", "Talk to the owner"]) {

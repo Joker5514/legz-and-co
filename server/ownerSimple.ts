@@ -19,6 +19,7 @@ import { getDb } from "./db";
 import { getSettings } from "./opsStore";
 import { paymentsKillSwitchEnv } from "./phase4";
 import { formatCents, resolvePaymentMode, toCents } from "./pricing";
+import { checkoutBlockers, defaultFulfillmentMethod, fulfillmentPolicyText } from "./pricing";
 import {
   DEFAULT_STORE_SETTINGS,
   OWNER_PUBLISH_STATE_KEY,
@@ -1105,6 +1106,12 @@ export async function getPublicStoreStatus() {
         shipping: DEFAULT_STORE_SETTINGS.shipping,
         turnaround: null,
         policies: DEFAULT_STORE_SETTINGS.policies,
+        taxRateBps: null,
+        personalization: DEFAULT_STORE_SETTINGS.personalization,
+        fulfillmentOptions: [],
+        fulfillmentPolicy: fulfillmentPolicyText(DEFAULT_STORE_SETTINGS),
+        checkoutReady: false,
+        checkoutBlockers: checkoutBlockers(DEFAULT_STORE_SETTINGS, "shipping"),
       };
     }
     const [record, rawSettings, ops] = await Promise.all([
@@ -1133,6 +1140,35 @@ export async function getPublicStoreStatus() {
       shipping: settings.shipping,
       turnaround: settings.turnaround,
       policies: settings.policies,
+      taxRateBps: settings.taxRateBps,
+      personalization: settings.personalization,
+      fulfillmentOptions: [
+        {
+          method: "pickup" as const,
+          enabled: settings.pickup.enabled,
+          feeCents: settings.pickup.enabled ? 0 : null,
+          location: settings.pickup.location,
+          hours: settings.pickup.hours,
+        },
+        {
+          method: "delivery" as const,
+          enabled: settings.delivery.enabled,
+          feeCents: settings.delivery.feeCents,
+          area: settings.delivery.area,
+        },
+        {
+          method: "shipping" as const,
+          enabled: settings.shipping.enabled,
+          feeCents: settings.shipping.feeCents,
+          freeThresholdCents: settings.shipping.freeThresholdCents,
+        },
+      ],
+      fulfillmentPolicy: fulfillmentPolicyText(settings),
+      checkoutReady:
+        record.state === "live" &&
+        !paymentsPaused &&
+        checkoutBlockers(settings, defaultFulfillmentMethod(settings)).length === 0,
+      checkoutBlockers: checkoutBlockers(settings, defaultFulfillmentMethod(settings)),
     };
   } catch (err) {
     console.error("[owner] public store status unreadable - failing closed", err);

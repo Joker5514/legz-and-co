@@ -245,6 +245,14 @@ export const orders = mysqlTable("orders", {
   squareOrderId: varchar("squareOrderId", { length: 255 }),
   squareCheckoutUrl: text("squareCheckoutUrl"),
   contactEmail: varchar("contactEmail", { length: 320 }),
+  contactPhone: varchar("contactPhone", { length: 32 }),
+  // Fulfillment choice validated against owner store settings at checkout.
+  // shippingCost stores the fulfillment fee (pickup 0 / delivery / shipping).
+  fulfillmentMethod: varchar("fulfillmentMethod", { length: 20 }).notNull().default("shipping"),
+  fulfillmentDetails: json("fulfillmentDetails"),
+  // Owner-confirmed settings snapshot at order time (owner alerts stripped),
+  // so payment re-pricing never uses silently changed fees/tax.
+  settingsSnapshot: json("settingsSnapshot"),
   refundedCents: int("refundedCents").notNull().default(0),
   paidAt: timestamp("paidAt"),
   notes: text("notes"),
@@ -269,6 +277,10 @@ export const orderItems = mysqlTable("orderItems", {
   variantId: int("variantId").references(() => productVariants.id, { onDelete: "set null" }),
   quantity: int("quantity").notNull(),
   customizationData: json("customizationData"),
+  // Variant (size/color/material) and personalization as chosen at order
+  // time, preserved even if the catalog later changes.
+  variantSnapshot: json("variantSnapshot"),
+  personalization: json("personalization"),
   pricePerUnit: decimal("pricePerUnit", { precision: 10, scale: 2 }).notNull(),
   totalPrice: decimal("totalPrice", { precision: 10, scale: 2 }).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
@@ -465,6 +477,16 @@ export const supportTickets = mysqlTable("supportTickets", {
   priority: mysqlEnum("priority", ["low", "medium", "high", "urgent"]).default("medium"),
   status: mysqlEnum("status", ["open", "in_progress", "waiting_customer", "resolved", "closed"]).default("open"),
   assignedToUserId: int("assignedToUserId"),
+  // Public contact intake: who to reply to (name + phone or email required
+  // by the API), the order they mentioned, and whether the owner alert
+  // actually went out through a configured provider.
+  contactName: varchar("contactName", { length: 255 }),
+  contactEmail: varchar("contactEmail", { length: 320 }),
+  contactPhone: varchar("contactPhone", { length: 32 }),
+  orderNumber: varchar("orderNumber", { length: 50 }),
+  orderId: int("orderId").references(() => orders.id, { onDelete: "set null" }),
+  alertStatus: varchar("alertStatus", { length: 30 }).default("not_configured"),
+  alertDetail: text("alertDetail"),
   aiHandled: boolean("aiHandled").default(false),
   escalatedToHuman: boolean("escalatedToHuman").default(false),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
