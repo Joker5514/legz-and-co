@@ -15,6 +15,8 @@ import { getSettings, addReceipt, notifyOwner } from "./opsStore";
 import { paymentsKillSwitchEnv, type ReceiptInput } from "./phase4";
 import {
   payablePaymentStatusPredicate,
+  pendingStatusPredicate,
+  canRecoverLatePayment,
   isPayablePaymentStatus,
   canMarkPaid,
   deriveRefundState,
@@ -300,6 +302,7 @@ interface ProcessSquareEventResult {
   outcome: SquareEventOutcome;
   deadLetter?: { eventId: string; created: boolean; details: SquareDeadLetterDetails };
   deactivateLink?: { orderId: number; squarePaymentLinkId: string | null };
+  latePaymentRecovered?: { orderId: number; paymentId: string };
   ignoredPayment?: { order: { id: number; status: string | null; paymentStatus: string | null; squarePaymentId: string | null }; paymentId: string };
 }
 
@@ -397,7 +400,8 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
         if (!order) return finalize({ outcome: "order_not_found", deadLetter: { eventId: "", created: false, details: { ...baseDetails, orderId: target.id } } });
         if (order.squarePaymentId && order.squarePaymentId === payment.id && order.paymentStatus !== "unpaid" && order.paymentStatus !== "awaiting_payment")
           return finalize({ outcome: "already_paid", deactivateLink: { orderId: order.id, squarePaymentLinkId: order.squarePaymentLinkId } });
-        if (!canMarkPaid(order)) {
+        const recoverLate = canRecoverLatePayment(order);
+        if (!canMarkPaid(order) && !recoverLate) {
           return finalize({ outcome: "ignored_state", ignoredPayment: { order, paymentId: payment.id } });
         }
         const amount = payment.amount_money?.amount;
@@ -406,13 +410,30 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
           return finalize({ outcome: "amount_mismatch", deadLetter: { eventId: "", created: false,
             details: { ...baseDetails, orderId: order.id, expectedCents: toCents(order.total) } } });
         }
+        if (recoverLate) {
+          // Payment completed at Square before a delayed webhook, but the
+          // owner already cancelled the awaiting-payment order. Money was
+          // taken: recover as paid/confirmed and alert the owner to fulfil
+          // or refund, instead of leaving a charge on a cancelled order.
+          const res: any = await tx
+            .update(orders)
+            .set({ status: "confirmed", paymentProvider: "square", paymentStatus: "paid", squarePaymentId: payment.id,
+              squareOrderId: payment.order_id, paidAt: new Date(), updatedAt: new Date() })
+            .where(and(eq(orders.id, order.id), eq(orders.status, "cancelled"),
+              payablePaymentStatusPredicate(orders.paymentStatus)));
+          if (Number(res?.[0]?.affectedRows ?? res?.affectedRows ?? 0) === 0) {
+            return finalize({ outcome: "ignored_state", ignoredPayment: { order, paymentId: payment.id } });
+          }
+          return finalize({ outcome: "marked_paid",
+            latePaymentRecovered: { orderId: order.id, paymentId: payment.id } });
+        }
         // C2: conditional, forward-only update. A late/duplicate payment.updated
         // for a shipped, refunded or cancelled order changes nothing.
         const res: any = await tx
           .update(orders)
           .set({ status: "confirmed", paymentProvider: "square", paymentStatus: "paid", squarePaymentId: payment.id,
             squareOrderId: payment.order_id, paidAt: new Date(), updatedAt: new Date() })
-          .where(and(eq(orders.id, order.id), eq(orders.status, "pending"), payablePaymentStatusPredicate(orders.paymentStatus)));
+          .where(and(eq(orders.id, order.id), pendingStatusPredicate(orders.status), payablePaymentStatusPredicate(orders.paymentStatus)));
         const affected = Number(res?.[0]?.affectedRows ?? res?.affectedRows ?? 0);
         if (affected === 0) {
           // Row is locked FOR UPDATE, so this only happens if canMarkPaid and the SQL guard ever disagree.
@@ -469,6 +490,18 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
         details.orderId ? "order" : "webhook", details.orderId)
         .catch((err) => console.error(JSON.stringify({ event: "square_dead_letter_notify_failed", eventId: result.deadLetter!.eventId, error: String((err as Error)?.message ?? err).slice(0, 300) })));
     }
+  }
+  if (result.latePaymentRecovered) {
+    const notify = deps.notifyOwnerFn ?? notifyOwner;
+    await notify("payments",
+      "Late Square payment recovered for cancelled order #" + result.latePaymentRecovered.orderId,
+      "Square payment " + result.latePaymentRecovered.paymentId + " completed before its webhook arrived, " +
+      "but order #" + result.latePaymentRecovered.orderId + " had already been cancelled. The order is now " +
+      "marked paid/confirmed so the charge is recorded; fulfil it or refund the customer.",
+      "order", result.latePaymentRecovered.orderId)
+      .catch((err) => console.error(JSON.stringify({ event: "square_late_payment_notify_failed",
+        orderId: result.latePaymentRecovered!.orderId,
+        error: String((err as Error)?.message ?? err).slice(0, 300) })));
   }
   if (result.ignoredPayment) {
     await notifyIgnoredPayment(result.ignoredPayment.order, result.ignoredPayment.paymentId, deps);

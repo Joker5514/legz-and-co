@@ -1,7 +1,7 @@
 import { adminProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, like, or, sql, inArray, count } from "drizzle-orm";
+import { and, desc, eq, isNull, like, or, sql, inArray, count } from "drizzle-orm";
 import { getAuditLogs, getAuditLogActions, getDb } from "../db";
 import { todayStats, listTickets } from "../opsStore";
 import { resolvePaymentMode, toCents } from "../pricing";
@@ -154,7 +154,7 @@ export const adminRouter = router({
         // never persist without its audit record.
         await db.transaction(async (tx) => {
           const res: any = await tx.update(orders).set({ status: input.status, updatedAt: new Date() })
-            .where(and(eq(orders.id, order.id), eq(orders.status, order.status ?? "pending")));
+            .where(and(eq(orders.id, order.id), order.status == null ? isNull(orders.status) : eq(orders.status, order.status)));
           if (Number(res?.[0]?.affectedRows ?? 0) === 0) throw new TRPCError({ code: "CONFLICT", message: "Order changed; reload and try again" });
           await tx.insert(auditLogs).values({ userId: ctx.user.id, action: "UPDATE_ORDER_STATUS", entityType: "order", entityId: order.id,
             changes: { from: order.status, to: input.status } });

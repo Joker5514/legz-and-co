@@ -4,7 +4,7 @@
  * The state rules are unit-tested without a database and the same rules guard
  * the Square webhook, checkout, refunds and admin updates.
  */
-import { inArray, isNull, or } from "drizzle-orm";
+import { eq, inArray, isNull, or } from "drizzle-orm";
 
 export const ORDER_STATUSES = [
   "pending",
@@ -36,6 +36,21 @@ export const PAYABLE_PAYMENT_STATUSES: PaymentStatus[] = ["unpaid", "awaiting_pa
  */
 export function isPayablePaymentStatus(status: string | null | undefined): boolean {
   return status == null || PAYABLE_PAYMENT_STATUSES.includes(status as PaymentStatus);
+}
+
+/** Drizzle predicate matching pending status, including legacy NULL (= pending). */
+export function pendingStatusPredicate(column: any) {
+  return or(isNull(column), eq(column, "pending"));
+}
+
+/**
+ * A completed Square payment arriving after the owner cancelled an
+ * awaiting-payment order (webhook delayed past cancellation) must be
+ * recovered as paid, not ignored: money was taken. Only cancelled orders
+ * that never recorded a payment qualify; amount must still match exactly.
+ */
+export function canRecoverLatePayment(order: OrderLike): boolean {
+  return order.status === "cancelled" && isPayablePaymentStatus(order.paymentStatus);
 }
 
 /** Drizzle predicate matching payable payment statuses, including legacy NULL. */

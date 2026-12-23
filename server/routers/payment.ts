@@ -8,7 +8,7 @@ import { resolvePaymentMode, toCents, computeTotals } from "../pricing";
 import { addReceipt } from "../opsStore";
 import { PAYMENTS_PAUSED_MESSAGE } from "../phase4";
 import { createSquarePaymentLink } from "../square";
-import { canStartCheckout, payablePaymentStatusPredicate } from "../orderState";
+import { canStartCheckout, payablePaymentStatusPredicate, pendingStatusPredicate } from "../orderState";
 import { deactivateSquarePaymentLinkForOrder, isPaymentsPaused, requestRefund, replayHeldSquareEvents, listHeldSquareEvents, resolveCheckoutLinkConflict, isDemoCheckoutNoOpSuccess, isKnownOrderPaymentLink } from "../payments";
 
 /**
@@ -55,7 +55,7 @@ export const paymentRouter = router({
         const demoRes: any = await db
           .update(orders)
           .set({ paymentProvider: "demo", paymentStatus: "unpaid", updatedAt: new Date() })
-          .where(and(eq(orders.id, order.id), eq(orders.status, "pending"),
+          .where(and(eq(orders.id, order.id), pendingStatusPredicate(orders.status),
             payablePaymentStatusPredicate(orders.paymentStatus)));
         if (Number(demoRes?.[0]?.affectedRows ?? demoRes?.affectedRows ?? 0) === 0) {
           // Same-second retry writes identical values: MySQL reports zero
@@ -120,7 +120,7 @@ export const paymentRouter = router({
           squareCheckoutUrl: link.checkoutUrl,
           updatedAt: new Date(),
         })
-        .where(and(eq(orders.id, order.id), eq(orders.status, "pending"),
+        .where(and(eq(orders.id, order.id), pendingStatusPredicate(orders.status),
           payablePaymentStatusPredicate(orders.paymentStatus)));
       if (Number(linkRes?.[0]?.affectedRows ?? linkRes?.affectedRows ?? 0) === 0) {
         // No-op update. Square link creation is idempotent per order, so a

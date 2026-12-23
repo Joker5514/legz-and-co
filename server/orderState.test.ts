@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canStartCheckout, canMarkPaid, canTransitionOrderStatus, deriveRefundState,
   refundableRemainder, mapSquareRefundStatus, canUpdateRefundStatus,
-  isPayablePaymentStatus, payablePaymentStatusPredicate,
+  isPayablePaymentStatus, payablePaymentStatusPredicate, pendingStatusPredicate, canRecoverLatePayment,
 } from "./orderState";
 import { orders } from "../drizzle/schema";
 
@@ -80,5 +80,22 @@ describe("refund bookkeeping (H1)", () => {
     expect(canUpdateRefundStatus("pending", "completed")).toBe(true);
     expect(canUpdateRefundStatus("completed", "pending")).toBe(false);
     expect(canUpdateRefundStatus("failed", "completed")).toBe(false);
+  });
+});
+
+describe("legacy NULL status and late-payment recovery", () => {
+  it("treats NULL status as pending for checkout and mark-paid", () => {
+    expect(canStartCheckout({ status: null, paymentStatus: "unpaid" }).ok).toBe(true);
+    expect(canMarkPaid({ status: null, paymentStatus: null })).toBe(true);
+    expect(pendingStatusPredicate(orders.status)).toBeTruthy();
+  });
+
+  it("recovers completed payments only for cancelled, never-paid orders", () => {
+    expect(canRecoverLatePayment({ status: "cancelled", paymentStatus: "awaiting_payment" })).toBe(true);
+    expect(canRecoverLatePayment({ status: "cancelled", paymentStatus: null })).toBe(true);
+    expect(canRecoverLatePayment({ status: "cancelled", paymentStatus: "paid" })).toBe(false);
+    expect(canRecoverLatePayment({ status: "cancelled", paymentStatus: "refunded" })).toBe(false);
+    expect(canRecoverLatePayment({ status: "pending", paymentStatus: "awaiting_payment" })).toBe(false);
+    expect(canRecoverLatePayment({ status: "shipped", paymentStatus: "paid" })).toBe(false);
   });
 });
