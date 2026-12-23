@@ -15,6 +15,7 @@ import { getSettings, addReceipt, notifyOwner } from "./opsStore";
 import { paymentsKillSwitchEnv, type ReceiptInput } from "./phase4";
 import {
   payablePaymentStatusPredicate,
+  isPayablePaymentStatus,
   canMarkPaid,
   deriveRefundState,
   refundableRemainder,
@@ -150,6 +151,78 @@ export async function deactivateSquarePaymentLinkForOrder(
       "order", order.id)
       .catch((notifyErr) => console.error(JSON.stringify({ event: "square_payment_link_notify_failed", orderId: order.id, paymentLinkId, reason, error: String((notifyErr as Error)?.message ?? notifyErr).slice(0, 300) })));
     return { outcome: "failed", orderId: order.id, paymentLinkId, error };
+  }
+}
+
+export interface CheckoutLinkConflictOrder {
+  id: number;
+  status: string | null;
+  paymentStatus: string | null;
+  squarePaymentLinkId?: string | null;
+  squareCheckoutUrl?: string | null;
+}
+
+export type CheckoutLinkConflictDecision =
+  | { action: "reuse"; checkoutUrl: string }
+  | { action: "conflict"; deactivateLink: boolean };
+
+/**
+ * Decide what a no-op conditional checkout update (affectedRows = 0) means.
+ *
+ * Square payment-link creation is idempotent per order, so two concurrent
+ * checkout requests can receive the SAME link: the first stores it, the
+ * second's conditional update matches no changed row. That second request
+ * must return the shared checkout, never deactivate the stored link out
+ * from under the first request.
+ *
+ * - Fresh order still pending/payable and already storing this link: reuse.
+ * - Fresh order settled (paid/cancelled/non-payable): conflict; deactivate
+ *   the link so a settled order's URL cannot be reused.
+ * - Fresh order payable but storing a DIFFERENT link: our link was
+ *   superseded; deactivate ours and conflict.
+ * - Fresh order unreadable/missing: conflict WITHOUT deactivating, because
+ *   the link may be the shared stored link of a concurrent request.
+ */
+export function resolveCheckoutLinkConflict(
+  fresh: CheckoutLinkConflictOrder | null | undefined,
+  link: { paymentLinkId: string; checkoutUrl: string }
+): CheckoutLinkConflictDecision {
+  if (!fresh) return { action: "conflict", deactivateLink: false };
+  const payable = (fresh.status ?? "pending") === "pending" &&
+    isPayablePaymentStatus(fresh.paymentStatus);
+  if (payable && fresh.squarePaymentLinkId === link.paymentLinkId) {
+    return { action: "reuse", checkoutUrl: fresh.squareCheckoutUrl || link.checkoutUrl };
+  }
+  return { action: "conflict", deactivateLink: true };
+}
+
+/**
+ * Post-commit cancellation cleanup: deactivate the cancelled order's Square
+ * payment link. The fresh re-read (for a link stored by a concurrent
+ * checkout) is best-effort: if it fails, cleanup still runs against the
+ * pre-transaction snapshot instead of escaping before deactivation/owner
+ * notification. Returns the deactivation outcome; never throws, so the
+ * committed cancellation response reports cleanup honestly.
+ */
+export async function runCancellationLinkCleanup(deps: {
+  order: { id: number; squarePaymentLinkId?: string | null };
+  readFresh: () => Promise<{ id: number; squarePaymentLinkId?: string | null } | null | undefined>;
+  deactivate?: typeof deactivateSquarePaymentLinkForOrder;
+}): Promise<PaymentLinkDeactivationResult["outcome"]> {
+  let target = deps.order;
+  try {
+    const fresh = await deps.readFresh();
+    if (fresh) target = fresh;
+  } catch (err) {
+    console.error(JSON.stringify({ event: "square_cancellation_fresh_read_failed", orderId: deps.order.id,
+      error: String((err as Error)?.message ?? err).slice(0, 300) }));
+  }
+  try {
+    return (await (deps.deactivate ?? deactivateSquarePaymentLinkForOrder)(target, "cancelled")).outcome;
+  } catch (err) {
+    console.error(JSON.stringify({ event: "square_cancellation_deactivation_failed", orderId: deps.order.id,
+      error: String((err as Error)?.message ?? err).slice(0, 300) }));
+    return "failed";
   }
 }
 

@@ -9,7 +9,7 @@ import { addReceipt } from "../opsStore";
 import { PAYMENTS_PAUSED_MESSAGE } from "../phase4";
 import { createSquarePaymentLink } from "../square";
 import { canStartCheckout, payablePaymentStatusPredicate } from "../orderState";
-import { deactivateSquarePaymentLinkForOrder, isPaymentsPaused, requestRefund, replayHeldSquareEvents, listHeldSquareEvents } from "../payments";
+import { deactivateSquarePaymentLinkForOrder, isPaymentsPaused, requestRefund, replayHeldSquareEvents, listHeldSquareEvents, resolveCheckoutLinkConflict } from "../payments";
 
 /**
  * Square checkout (replaces Stripe). The old Stripe procedures
@@ -116,8 +116,22 @@ export const paymentRouter = router({
         .where(and(eq(orders.id, order.id), eq(orders.status, "pending"),
           payablePaymentStatusPredicate(orders.paymentStatus)));
       if (Number(linkRes?.[0]?.affectedRows ?? linkRes?.affectedRows ?? 0) === 0) {
-        await deactivateSquarePaymentLinkForOrder(
-          { id: order.id, squarePaymentLinkId: link.paymentLinkId }, "superseded");
+        // No-op update. Square link creation is idempotent per order, so a
+        // concurrent checkout may already have stored this exact link and
+        // handed its URL out: reuse it instead of deactivating the shared
+        // stored link. Only a settled order or a different stored link
+        // makes this link superseded; an unreadable order deactivates
+        // nothing (the link may be shared).
+        const freshRows = await db.select().from(orders).where(eq(orders.id, order.id)).limit(1)
+          .catch(() => []);
+        const decision = resolveCheckoutLinkConflict(freshRows[0], link);
+        if (decision.action === "reuse") {
+          return { mode: "square" as const, checkoutUrl: decision.checkoutUrl, orderId: order.id, message: null, paymentsPaused: false };
+        }
+        if (decision.deactivateLink) {
+          await deactivateSquarePaymentLinkForOrder(
+            { id: order.id, squarePaymentLinkId: link.paymentLinkId }, "superseded");
+        }
         throw new TRPCError({ code: "CONFLICT", message: "Order changed; reload and try again" });
       }
       // Checkout restart with a different link: the superseded URL must not

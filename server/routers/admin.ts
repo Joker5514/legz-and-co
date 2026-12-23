@@ -9,7 +9,7 @@ import { auditLogs,
   orders, orderItems, products, productVariants, customers, users, addresses, refunds, productionJobs, heldWebhookEvents,
 } from "../../drizzle/schema";
 import { ORDER_STATUSES, canTransitionOrderStatus, refundableRemainder } from "../orderState";
-import { deactivateSquarePaymentLinkForOrder, isPaymentsPaused, SQUARE_DEAD_LETTER_STATUS } from "../payments";
+import { isPaymentsPaused, runCancellationLinkCleanup, SQUARE_DEAD_LETTER_STATUS } from "../payments";
 
 async function requireDb() {
   const db = await getDb();
@@ -166,9 +166,16 @@ export const adminRouter = router({
         let paymentLinkDeactivation: string | undefined;
         if (input.status === "cancelled") {
           // Re-read: a checkout that landed concurrently may have stored a
-          // newer link than the pre-transaction snapshot.
-          const [fresh] = await db.select().from(orders).where(eq(orders.id, order.id)).limit(1);
-          paymentLinkDeactivation = (await deactivateSquarePaymentLinkForOrder(fresh ?? order, "cancelled")).outcome;
+          // newer link than the pre-transaction snapshot. The re-read is
+          // best-effort: if it fails after the commit, cleanup still runs
+          // against the snapshot so deactivation/owner notification happen.
+          paymentLinkDeactivation = await runCancellationLinkCleanup({
+            order,
+            readFresh: async () => {
+              const [fresh] = await db.select().from(orders).where(eq(orders.id, order.id)).limit(1);
+              return fresh;
+            },
+          });
         }
         return { id: order.id, status: input.status, paymentLinkDeactivation };
       }),

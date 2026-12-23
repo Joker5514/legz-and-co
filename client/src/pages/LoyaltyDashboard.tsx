@@ -8,16 +8,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Gift, ShoppingCart, TrendingUp, Award, Copy, Share2, Zap, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { isReferralNotConfigured } from "./referralState";
 
 export default function LoyaltyDashboard() {
   const { user } = useAuth();
   const [isCopied, setIsCopied] = useState(false);
   const { data: loyalty } = trpc.loyalty.getAccount.useQuery();
   const spinMutation = trpc.spinner.spin.useMutation();
-  const { data: referralData } = trpc.referral.getReferralStats.useQuery(
+  const { data: referralData, error: referralError } = trpc.referral.getReferralStats.useQuery(
     undefined,
-    { enabled: !!user?.id }
+    { enabled: !!user?.id, retry: false }
   );
+  const referralUnavailable = isReferralNotConfigured(referralError) || (!!referralError && !referralData);
 
   const tiers = [
     { name: "Bronze", minPoints: 0, color: "#CD7F32", benefits: ["5% discount", "Free shipping over $50"] },
@@ -165,6 +167,12 @@ export default function LoyaltyDashboard() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  {referralUnavailable ? (
+                    <p className="text-sm text-muted-foreground">
+                      The referral program is not configured yet, so there is no referral code to share.
+                    </p>
+                  ) : (
+                  <>
                   <div className="space-y-2">
                     <Label>Your Referral Code</Label>
                     <div className="flex gap-2">
@@ -196,6 +204,8 @@ export default function LoyaltyDashboard() {
                       </Button>
                     </div>
                   </div>
+                  </>
+                  )}
                 </CardContent>
               </Card>
             </TabsContent>

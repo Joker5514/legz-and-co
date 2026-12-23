@@ -4,6 +4,8 @@ import {
   deactivateSquarePaymentLinkForOrder,
   isSquareDeadLetterOutcome,
   replayHeldEventBatches,
+  resolveCheckoutLinkConflict,
+  runCancellationLinkCleanup,
   squareDeadLetterEventId,
   SQUARE_DEAD_LETTER_STATUS,
 } from "./payments";
@@ -121,5 +123,85 @@ describe("held-event replay batches", () => {
       async () => ({ replayed: true }),
       2
     )).rejects.toThrow(/cursor did not advance/);
+  });
+});
+
+describe("concurrent checkout link reuse", () => {
+  const link = { paymentLinkId: "pl_shared", checkoutUrl: "https://square.example/pl_shared" };
+
+  it("reuses the shared stored link instead of deactivating it (same-link no-op)", () => {
+    expect(resolveCheckoutLinkConflict(
+      { id: 9, status: "pending", paymentStatus: "awaiting_payment",
+        squarePaymentLinkId: "pl_shared", squareCheckoutUrl: "https://square.example/pl_shared" },
+      link
+    )).toEqual({ action: "reuse", checkoutUrl: "https://square.example/pl_shared" });
+    // Legacy NULL payment status is payable too.
+    expect(resolveCheckoutLinkConflict(
+      { id: 9, status: "pending", paymentStatus: null, squarePaymentLinkId: "pl_shared" }, link
+    )).toEqual({ action: "reuse", checkoutUrl: link.checkoutUrl });
+  });
+
+  it("deactivates our link when a different link is stored (superseded)", () => {
+    expect(resolveCheckoutLinkConflict(
+      { id: 9, status: "pending", paymentStatus: "awaiting_payment", squarePaymentLinkId: "pl_other" },
+      link
+    )).toEqual({ action: "conflict", deactivateLink: true });
+  });
+
+  it("conflicts and deactivates when the order settled meanwhile (paid/cancelled)", () => {
+    for (const fresh of [
+      { id: 9, status: "pending", paymentStatus: "paid", squarePaymentLinkId: "pl_shared" },
+      { id: 9, status: "cancelled", paymentStatus: "awaiting_payment", squarePaymentLinkId: "pl_shared" },
+      { id: 9, status: "confirmed", paymentStatus: "paid", squarePaymentLinkId: "pl_shared" },
+    ]) {
+      expect(resolveCheckoutLinkConflict(fresh, link))
+        .toEqual({ action: "conflict", deactivateLink: true });
+    }
+  });
+
+  it("never deactivates when the fresh order cannot be read (link may be shared)", () => {
+    expect(resolveCheckoutLinkConflict(null, link))
+      .toEqual({ action: "conflict", deactivateLink: false });
+    expect(resolveCheckoutLinkConflict(undefined, link))
+      .toEqual({ action: "conflict", deactivateLink: false });
+  });
+});
+
+describe("cancellation link cleanup", () => {
+  it("still deactivates the pre-transaction link when the fresh read fails", async () => {
+    const seen: any[] = [];
+    const outcome = await runCancellationLinkCleanup({
+      order: { id: 11, squarePaymentLinkId: "pl_11" },
+      readFresh: async () => { throw new Error("db read failed"); },
+      deactivate: async (target: any, reason: any) => {
+        seen.push([target, reason]);
+        return { outcome: "deactivated", orderId: target.id, paymentLinkId: target.squarePaymentLinkId };
+      },
+    });
+    expect(outcome).toBe("deactivated");
+    expect(seen).toEqual([[{ id: 11, squarePaymentLinkId: "pl_11" }, "cancelled"]]);
+  });
+
+  it("prefers the fresh link stored by a concurrent checkout", async () => {
+    const seen: any[] = [];
+    const outcome = await runCancellationLinkCleanup({
+      order: { id: 11, squarePaymentLinkId: "pl_old" },
+      readFresh: async () => ({ id: 11, squarePaymentLinkId: "pl_new" }),
+      deactivate: async (target: any) => {
+        seen.push(target);
+        return { outcome: "failed", orderId: target.id, paymentLinkId: target.squarePaymentLinkId, error: "503" };
+      },
+    });
+    // Deactivation failure is reported honestly, never as success.
+    expect(outcome).toBe("failed");
+    expect(seen).toEqual([{ id: 11, squarePaymentLinkId: "pl_new" }]);
+  });
+
+  it("reports failed instead of throwing if deactivation itself throws", async () => {
+    await expect(runCancellationLinkCleanup({
+      order: { id: 11, squarePaymentLinkId: "pl_11" },
+      readFresh: async () => null,
+      deactivate: async () => { throw new Error("boom"); },
+    })).resolves.toBe("failed");
   });
 });
