@@ -28,7 +28,7 @@ const failures = new FailureTracker();
 import { getProducts, getOrCreateCustomer } from "../db";
 import { resolvePaymentMode } from "../pricing";
 import { connectionStatus } from "../connections";
-import { replayHeldSquareEvents } from "../payments";
+import { isPaymentsPaused, replayHeldSquareEvents } from "../payments";
 
 // Rate limits for public AI (in-memory, per process; move to DB/Redis when
 // running more than one instance - see PR notes, M1).
@@ -183,7 +183,7 @@ export const opsRouter = router({
     const recentErrors: Record<string, string> = {};
     for (const r of receipts) if (r.status === "failed") recentErrors[r.channel] = r.detail ?? "send failed";
     const lowStock = lowStockAlerts(legwork.variants as any);
-    const paymentsPaused = settings.paymentsKillSwitch || paymentsKillSwitchEnv();
+    const paymentsPaused = await isPaymentsPaused();
     const awaiting = inbox.filter((m) => m.status === "awaiting_approval");
     const escalations = tickets.filter((t) => t.status === "open" || t.status === "in_progress");
     const postsAwaiting = posts.filter((p) => p.status === "pending_approval" || p.status === "draft");
@@ -193,7 +193,7 @@ export const opsRouter = router({
       ...(postsAwaiting.length ? [`Approve ${postsAwaiting.length} social post(s)`] : []),
     ];
     return {
-      persistence: persist, paymentMode: resolvePaymentMode(process.env, settings.paymentsKillSwitch),
+      persistence: persist, paymentMode: resolvePaymentMode(process.env, paymentsPaused),
       paymentsPaused, settings, connections: connectionStatus(),
       health: connectionHealth(connectionStatus(), recentErrors),
       receipts, outreach, production, optOuts, reviews, lowStock,
@@ -202,7 +202,7 @@ export const opsRouter = router({
       counts: { awaiting: awaiting.length, escalations: escalations.length, postsAwaiting: postsAwaiting.length },
       digest: dailyDigest({
         date: new Date().toLocaleDateString("en-US"), ordersToday: stats.ordersToday,
-        revenueToday: stats.revenueToday, paymentMode: resolvePaymentMode(process.env, settings.paymentsKillSwitch),
+        revenueToday: stats.revenueToday, paymentMode: resolvePaymentMode(process.env, paymentsPaused),
         openTickets: escalations.length, escalations: escalations.length,
         inboxAwaiting: awaiting.length, postsAwaiting: postsAwaiting.length,
         callsToday: calls.filter((c) => new Date(c.createdAt).toDateString() === new Date().toDateString()).length,
