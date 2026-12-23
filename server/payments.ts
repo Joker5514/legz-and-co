@@ -206,6 +206,36 @@ export function resolveCheckoutLinkConflict(
 }
 
 /**
+ * A no-op demo checkout update (affectedRows = 0) is success when the fresh
+ * order is still pending/payable: MySQL reports zero changed rows when a
+ * same-second retry writes identical values. Only a settled/changed order
+ * is a real conflict.
+ */
+export function isDemoCheckoutNoOpSuccess(
+  fresh: { status: string | null; paymentStatus: string | null } | null | undefined
+): boolean {
+  return !!fresh && (fresh.status ?? "pending") === "pending" &&
+    isPayablePaymentStatus(fresh.paymentStatus);
+}
+
+/**
+ * An owner-supplied retry paymentLinkId is trusted only when it is the
+ * order's stored link or appears in this order's recorded link history
+ * (checkout/deactivation receipts). Any other ID may belong to another
+ * order; deleting it would cancel that order's Square checkout.
+ */
+export function isKnownOrderPaymentLink(input: {
+  targetLinkId: string | null | undefined;
+  currentLinkId: string | null | undefined;
+  knownLinkIds: readonly (string | null | undefined)[];
+}): boolean {
+  const target = input.targetLinkId?.trim();
+  if (!target) return false;
+  if (target === input.currentLinkId?.trim()) return true;
+  return input.knownLinkIds.some((id) => id?.trim() === target);
+}
+
+/**
  * Post-commit cancellation cleanup: deactivate the cancelled order's Square
  * payment link. The fresh re-read (for a link stored by a concurrent
  * checkout) is best-effort: if it fails, cleanup still runs against the

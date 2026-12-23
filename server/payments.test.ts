@@ -6,6 +6,8 @@ import {
   replayHeldEventBatches,
   resolveCheckoutLinkConflict,
   runCancellationLinkCleanup,
+  isDemoCheckoutNoOpSuccess,
+  isKnownOrderPaymentLink,
   squareDeadLetterEventId,
   SQUARE_DEAD_LETTER_STATUS,
 } from "./payments";
@@ -214,5 +216,24 @@ describe("cancellation link cleanup", () => {
       readFresh: async () => null,
       deactivate: async () => { throw new Error("boom"); },
     })).resolves.toBe("failed");
+  });
+});
+
+describe("demo checkout no-op and retry link validation", () => {
+  it("treats a no-op demo update as success only while pending/payable", () => {
+    expect(isDemoCheckoutNoOpSuccess({ status: "pending", paymentStatus: "unpaid" })).toBe(true);
+    expect(isDemoCheckoutNoOpSuccess({ status: "pending", paymentStatus: null })).toBe(true);
+    expect(isDemoCheckoutNoOpSuccess({ status: "pending", paymentStatus: "awaiting_payment" })).toBe(true);
+    expect(isDemoCheckoutNoOpSuccess({ status: "cancelled", paymentStatus: "unpaid" })).toBe(false);
+    expect(isDemoCheckoutNoOpSuccess({ status: "confirmed", paymentStatus: "paid" })).toBe(false);
+    expect(isDemoCheckoutNoOpSuccess(null)).toBe(false);
+  });
+
+  it("trusts only the stored link or IDs in this order's link history", () => {
+    expect(isKnownOrderPaymentLink({ targetLinkId: "pl_cur", currentLinkId: "pl_cur", knownLinkIds: [] })).toBe(true);
+    expect(isKnownOrderPaymentLink({ targetLinkId: "pl_old", currentLinkId: "pl_cur", knownLinkIds: ["pl_old"] })).toBe(true);
+    expect(isKnownOrderPaymentLink({ targetLinkId: "pl_other_order", currentLinkId: "pl_cur", knownLinkIds: ["pl_old"] })).toBe(false);
+    expect(isKnownOrderPaymentLink({ targetLinkId: "", currentLinkId: "pl_cur", knownLinkIds: [] })).toBe(false);
+    expect(isKnownOrderPaymentLink({ targetLinkId: null, currentLinkId: null, knownLinkIds: [null] })).toBe(false);
   });
 });
