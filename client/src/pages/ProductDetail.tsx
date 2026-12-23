@@ -166,7 +166,7 @@ export default function ProductDetail() {
             <fieldset>
               <legend className="mb-2 flex w-full items-center justify-between font-semibold">
                 Size
-                <Link href="/policies#size" className="legz-link text-sm font-normal">Size &amp; fit</Link>
+                <Link href="/policies" className="legz-link text-sm font-normal">Policies</Link>
               </legend>
               <div className="flex flex-wrap gap-2">
                 {sizes.map((s) => {
@@ -263,7 +263,7 @@ export default function ProductDetail() {
           <MoneyText cents={lineCents} className="font-bold" />
         </div>
         <button type="button" className="legz-btn legz-btn--primary flex-1" onClick={() => void onAdd()} disabled={addToCart.isPending}>
-          {isAuthenticated ? "Add to cart" : "Sign in"}
+          {isAuthenticated ? "Add to cart" : "Sign in to add to cart"}
         </button>
       </div>
     </StoreLayout>

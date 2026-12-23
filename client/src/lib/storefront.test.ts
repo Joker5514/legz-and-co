@@ -10,6 +10,7 @@ describe("brand spelling", () => {
     expect(BRAND.name).toBe("LEGZ & CO.");
     expect(BRAND.name).not.toMatch(/Legs/i);
     expect(BRAND.logo).toBe("/logo.svg");
+    expect(BRAND.tagline).toBe("Wear Your Identity");
   });
 });
 

@@ -61,13 +61,14 @@ export default function Contact() {
       <Reveal i={0} as="header">
         <p className="legz-eyebrow">Contact</p>
         <h1 className="legz-h2 mt-2">Order request or question</h1>
-        <p className="legz-muted mt-3 max-w-2xl">Include a phone number or an email so we can reply. This form is the same on a phone and a computer.</p>
+        <p className="legz-muted mt-3 max-w-2xl">Include a phone number or an email so we can reply.</p>
       </Reveal>
       <Reveal i={1} as="section" className="legz-card mt-8 max-w-2xl">
         <form onSubmit={(e) => void onSubmit(e)} noValidate className="flex flex-col gap-4">
           <Field id="c-name" label="Name" value={form.name} onChange={(v) => set("name", v)} error={show("name")} autoComplete="name" required />
           <Field id="c-email" label="Email" type="email" value={form.email} onChange={(v) => set("email", v)} error={show("email")} autoComplete="email" />
           <Field id="c-phone" label="Phone" type="tel" value={form.phone} onChange={(v) => set("phone", v)} error={show("phone")} autoComplete="tel" />
+          <p className="text-sm legz-faint">Phone or email is required.</p>
           {show("reply") && (
             <p className="legz-err" role="alert"><AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {show("reply")}</p>
           )}
@@ -89,7 +90,7 @@ export default function Contact() {
 function Field({ id, label, value, onChange, error, type = "text", autoComplete, required }: { id: string; label: string; value: string; onChange: (v: string) => void; error?: string; type?: string; autoComplete?: string; required?: boolean }) {
   return (
     <div className="legz-input">
-      <label htmlFor={id}>{label}{required ? "" : " (optional if the other reply field is filled)"}</label>
+      <label htmlFor={id}>{label}</label>
       <input id={id} className="legz-field" type={type} value={value} autoComplete={autoComplete} onChange={(e) => onChange(e.target.value)} aria-required={required || undefined} aria-invalid={error ? true : undefined} />
       {error && <span className="legz-err"><AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {error}</span>}
     </div>

@@ -1,7 +1,7 @@
 export const BRAND = {
   name: "LEGZ & CO.",
   shortName: "LEGZ",
-  tagline: "Custom shirts, pressed like a crown.",
+  tagline: "Wear Your Identity",
   description:
     "LEGZ & CO. — custom apparel & design, Mobile, Alabama.",
   logo: "/logo.svg",

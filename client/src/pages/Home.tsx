@@ -21,10 +21,7 @@ export default function Home() {
       <Reveal i={0} as="section" className="grid items-center gap-10 lg:grid-cols-[1.05fr_.95fr] lg:min-h-[560px]">
         <div className="flex flex-col gap-5">
           <p className="legz-eyebrow">Custom apparel · Mobile, Alabama</p>
-          <h1 className="legz-h1">
-            Custom shirts,<br />
-            <span className="legz-gradient-text">pressed like a crown.</span>
-          </h1>
+          <h1 className="legz-h1 legz-gradient-text">{BRAND.tagline}</h1>
           <p className="legz-muted max-w-xl text-lg">
             Graphic tees, custom prints and one-of-one designs from {BRAND.name}. Describe it, approve the proof, wear it.
           </p>
@@ -35,9 +32,9 @@ export default function Home() {
           <TrustBar items={["Secure checkout via Square", "Verified reviews from delivered orders", "Card details never touch this site"]} />
         </div>
         <div className="relative hidden min-h-[420px] lg:block" aria-hidden="true">
-          <TeeStage size="lg" interactive className="absolute right-24 top-0 w-[280px]" />
-          <TeeStage size="lg" interactive className="absolute right-0 top-36 w-[240px]" />
-          <img src={BRAND.logo} alt="" className="absolute bottom-0 left-0 h-28 w-28 rounded-2xl opacity-95" />
+          <img src={BRAND.logo} alt="" className="absolute left-0 top-0 h-20 w-20 rounded-2xl opacity-95" />
+          <TeeStage size="lg" interactive className="absolute right-20 top-8 w-[260px]" />
+          <TeeStage size="lg" interactive className="absolute right-0 top-44 w-[220px]" />
         </div>
         <div className="grid grid-cols-2 gap-3 lg:hidden">
           <TeeStage interactive alt="LEGZ & CO. garment preview" />
