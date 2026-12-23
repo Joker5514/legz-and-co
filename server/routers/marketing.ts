@@ -1,6 +1,7 @@
 import { adminProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
+import { assertMockDemoEnabled } from "../mockGate";
 
 export const marketingRouter = router({
   createCampaign: adminProcedure
@@ -12,6 +13,7 @@ export const marketingRouter = router({
       targetAudience: z.string(),
     }))
     .mutation(async ({ input }) => {
+      assertMockDemoEnabled("Marketing mock");
       try {
         return {
           campaignId: Math.floor(Math.random() * 100000),
@@ -34,6 +36,7 @@ export const marketingRouter = router({
       offset: z.number().default(0),
     }))
     .query(async ({ input }) => {
+      assertMockDemoEnabled("Marketing mock");
       try {
         return {
           campaigns: [],
@@ -52,6 +55,7 @@ export const marketingRouter = router({
       campaignId: z.number(),
     }))
     .mutation(async ({ input }) => {
+      assertMockDemoEnabled("Marketing mock");
       try {
         return {
           success: true,
@@ -72,6 +76,7 @@ export const marketingRouter = router({
       platforms: z.array(z.string()),
     }))
     .query(async ({ input }) => {
+      assertMockDemoEnabled("Marketing mock");
       try {
         return {
           keywords: input.keywords,
@@ -92,6 +97,7 @@ export const marketingRouter = router({
       campaignId: z.number(),
     }))
     .query(async ({ input }) => {
+      assertMockDemoEnabled("Marketing mock");
       try {
         return {
           campaignId: input.campaignId,

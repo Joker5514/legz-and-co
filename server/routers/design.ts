@@ -1,6 +1,7 @@
 import { protectedProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
+import { assertMockDemoEnabled } from "../mockGate";
 
 export const designRouter = router({
   generateDesign: protectedProcedure
@@ -10,8 +11,9 @@ export const designRouter = router({
       style: z.enum(["minimalist", "artistic", "vintage", "modern"]).default("modern"),
     }))
     .mutation(async ({ input, ctx }) => {
+      assertMockDemoEnabled("Legacy design mock");
       try {
-        // In production, this would call generateImage helper
+        // Mock only; real generation lives in designGenerationRouter.
         return {
           designId: Math.floor(Math.random() * 100000),
           imageUrl: "https://via.placeholder.com/500x500?text=AI+Generated+Design",
@@ -36,6 +38,7 @@ export const designRouter = router({
       metadata: z.object({}).optional(),
     }))
     .mutation(async ({ input, ctx }) => {
+      assertMockDemoEnabled("Legacy design mock");
       try {
         return {
           success: true,
@@ -53,6 +56,7 @@ export const designRouter = router({
 
   getSavedDesigns: protectedProcedure
     .query(async ({ ctx }) => {
+      assertMockDemoEnabled("Legacy design mock");
       try {
         return {
           designs: [],
@@ -71,6 +75,7 @@ export const designRouter = router({
       designId: z.string(),
     }))
     .mutation(async ({ input, ctx }) => {
+      assertMockDemoEnabled("Legacy design mock");
       try {
         return {
           success: true,
