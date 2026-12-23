@@ -235,6 +235,13 @@ export function recoveredPaymentDuringCheckout(result: PaymentLinkDeactivationRe
   return !!result.reconciledPaymentId || !!result.squarePaid;
 }
 
+/** Checkout restart must not hand out a replacement URL when the previous
+ * link was paid/recovered OR its Square payment state could not be confirmed
+ * (deactivation failed): either way the customer could pay twice. */
+export function checkoutRestartMustAbort(result: PaymentLinkDeactivationResult): boolean {
+  return recoveredPaymentDuringCheckout(result) || result.outcome === "failed";
+}
+
 export interface CheckoutLinkConflictOrder {
   id: number;
   status: string | null;

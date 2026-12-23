@@ -9,7 +9,7 @@ import { addReceipt } from "../opsStore";
 import { PAYMENTS_PAUSED_MESSAGE } from "../phase4";
 import { createSquarePaymentLink } from "../square";
 import { canStartCheckout, payablePaymentStatusPredicate, pendingStatusPredicate } from "../orderState";
-import { deactivateSquarePaymentLinkForOrder, isPaymentsPaused, requestRefund, replayHeldSquareEvents, listHeldSquareEvents, resolveCheckoutLinkConflict, isDemoCheckoutNoOpSuccess, isKnownOrderPaymentLink, recoveredPaymentDuringCheckout } from "../payments";
+import { deactivateSquarePaymentLinkForOrder, isPaymentsPaused, requestRefund, replayHeldSquareEvents, listHeldSquareEvents, resolveCheckoutLinkConflict, isDemoCheckoutNoOpSuccess, isKnownOrderPaymentLink, checkoutRestartMustAbort } from "../payments";
 
 /**
  * Square checkout (replaces Stripe). The old Stripe procedures
@@ -146,14 +146,15 @@ export const paymentRouter = router({
       if (previousPaymentLinkId && previousPaymentLinkId !== link.paymentLinkId) {
         const previous = await deactivateSquarePaymentLinkForOrder(
           { id: order.id, squarePaymentLinkId: previousPaymentLinkId }, "superseded", { db });
-        if (recoveredPaymentDuringCheckout(previous)) {
-          // The old link was already paid and reconciliation marked the order
-          // paid. Never hand out the replacement checkout for a second
-          // payment: deactivate it (its own Square order is confirmed unpaid
-          // by the same reconciliation guard) and abort.
+        if (checkoutRestartMustAbort(previous)) {
+          // The old link was already paid (reconciliation marked the order
+          // paid) or its Square payment state could not be confirmed. Never
+          // hand out the replacement checkout for a possible second payment:
+          // deactivate it (its own Square order is confirmed unpaid by the
+          // same reconciliation guard) and abort for reconciliation/retry.
           await deactivateSquarePaymentLinkForOrder(
             { id: order.id, squarePaymentLinkId: link.paymentLinkId }, "superseded", { db });
-          throw new TRPCError({ code: "CONFLICT", message: "Order already paid; checkout closed" });
+          throw new TRPCError({ code: "CONFLICT", message: previous.squarePaid || previous.reconciledPaymentId ? "Order already paid; checkout closed" : "Previous checkout could not be reconciled; try again" });
         }
       }
 

@@ -10,6 +10,7 @@ import {
   isKnownOrderPaymentLink,
   squareDeadLetterEventId,
   recoveredPaymentDuringCheckout,
+  checkoutRestartMustAbort,
   SQUARE_DEAD_LETTER_STATUS,
 } from "./payments";
 
@@ -137,6 +138,13 @@ describe("payment link deactivation service", () => {
       { outcome: "deactivated", orderId: 9, paymentLinkId: "pl_old" })).toBe(false);
     expect(recoveredPaymentDuringCheckout(
       { outcome: "failed", orderId: 9, paymentLinkId: "pl_old", error: "503" })).toBe(false);
+    // Unknown old-link state also aborts: replacement URL is never handed out.
+    expect(checkoutRestartMustAbort(
+      { outcome: "failed", orderId: 9, paymentLinkId: "pl_old", error: "503" })).toBe(true);
+    expect(checkoutRestartMustAbort(
+      { outcome: "skipped", orderId: 9, paymentLinkId: "pl_old", squarePaid: true })).toBe(true);
+    expect(checkoutRestartMustAbort(
+      { outcome: "deactivated", orderId: 9, paymentLinkId: "pl_old" })).toBe(false);
   });
 });
 
