@@ -64,6 +64,10 @@ export default function ProductDetail() {
         productId: product.id,
         quantity,
         variantId: variant?.id,
+        // Backend personalization contract: priced/validated server-side.
+        personalization: (addName || mustName || name.trim())
+          ? { text: name.trim() || undefined, nameAddOn: addName, selected: true }
+          : undefined,
         customizationData: {
           size: variant?.size ?? undefined,
           color: variant?.color ?? undefined,
@@ -78,7 +82,9 @@ export default function ProductDetail() {
     } catch (e: any) {
       toast.error(e?.data?.code === "UNAUTHORIZED"
         ? "Sign in first so we can save your cart."
-        : "Couldn't add that to your cart. Your choices are still here — try again.");
+        : (e?.data?.code === "BAD_REQUEST" || e?.data?.code === "PRECONDITION_FAILED") && e?.message
+          ? e.message
+          : "Couldn't add that to your cart. Your choices are still here — try again.");
     }
   };
 
@@ -167,7 +173,10 @@ export default function ProductDetail() {
                 <input type="checkbox" className="h-5 w-5" checked={addName || mustName}
                   disabled={mustName && !addName}
                   onChange={(e) => setAddName(e.target.checked)} />
-                Add a name to it{mustName && !addName ? " (included with your option)" : ""}
+                Add a name to it{mustName && !addName ? " (included with your option)"
+                  : (status.data as any)?.personalization?.nameAddOnFeeCents != null
+                    ? <> (+<MoneyText cents={(status.data as any).personalization.nameAddOnFeeCents} /> per item)</>
+                    : " (paid add-on — the store hasn't set its price yet, so it can't be added until they do)"}
               </label>
               {(addName || mustName) && (
                 <div className="legz-input">

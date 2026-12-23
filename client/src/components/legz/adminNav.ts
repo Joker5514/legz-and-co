@@ -1,4 +1,4 @@
-import { Boxes, ClipboardList, Diamond, Flag, Home, Inbox, LayoutDashboard, Megaphone, Power, ScrollText, Settings2, Shirt, Store, Truck, Users, type LucideIcon } from "lucide-react";
+import { Boxes, Diamond, Flag, Home, Inbox, LayoutDashboard, Megaphone, Power, ScrollText, Settings2, Shirt, Store, Truck, Users, type LucideIcon } from "lucide-react";
 
 export type BadgeKey = "orders" | "inbox" | "escalations" | "social";
 export type NavCounts = Partial<Record<BadgeKey, number>>;
@@ -42,9 +42,7 @@ export const MORE_NAV: AdminNavItem[] = [
   { key: "dashboard", label: "Dashboard", href: "/admin", icon: LayoutDashboard },
   { key: "customers", label: "Customers", href: "/admin/customers", icon: Users },
   { key: "fulfillment", label: "Fulfillment", href: "/admin/fulfillment", icon: Truck },
-  { key: "analytics", label: "Analytics", href: "/admin/analytics", icon: ClipboardList },
   { key: "audit", label: "Audit logs", href: "/admin/audit-logs", icon: ScrollText },
-  { key: "marketplace", label: "Marketplace", href: "/admin/marketplace", icon: Store },
 ];
 
 export function splitHref(href: string): { path: string; hash: string } {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   customizationSummary, dollarsToCents, filterSortProducts, fulfillmentOptions,
+  personalizationFromCustomization,
   nameRequired, nextStep, ownerHomeState, productCategories,
   validateContact, validateFulfillment, validatePersonalization,
 } from "./storefront";
@@ -84,5 +85,28 @@ describe("contact + customization + owner states", () => {
     expect(dollarsToCents("20.5")).toBe(2050);
     expect(dollarsToCents("abc")).toBeNull();
     expect(dollarsToCents("-5")).toBeNull();
+  });
+});
+
+describe("backend contract adoption (Dec 23 integration)", () => {
+  it("prefers backend fulfillmentOptions[] with settings fees", () => {
+    const s = { ...status, fulfillmentOptions: [
+      { method: "pickup" as const, enabled: true, feeCents: 0, location: "Mobile", hours: "Sat 10-2" },
+      { method: "delivery" as const, enabled: false, feeCents: 500, area: "Mobile" },
+      { method: "shipping" as const, enabled: true, feeCents: 695, freeThresholdCents: 7500 },
+    ]};
+    expect(fulfillmentOptions(s).map((o) => [o.kind, o.feeCents]))
+      .toEqual([["pickup", 0], ["shipping", 695]]);
+  });
+  it("extracts personalization contract from stored customization", () => {
+    expect(personalizationFromCustomization({ personalization: { text: "Mama", nameAddOn: true, selected: true } }))
+      .toEqual({ text: "Mama", nameAddOn: true, selected: true });
+    expect(personalizationFromCustomization({ personalizationName: "Mama", addName: true }))
+      .toEqual({ text: "Mama", nameAddOn: true, selected: true });
+    expect(personalizationFromCustomization({ size: "L" })).toBeUndefined();
+    expect(personalizationFromCustomization(null)).toBeUndefined();
+  });
+  it("summarizes nested personalization text", () => {
+    expect(customizationSummary({ personalization: { text: "Mama" } })).toEqual(["Name on it: Mama"]);
   });
 });

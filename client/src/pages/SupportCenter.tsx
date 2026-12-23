@@ -2,27 +2,25 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
-import { useAuth } from "@/_core/hooks/useAuth";
 import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
 import { MoneyText } from "@/components/legz/MoneyText";
-import { SignInCta } from "@/components/legz/SignInCta";
 import { fulfillmentOptions, validateContact } from "./storefront";
 
 /**
  * Help / contact / FAQ / policies. Every store fact (contact, pickup,
  * delivery, shipping, turnaround, policies) comes from owner.storeStatus —
- * unset facts are said plainly, never invented. The contact form requires
- * a phone or email (conew form captured neither). Backend ask: a public
- * contact endpoint with first-class phone/email; today support.createTicket
- * is signed-in only, so contact details ride in the ticket text.
+ * unset facts are said plainly, never invented. The contact form posts to
+ * the public support.contact endpoint (name + phone-or-email + message +
+ * optional order number, no account needed) and shows the real
+ * ticketNumber / alertStatus it returns.
  */
 export default function SupportCenter() {
   const status = trpc.owner.storeStatus.useQuery(undefined, { retry: false, staleTime: 60_000 });
-  const { isAuthenticated, loading: authLoading } = useAuth();
-  const createTicket = trpc.support.createTicket.useMutation();
-  const [form, setForm] = useState({ name: "", phone: "", email: "", subject: "", message: "" });
+  const contact = trpc.support.contact.useMutation();
+  const [form, setForm] = useState({ name: "", phone: "", email: "", subject: "", message: "", orderNumber: "" });
   const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ ticketNumber: string; alertStatus: string; message: string } | null>(null);
   const s = status.data;
   const options = fulfillmentOptions(s as any);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -30,28 +28,29 @@ export default function SupportCenter() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form.name.trim()) { setError("Enter your name so we know who we're replying to."); document.getElementById("sup-name")?.focus(); return; }
     const contactErr = validateContact(form);
     if (contactErr) { setError(contactErr); document.getElementById("sup-phone")?.focus(); return; }
-    if (!form.subject.trim() || form.message.trim().length < 10) {
-      setError("Add a subject and a message of at least 10 characters so we can help.");
+    if (form.message.trim().length < 10) {
+      setError("Add a message of at least 10 characters so we can help.");
       return;
     }
     setError(null);
     try {
-      await createTicket.mutateAsync({
-        subject: form.subject.trim().slice(0, 255),
-        description:
-          "Name: " + (form.name.trim() || "(not given)") +
-          "\nPhone: " + (form.phone.trim() || "(not given)") +
-          "\nEmail: " + (form.email.trim() || "(not given)") +
-          "\n\n" + form.message.trim(),
-        category: "customer_contact",
+      const result = await contact.mutateAsync({
+        name: form.name.trim(),
+        email: form.email.trim() || undefined,
+        phone: form.phone.trim() || undefined,
+        subject: form.subject.trim() ? form.subject.trim().slice(0, 255) : undefined,
+        message: form.message.trim(),
+        orderNumber: form.orderNumber.trim() || undefined,
       });
-      toast.success("Message sent. We'll reply to the phone or email you gave us.");
-      setForm({ name: "", phone: "", email: "", subject: "", message: "" });
+      setSent(result);
+      toast.success("Message sent — ticket " + result.ticketNumber + ".");
+      setForm({ name: "", phone: "", email: "", subject: "", message: "", orderNumber: "" });
     } catch (err: any) {
-      toast.error(err?.data?.code === "UNAUTHORIZED"
-        ? "Sign in to send the form, or use the phone/email above."
+      toast.error(err?.message
+        ? err.message + " Your message is still here — try again, or contact us directly above."
         : "Couldn't send that. Your message is still here — try again, or contact us directly above.");
     }
   };
@@ -72,7 +71,7 @@ export default function SupportCenter() {
     ["Can I put a name on it?",
       "Yes on customizable products — tick “Add a name to it” on the product page and type the name exactly how it should read. If you paid for a name add-on, the name is required before it can go in your cart."],
     ["How do I check my order?",
-      <>Sign in and open <Link href="/orders" className="legz-link">My orders</Link> — payment and making/shipping status are shown there. No carrier tracking number is posted yet; if yours has shipped and you need it, ask below with your order number.</>],
+      <>Use <Link href="/track" className="legz-link">Track your order</Link> with your order number and the email or phone from checkout — no account needed. Signed in? <Link href="/orders" className="legz-link">My orders</Link> shows the same status.</>],
     ["What if something's wrong with my order?",
       s?.policies?.refund ? s.policies.refund
         : "Contact us below with your order number and a photo of the problem. The store hasn't posted a written refund policy yet, so we'll handle it with you directly."],
@@ -123,7 +122,7 @@ export default function SupportCenter() {
           <h2 id="form-h" className="legz-h3">Send us a message</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="legz-input">
-              <label htmlFor="sup-name">Your name <span className="legz-faint font-normal">(optional)</span></label>
+              <label htmlFor="sup-name">Your name</label>
               <input id="sup-name" className="legz-field" value={form.name} onChange={set("name")} autoComplete="name" maxLength={255} />
             </div>
             <div className="legz-input">
@@ -144,6 +143,10 @@ export default function SupportCenter() {
                 aria-describedby="sup-contact-help" />
             </div>
           </div>
+          <div className="legz-input">
+            <label htmlFor="sup-order">Order number <span className="legz-faint font-normal">(optional, if it's about an order)</span></label>
+            <input id="sup-order" className="legz-field" value={form.orderNumber} onChange={set("orderNumber")} maxLength={50} autoComplete="off" />
+          </div>
           <p id="sup-contact-help" className="text-sm legz-faint">Phone or email is required — that's how we reply. Both is best.</p>
           <div className="legz-input">
             <label htmlFor="sup-message">Message</label>
@@ -152,17 +155,19 @@ export default function SupportCenter() {
               placeholder="Include your order number if it's about an order." />
           </div>
           {error && <p className="legz-err" role="alert">{error}</p>}
-          {!authLoading && !isAuthenticated ? (
-            <div className="legz-option flex-wrap">
-              <span>Sign in to send this form — or call/email the store above, no account needed.</span>
-              <SignInCta label="Sign in to send" />
+          {sent && (
+            <div className="legz-option" role="status">
+              <span>
+                <strong>Message saved — ticket {sent.ticketNumber}.</strong> {sent.message}
+                {sent.alertStatus === "not_configured" &&
+                  " The store's instant alerts aren't switched on yet, so a reply may take longer than usual."}
+              </span>
             </div>
-          ) : (
-            <button type="submit" className="legz-btn legz-btn--primary legz-btn--lg"
-              disabled={createTicket.isPending} aria-busy={createTicket.isPending || undefined}>
-              {createTicket.isPending ? "Sending…" : "Send message"}
-            </button>
           )}
+          <button type="submit" className="legz-btn legz-btn--primary legz-btn--lg min-h-11"
+            disabled={contact.isPending} aria-busy={contact.isPending || undefined}>
+            {contact.isPending ? "Sending…" : "Send message"}
+          </button>
         </form>
       </main>
     </div>

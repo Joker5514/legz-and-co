@@ -12,4 +12,10 @@ describe("validateCheckout", () => {
     expect(Object.keys(validateCheckout(EMPTY_FORM)).sort()).toEqual(["city", "email", "fullName", "postalCode", "state", "street1"]);
   });
   it("rejects a malformed email", () => expect(validateCheckout({ ...ok, email: "nope" }).email).toMatch(/valid email/));
+  it("pickup needs no address, but needs email or phone", () => {
+    const pickup = { ...EMPTY_FORM, fullName: "A B", phone: "251-555-0100" };
+    expect(validateCheckout(pickup, { addressRequired: false })).toEqual({});
+    expect(validateCheckout({ ...pickup, phone: "" }, { addressRequired: false }).email)
+      .toMatch(/email or phone/);
+  });
 });

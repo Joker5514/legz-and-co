@@ -68,6 +68,16 @@ export type StoreStatusLike = {
   pickup?: { enabled: boolean; location: string | null; hours: string | null };
   delivery?: { enabled: boolean; area: string | null; feeCents: number | null };
   shipping?: { enabled: boolean; feeCents: number | null; freeThresholdCents: number | null };
+  /** Backend contract (owner.storeStatus): authoritative options + blockers. */
+  fulfillmentOptions?: Array<{
+    method: FulfillmentKind; enabled: boolean; feeCents: number | null;
+    location?: string | null; hours?: string | null; area?: string | null;
+    freeThresholdCents?: number | null;
+  }>;
+  fulfillmentPolicy?: string;
+  checkoutReady?: boolean;
+  checkoutBlockers?: string[];
+  personalization?: { nameAddOnFeeCents: number | null };
 };
 export type FulfillmentOption = {
   kind: FulfillmentKind; label: string; detail: string; feeCents: number | null;
@@ -76,6 +86,24 @@ export type FulfillmentOption = {
 /** Only options the owner actually turned on. No invented fees/areas. */
 export function fulfillmentOptions(s: StoreStatusLike | null | undefined): FulfillmentOption[] {
   if (!s) return [];
+  // Backend fulfillmentOptions[] wins when present (settings-driven fees).
+  if (Array.isArray(s.fulfillmentOptions) && s.fulfillmentOptions.length) {
+    const labels: Record<FulfillmentKind, string> = {
+      pickup: "Pickup", delivery: "Local delivery", shipping: "Shipping",
+    };
+    return s.fulfillmentOptions.filter((o) => o.enabled).map((o) => ({
+      kind: o.method,
+      label: labels[o.method],
+      detail: o.method === "pickup"
+        ? [o.location, o.hours].filter(Boolean).join(" · ") || "Pickup details from the store"
+        : o.method === "delivery"
+          ? o.area ?? "Local delivery area set by the store"
+          : o.freeThresholdCents != null
+            ? "Free over the store's threshold (see total before you pay)"
+            : "Shipped to your address",
+      feeCents: o.feeCents,
+    }));
+  }
   const out: FulfillmentOption[] = [];
   if (s.pickup?.enabled) out.push({
     kind: "pickup", label: "Pickup",
@@ -128,7 +156,10 @@ export function customizationSummary(data: unknown): string[] {
   const size = pick("size"); if (size) out.push("Size: " + size);
   const color = pick("color", "colour"); if (color) out.push("Color: " + color);
   const material = pick("material"); if (material) out.push("Material: " + material);
-  const name = pick("personalizationName", "name", "customName", "text");
+  const nested = d.personalization && typeof d.personalization === "object"
+    ? (d.personalization as Record<string, unknown>) : {};
+  const name = pick("personalizationName", "name", "customName", "text")
+    ?? (typeof nested.text === "string" && nested.text.trim() ? nested.text.trim() : null);
   if (name) out.push("Name on it: " + name);
   const notes = pick("notes", "note", "instructions");
   if (notes) out.push("Notes: " + notes);
@@ -182,4 +213,20 @@ export function dollarsToCents(text: string): number | null {
   if (!m) return null;
   const cents = Number(m[1]) * 100 + Number((m[2] ?? "0").padEnd(2, "0"));
   return Number.isSafeInteger(cents) && cents >= 0 ? cents : null;
+}
+
+/** Backend personalization contract extracted from stored customizationData,
+ * so cart lines re-send {text,nameAddOn,selected} to orders.create exactly. */
+export function personalizationFromCustomization(data: unknown):
+  { text?: string; nameAddOn?: boolean; selected?: boolean } | undefined {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  const d = data as Record<string, unknown>;
+  const nested = d.personalization && typeof d.personalization === "object" && !Array.isArray(d.personalization)
+    ? (d.personalization as Record<string, unknown>) : {};
+  const text = [nested.text, d.personalizationName, d.personalizationText, d.name, d.designText]
+    .find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
+  const nameAddOn = nested.nameAddOn === true || d.nameAddOn === true || d.addName === true;
+  const selected = nested.selected === true || nameAddOn || !!text;
+  if (!selected) return undefined;
+  return { ...(text ? { text } : {}), nameAddOn, selected: true };
 }

@@ -30,15 +30,14 @@ const ReferralDashboard = lazy(() => import("./pages/ReferralDashboard"));
 const SpinnerWheelPage = lazy(() => import("./pages/SpinnerWheelPage"));
 const SupportCenter = lazy(() => import("./pages/SupportCenter"));
 const CustomerDashboard = lazy(() => import("./pages/CustomerDashboard"));
+const TrackOrder = lazy(() => import("./pages/TrackOrder"));
 
 // Admin pages (lazy — only loaded for admin users)
 const AdminDashboard = lazy(() => import("./pages/admin/Dashboard"));
 const AdminOrders = lazy(() => import("./pages/admin/Orders"));
 const AdminCustomers = lazy(() => import("./pages/admin/Customers"));
 const AdminFulfillment = lazy(() => import("./pages/admin/Fulfillment"));
-const AdminAnalytics = lazy(() => import("./pages/admin/Analytics"));
 const AdminAuditLogs = lazy(() => import("./pages/admin/AuditLogs"));
-const AdminMarketplace = lazy(() => import("./pages/admin/Marketplace"));
 const CommandCenter = lazy(() => import("./pages/admin/CommandCenter"));
 const KillSwitches = lazy(() => import("./pages/admin/KillSwitches"));
 const Reviews = lazy(() => import("./pages/Reviews"));
@@ -63,6 +62,7 @@ function Router() {
         <Route path={"/order-confirmation"} component={OrderConfirmation} />
         <Route path={"/orders"} component={OrderHistory} />
         <Route path={"/orders/:orderId"} component={OrderDetail} />
+        <Route path={"/track"} component={TrackOrder} />
 
         {/* Account */}
         <Route path={"/profile"} component={Profile} />
@@ -99,9 +99,7 @@ function Router() {
         <Route path={"/admin/orders"} component={AdminOrders} />
         <Route path={"/admin/customers"} component={AdminCustomers} />
         <Route path={"/admin/fulfillment"} component={AdminFulfillment} />
-        <Route path={"/admin/analytics"} component={AdminAnalytics} />
         <Route path={"/admin/audit-logs"} component={AdminAuditLogs} />
-        <Route path={"/admin/marketplace"} component={AdminMarketplace} />
 
         {/* Fallbacks */}
         <Route path={"/404"} component={NotFound} />

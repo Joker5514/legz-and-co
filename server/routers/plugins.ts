@@ -27,6 +27,7 @@ import {
 } from "../plugins/adapters";
 import { addCartItem, getOrCreateCart, getOrCreateCustomer, priceItems } from "../db";
 import { formatCents } from "../pricing";
+import { getCheckoutSettings } from "../storefront";
 
 const designRequestSchema = z.object({
   prompt: z.string().trim().min(1).max(500),
@@ -144,9 +145,18 @@ export const pluginsRouter = router({
         if (!customer) throw new Error("Failed to create customer");
         const cart = await getOrCreateCart(customer.id);
         if (!cart) throw new Error("Failed to create cart");
-        const [priced] = await priceItems([
-          { productId: line.productId, variantId: line.variantId, quantity: line.quantity },
-        ]);
+        // Same server pricing/validation as core cart.addItem: variant and
+        // personalization are checked, name add-on priced from settings.
+        const settings = await getCheckoutSettings();
+        const [priced] = await priceItems(
+          [{
+            productId: line.productId,
+            variantId: line.variantId,
+            quantity: line.quantity,
+            customizationData: line.customizationData,
+          }],
+          settings,
+        );
         await addCartItem(
           cart.id,
           line.productId,

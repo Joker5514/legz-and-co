@@ -36,6 +36,7 @@ export default function DesignStudio() {
   const [shirtColor, setShirtColor] = useState<string>("black");
   const [placement, setPlacement] = useState<(typeof PLACEMENTS)[number]>("front-center");
   const [productId, setProductId] = useState("");
+  const [nameOnIt, setNameOnIt] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [notConfigured, setNotConfigured] = useState<string | null>(null);
 
@@ -77,7 +78,12 @@ export default function DesignStudio() {
       return;
     }
     try {
-      await saveToCart.mutateAsync({ productId: id, quantity: 1, request, preview });
+      await saveToCart.mutateAsync({
+        productId: id, quantity: 1, request, preview,
+        // Preserve personalization through cart -> checkout (backend reads
+        // customizationData.personalization.text).
+        personalization: { text: nameOnIt.trim() || exactText.trim() },
+      });
       toast.success("Design saved to your cart with your exact words and placement.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not save the design.");
@@ -202,6 +208,12 @@ export default function DesignStudio() {
                   ? "matches your exact words. Ready to save."
                   : "does not match yet, so saving is blocked until it does."}
               </p>
+              <div className="space-y-2">
+                <Label htmlFor="design-name">Name to put on it (optional — defaults to your exact words)</Label>
+                <Input id="design-name" value={nameOnIt} maxLength={60}
+                  onChange={(e) => setNameOnIt(e.target.value)}
+                  placeholder="Exactly how it should read" />
+              </div>
               <div className="flex gap-3">
                 <Input
                   aria-label="Product number"

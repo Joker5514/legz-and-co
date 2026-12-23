@@ -144,10 +144,16 @@ export default function Cart() {
             </p>
           )}
           {/* Shipping/tax wording comes only from server/pricing.ts shippingPolicyText() via cart.quote. */}
-          {q?.shippingPolicy && (
+          {(q?.fulfillmentPolicy ?? q?.shippingPolicy) && (
             <p className="mt-3 rounded-xl px-4 py-3 text-sm text-center" style={{ border: "1px solid var(--gold-700)", background: "oklch(0.755 0.133 86.6 / 7%)", color: "var(--gold-300)" }}>
-              {q.shippingPolicy}
+              {q.fulfillmentPolicy ?? q.shippingPolicy}
             </p>
+          )}
+          {((q as any)?.checkoutBlockers?.length ?? 0) > 0 && (
+            <div className="mt-3 text-sm" role="alert">
+              <p className="font-semibold">Checkout is paused:</p>
+              <ul className="list-disc pl-5">{(q as any).checkoutBlockers.map((b: string) => <li key={b}>{b}</li>)}</ul>
+            </div>
           )}
         </Reveal>
 
@@ -156,7 +162,7 @@ export default function Cart() {
           <Tilt max={4} className="legz-card legz-card--raised flex flex-col gap-3">
           <h2 className="legz-h3 legz-z">Order summary</h2>
           <SummaryRow label={"Subtotal (" + itemCount + (itemCount === 1 ? " item)" : " items)")}><MoneyText cents={totals?.subtotalCents} /></SummaryRow>
-          <SummaryRow label="Shipping"><MoneyText cents={totals?.shippingCents} /></SummaryRow>
+          <SummaryRow label="Pickup / delivery / shipping"><MoneyText cents={(totals as any)?.fulfillmentCents ?? totals?.shippingCents} /></SummaryRow>
           <SummaryRow label="Tax"><MoneyText cents={totals?.taxCents} /></SummaryRow>
           <hr className="legz-rule" />
           <div className="flex items-baseline justify-between">

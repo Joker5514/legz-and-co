@@ -331,6 +331,8 @@ function OwnerSwitchBody() {
       taxPercent: s.taxRateBps != null ? String(s.taxRateBps / 100) : "",
       turnaround: s.turnaround ?? "",
       alertEmail: s.ownerAlerts.email ?? "", alertPhone: s.ownerAlerts.phone ?? "",
+      nameAddOnFee: s.personalization?.nameAddOnFeeCents != null
+        ? (s.personalization.nameAddOnFeeCents / 100).toFixed(2) : "",
     });
     setChecks({ pickup: s.pickup.enabled, delivery: s.delivery.enabled, shipping: s.shipping.enabled });
   }, [settings.data]);
@@ -374,6 +376,7 @@ function OwnerSwitchBody() {
         taxRateBps: tax,
         turnaround: form.turnaround?.trim() || null,
         ownerAlerts: { email: form.alertEmail?.trim() || null, phone: form.alertPhone?.trim() || null },
+        personalization: { nameAddOnFeeCents: fee(form.nameAddOnFee ?? "") },
       },
     }), confirm ? "Store rules confirmed." : "Saved. Confirm the rules when everything looks right.");
   };
@@ -491,8 +494,9 @@ function OwnerSwitchBody() {
             {field("turnaround", "Turnaround customers should expect", { placeholder: "e.g. Made to order in 3-5 days" })}
             {field("alertEmail", "Email for new-order alerts", { type: "email", inputMode: "email" })}
             {field("alertPhone", "Phone for new-order alerts", { type: "tel", inputMode: "tel" })}
+            {field("nameAddOnFee", "Paid name add-on fee per item ($)", { inputMode: "decimal", placeholder: "5.00" })}
           </div>
-          <p className="text-sm legz-muted">Heads-up: checkout totals are still priced by the current server policy until Randy wires these fees/tax into checkout. Don't promise customers these exact fees until he confirms.</p>
+          <p className="text-sm legz-muted">These fees and tax are what checkout charges — the server prices every order from these rules. Leave the name add-on fee blank to keep the paid name add-on unavailable; customers who pick it will be told plainly instead of being charged $0.</p>
           <div className="flex flex-wrap gap-3">
             <button type="button" className="legz-btn legz-btn--secondary legz-btn--lg" disabled={updateSettings.isPending}
               onClick={() => void saveRules(false)}>Save</button>
