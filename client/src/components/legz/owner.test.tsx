@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { badgeLabel, badgeText, isNavActive, navCounts, OWNER_NAV, MORE_NAV, splitHref } from "./adminNav";
+import { badgeLabel, badgeText, isNavActive, navCounts, OWNER_NAV, TECH_NAV, MORE_NAV, splitHref } from "./adminNav";
 import { aiConfirm, autoConfirm, heldEventStatusLabel, paymentsConfirm, pendingHeld, PAUSED_SHOPPER_MESSAGE } from "./killSwitchCopy";
 import { buildDecisions, channelLabel, decisionCount, greeting, needsYouLine } from "./decisions";
 import { centsToInput, parseRefundAmount, pendingRefundCents } from "./refund";
@@ -10,13 +10,14 @@ import { KillSwitchCard } from "./KillSwitchCard";
 const text = (html: string) => html.replace(/<[^>]+>/g, "");
 
 describe("admin nav", () => {
-  it("has the mockup's owner items in order, with the bottom-bar subset", () => {
-    expect(OWNER_NAV.map((i) => i.label)).toEqual(["Command center", "Orders", "Inbox", "Escalations", "Social", "Settings & modes", "Kill switches"]);
+  it("has plain-English simple nav for Heather, tech nav separate for Randy", () => {
+    expect(OWNER_NAV.map((i) => i.label)).toEqual(["Your store", "Orders", "Products & prices", "Switch my store", "Messages"]);
     expect(OWNER_NAV.filter((i) => i.tab).length).toBe(4); // + "More" = 5 tabs
-    expect(MORE_NAV.filter((i) => i.demo).map((i) => i.key).sort()).toEqual(["analytics", "marketplace"]);
+    expect(TECH_NAV.map((i) => i.key)).toEqual(["command", "escalations", "social", "modes", "kill"]);
+    expect(MORE_NAV.filter((i) => i.demo)).toEqual([]);
   });
   it("marks exactly one item active, hash sections included", () => {
-    const active = (path: string, hash = "") => OWNER_NAV.filter((i) => isNavActive(i.href, path, hash)).map((i) => i.key);
+    const active = (path: string, hash = "") => [...OWNER_NAV, ...TECH_NAV].filter((i) => isNavActive(i.href, path, hash)).map((i) => i.key);
     expect(active("/admin/command-center")).toEqual(["command"]);
     expect(active("/admin/command-center", "#inbox")).toEqual(["inbox"]);
     expect(active("/admin/command-center", "#decisions")).toEqual(["command"]);

@@ -1,19 +1,3 @@
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { useLocation } from "wouter";
-
-export default function ReferralDashboard() {
-  const [, navigate] = useLocation();
-
-  return (
-    <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-12">
-        <h1 className="text-4xl font-bold mb-8">ReferralDashboard</h1>
-        <Card className="p-8 text-center">
-          <p className="text-xl text-muted-foreground mb-6">Coming Soon</p>
-          <Button onClick={() => navigate("/dashboard")}>Back to Dashboard</Button>
-        </Card>
-      </div>
-    </div>
-  );
-}
+import NotConfigured from "./NotConfigured";
+/** Referrals was mock/fake data — removed. Honest not-configured state until a real backend exists. */
+export default function Page() { return <NotConfigured title="Referrals isn't set up yet" />; }

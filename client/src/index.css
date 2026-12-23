@@ -627,3 +627,14 @@ body:has(.legz-owner) [data-legz-float] { display: none; } /* shopper chat launc
 .legz-nav .legz-badge { white-space: nowrap; }
 @media (max-width: 767px) { .legz-card.legz-shell-card { padding: 0; background: none; border: 0; box-shadow: none; } }
 .legz-nav svg, .legz-tab svg { flex: none; }
+
+/* Frontend finish (Dec 23): 360px safety, focus, targets, sticky clearance. */
+html, body { overflow-x: clip; }
+img, video { max-width: 100%; }
+.legz-scope :focus-visible { outline: 2px solid var(--gold-300); outline-offset: 3px; }
+.legz-scope a, .legz-scope button { touch-action: manipulation; }
+.legz-scope .legz-field { min-height: 48px; }
+@media (max-width: 480px) {
+  .legz-stickybar { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .legz-has-sticky { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+}

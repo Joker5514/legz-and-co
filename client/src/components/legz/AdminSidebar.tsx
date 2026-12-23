@@ -4,8 +4,9 @@ import { CirclePause, CirclePlay, LogOut, MoreHorizontal, Store } from "lucide-r
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { BRAND } from "@shared/brand";
 import { trpc } from "@/lib/trpc";
+import { useAuth } from "@/_core/hooks/useAuth";
 import { cn } from "@/lib/utils";
-import { MORE_NAV, OWNER_NAV, badgeLabel, badgeText, isNavActive, navCounts, splitHref, type AdminNavItem, type NavCounts } from "./adminNav";
+import { MORE_NAV, OWNER_NAV, TECH_NAV, badgeLabel, badgeText, isNavActive, navCounts, splitHref, type AdminNavItem, type NavCounts } from "./adminNav";
 import { scrollToHash, useLocationHash } from "./useLocationHash";
 
 function useNavGo() {
@@ -51,7 +52,9 @@ export function AdminSidebar({ onSignOut, userName }: { onSignOut?: () => void; 
   const hash = useLocationHash();
   const go = useNavGo();
   const [moreOpen, setMoreOpen] = useState(false);
-  const cc = trpc.ops.commandCenter.useQuery(undefined, { retry: false, staleTime: 60_000, refetchOnWindowFocus: false });
+  const { user } = useAuth();
+  const isSuper = (user as any)?.role === "super_admin";
+  const cc = trpc.ops.commandCenter.useQuery(undefined, { retry: false, staleTime: 60_000, refetchOnWindowFocus: false, enabled: isSuper });
   const summary = trpc.admin.summary.useQuery(undefined, { retry: false, staleTime: 60_000, refetchOnWindowFocus: false });
   const counts = navCounts(cc.data as any, summary.data as any);
   const paused = cc.data ? Boolean((cc.data as any).paymentsPaused) : undefined;
@@ -72,23 +75,27 @@ export function AdminSidebar({ onSignOut, userName }: { onSignOut?: () => void; 
   };
 
   const tabs = OWNER_NAV.filter((i) => i.tab);
-  const rest = [...OWNER_NAV.filter((i) => !i.tab), ...MORE_NAV];
+  const rest = [...OWNER_NAV.filter((i) => !i.tab), ...(isSuper ? [...TECH_NAV, ...MORE_NAV] : [])];
   const moreActive = rest.some((i) => isNavActive(i.href, path, hash));
 
   return (
     <>
       <aside className="legz-side" aria-label="Owner tools">
-        <Link href="/admin/command-center" className="legz-side__brand">
+        <Link href="/owner" className="legz-side__brand">
           <img src={BRAND.logoDark} alt={BRAND.name} className="h-10 w-auto" width={80} height={40} />
           <span className="legz-muted font-medium">Owner</span>
         </Link>
         <nav aria-label="Owner" className="legz-side__nav">
           {OWNER_NAV.map((i) => item(i, "side"))}
-          <p className="legz-eyebrow legz-side__group">More</p>
-          {MORE_NAV.map((i) => item(i, "side"))}
+          {isSuper && (<>
+            <p className="legz-eyebrow legz-side__group">Tech / Admin</p>
+            {TECH_NAV.map((i) => item(i, "side"))}
+            <p className="legz-eyebrow legz-side__group">More</p>
+            {MORE_NAV.map((i) => item(i, "side"))}
+          </>)}
         </nav>
         <div className="legz-side__foot">
-          <PaymentsStatus paused={paused} />
+          {isSuper && <PaymentsStatus paused={paused} />}
           <div className="flex gap-2">
             <Link href="/" className="legz-btn legz-btn--ghost legz-btn--sm flex-1"><Store className="h-4 w-4" aria-hidden="true" />Store</Link>
             {onSignOut && <button type="button" className="legz-btn legz-btn--ghost legz-btn--sm legz-btn--icon" onClick={onSignOut} aria-label={"Sign out" + (userName ? " " + userName : "")}><LogOut className="h-4 w-4" aria-hidden="true" /></button>}
@@ -111,9 +118,7 @@ export function AdminSidebar({ onSignOut, userName }: { onSignOut?: () => void; 
           </SheetHeader>
           <nav aria-label="More owner tools" className="legz-side__nav px-4 pb-4">
             {rest.map((i) => item(i, "sheet"))}
-            <div className="flex gap-2 pt-3">
-              <PaymentsStatus paused={paused} />
-            </div>
+            {isSuper && <div className="flex gap-2 pt-3"><PaymentsStatus paused={paused} /></div>}
             <div className="flex gap-2 pt-2">
               <Link href="/" className="legz-btn legz-btn--ghost legz-btn--sm flex-1"><Store className="h-4 w-4" aria-hidden="true" />Store</Link>
               {onSignOut && <button type="button" className="legz-btn legz-btn--ghost legz-btn--sm flex-1" onClick={onSignOut}><LogOut className="h-4 w-4" aria-hidden="true" />Sign out</button>}

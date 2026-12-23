@@ -8,12 +8,13 @@ import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { EmptyState } from "@/components/legz/EmptyState";
 import { ErrorState } from "@/components/legz/ErrorState";
 import { MoneyText } from "@/components/legz/MoneyText";
-import { Placeholder } from "@/components/legz/Placeholder";
 import { Reveal } from "@/components/legz/Reveal";
 import { StoreHeader } from "@/components/legz/StoreHeader";
 import { Tilt } from "@/components/legz/Tilt";
 import { TrustBar } from "@/components/legz/TrustBar";
 import { EMPTY_FORM, FIELD_ORDER, validateCheckout, type CheckoutForm, type FieldErrors } from "./checkoutValidation";
+import { customizationSummary, fulfillmentOptions, validateFulfillment, type FulfillmentKind } from "./storefront";
+import { SignInCta } from "@/components/legz/SignInCta";
 
 const STEPS = [
   { label: "Cart", state: "done" as const },
@@ -33,6 +34,11 @@ export default function Checkout() {
   const quote = trpc.cart.quote.useQuery(undefined, { retry: false });
   const createOrderMutation = trpc.orders.create.useMutation();
   const createCheckoutMutation = trpc.payment.createCheckout.useMutation();
+  const storeStatus = trpc.owner.storeStatus.useQuery(undefined, { retry: false, staleTime: 60_000 });
+  const [fulfillment, setFulfillment] = useState<FulfillmentKind | "">("");
+  const [fulfillmentError, setFulfillmentError] = useState<string | null>(null);
+  const fulfillOpts = fulfillmentOptions(storeStatus.data as any);
+  const customById = new Map((cartItems ?? []).map((i: any) => [i.id, customizationSummary(i.customizationData)]));
 
   const [form, setForm] = useState<CheckoutForm>(EMPTY_FORM);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -68,6 +74,13 @@ export default function Checkout() {
       refs.current[first]?.focus();
       return;
     }
+    const fErr = validateFulfillment(storeStatus.data as any, fulfillment);
+    setFulfillmentError(fErr);
+    if (fErr) { document.getElementById("fulfillment-group")?.focus(); return; }
+    if (storeStatus.data && !storeStatus.data.acceptingOrders) {
+      toast.error(storeStatus.data.message + " You have not been charged.");
+      return;
+    }
     if (!cartItems || cartItems.length === 0) {
       toast.error("Your cart is empty");
       return;
@@ -96,7 +109,10 @@ export default function Checkout() {
           productId: item.productId,
           variantId: item.variantId || undefined,
           quantity: item.quantity,
-          customizationData: item.customizationData,
+          customizationData: {
+            ...(item.customizationData && typeof item.customizationData === "object" ? item.customizationData : {}),
+            ...(fulfillment ? { fulfillment: { kind: fulfillment } } : {}),
+          },
         })),
       });
     } catch (error: any) {
@@ -168,7 +184,14 @@ export default function Checkout() {
       </div>
     );
   } else if ((cartError && !cartItems) || (quote.error && !quote.data)) {
-    content = (
+    const unauth = (cartError as any)?.data?.code === "UNAUTHORIZED" || (quote.error as any)?.data?.code === "UNAUTHORIZED";
+    content = unauth ? (
+      <div className="legz-card mt-8">
+        <EmptyState icon={ShoppingBag} title="Sign in to check out"
+          body="Your cart and choices are saved to your account."
+          action={<SignInCta label="Sign in" />} />
+      </div>
+    ) : (
       <div className="legz-card mt-8">
         <ErrorState
           title="We couldn't load checkout"
@@ -214,21 +237,32 @@ export default function Checkout() {
           </div>
 
           <fieldset className="flex flex-col gap-3">
-            <legend className="mb-1 font-semibold">Delivery</legend>
-            <div className="legz-option legz-option--selected">
-              <span>
-                Standard shipping — arrives by{" "}
-                {/* TODO(owner): delivery estimate (date or business-day range) for standard shipping. */}
-                <Placeholder>DATE</Placeholder>
-              </span>
-              <MoneyText cents={totals?.shippingCents} className="font-semibold" />
+            <legend className="mb-1 font-semibold">How do you want to get it?</legend>
+            <div id="fulfillment-group" tabIndex={-1} className="flex flex-col gap-3" role="radiogroup"
+              aria-label="Pickup, delivery or shipping"
+              aria-invalid={fulfillmentError ? true : undefined}
+              aria-describedby={fulfillmentError ? "fulfillment-err" : undefined}>
+              {fulfillOpts.length > 0 ? fulfillOpts.map((o) => (
+                <button key={o.kind} type="button" role="radio" aria-checked={fulfillment === o.kind}
+                  className={"legz-option text-left min-h-11" + (fulfillment === o.kind ? " legz-option--selected" : "")}
+                  onClick={() => { setFulfillment(o.kind); setFulfillmentError(null); }}>
+                  <span><strong>{o.label}</strong><span className="block text-sm legz-muted">{o.detail}</span></span>
+                  <span className="font-semibold">{o.feeCents === null ? "Fee at total" : o.feeCents === 0 ? "Free" : <MoneyText cents={o.feeCents} />}</span>
+                </button>
+              )) : (
+                <div className="legz-option legz-option--selected">
+                  <span>Standard shipping</span>
+                  <MoneyText cents={totals?.shippingCents} className="font-semibold" />
+                </div>
+              )}
             </div>
-            <p className="text-sm legz-faint">
-              Local pickup in Mobile, AL{" "}
-              {/* TODO(owner): say whether local pickup is offered; the server has no pickup option yet. */}
-              <Placeholder>if owner offers</Placeholder>
-            </p>
-            {/* Shipping/tax wording comes only from server/pricing.ts shippingPolicyText() via cart.quote. */}
+            {fulfillmentError && <p id="fulfillment-err" className="legz-err" role="alert">{fulfillmentError}</p>}
+            {storeStatus.data?.turnaround && (
+              <p className="text-sm legz-muted">Turnaround: {storeStatus.data.turnaround}.</p>
+            )}
+            {fulfillOpts.length > 0 && (
+              <p className="text-sm legz-faint">The fee above is the store's set fee. The server total on the right is exactly what Square charges — check it matches before you pay, and contact us if it doesn't.</p>
+            )}
             {quote.data?.shippingPolicy && <p className="text-sm legz-muted">{quote.data.shippingPolicy}</p>}
           </fieldset>
           <p className="text-sm legz-faint">Next you'll pay on Square's secure page. We never see your card number.</p>
@@ -240,7 +274,10 @@ export default function Checkout() {
           <ul className="flex flex-col gap-2 text-sm">
             {lines.map((l) => (
               <li key={l.cartItemId} className="flex justify-between gap-3">
-                <span className="min-w-0 truncate legz-muted">{(l.name ?? "Product #" + l.productId) + " × " + l.quantity}</span>
+                <span className="min-w-0 legz-muted">{(l.name ?? "Product #" + l.productId) + " × " + l.quantity}
+                  {(customById.get(l.cartItemId) ?? []).length > 0 && (
+                    <span className="block text-xs">{(customById.get(l.cartItemId) ?? []).join(" · ")}</span>)}
+                </span>
                 <MoneyText cents={l.lineCents} />
               </li>
             ))}
