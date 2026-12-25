@@ -2,7 +2,7 @@
  * Phase 2: public AI chat + owner/operator command center (admin-gated).
  */
 import { z } from "zod";
-import { publicProcedure, adminProcedure, router } from "../_core/trpc";
+import { publicProcedure, adminProcedure, developerProcedure, router } from "../_core/trpc";
 import { answerWithAi, dailyDigest } from "../customerService";
 import { gateReply, sendChannelMessage } from "../channels";
 import { generateDrafts, publishPost, PLATFORMS } from "../social";
@@ -174,7 +174,7 @@ export const opsRouter = router({
     }),
 
   // ---- Owner command center ----
-  commandCenter: adminProcedure.query(async () => {
+  commandCenter: developerProcedure.query(async () => {
     const [settings, inbox, posts, calls, tickets, notifications, stats, persist,
       receipts, outreach, production, optOuts, reviews, legwork] = await Promise.all([
       getSettings(), listInbox(100), listPosts(100), listCalls(20), listTickets(50), listNotifications(20), todayStats(), persistence(),
@@ -220,7 +220,8 @@ export const opsRouter = router({
       digestEnabled: z.boolean().optional(),
       paymentsKillSwitch: z.boolean().optional(),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      if (input.paymentsKillSwitch !== undefined && ctx.user.role !== "super_admin") throw new Error("Only the Developer login can change the payments kill switch.");
       const current = await getSettings();
       const next: OpsSettings = { ...current, ...input, modes: { ...current.modes, ...(input.modes ?? {}) } };
       const saved = await saveSettings(next);
