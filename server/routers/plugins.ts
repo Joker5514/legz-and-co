@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { adminProcedure, protectedProcedure, router } from "../_core/trpc";
+import { adminProcedure, protectedProcedure, publicProcedure, router } from "../_core/trpc";
 import {
   DESIGN_PLACEMENTS,
   DESIGN_SIZES,
@@ -97,6 +97,24 @@ export const pluginsRouter = router({
   }),
 
   designStudio: router({
+    /**
+     * Public availability for the studio page banner. Presence booleans
+     * only. The provider adapter is still a contract stub, so generation
+     * is unavailable until a real adapter lands AND the plugin is
+     * switched on with provider env present — never claim otherwise.
+     */
+    status: publicProcedure.query(async () => {
+      const studio = (await getPluginStatus()).find((p) => p.id === "design_studio");
+      return {
+        available: false,
+        effective: studio?.effective ?? "off",
+        reason:
+          studio?.effective === "ready"
+            ? "Design generation provider is not connected yet."
+            : "Design generation isn't switched on yet.",
+      };
+    }),
+
     /**
      * Generate a preview via the provider adapter. While the plugin is OFF /
      * unconfigured / stubbed this throws PRECONDITION_FAILED and the UI shows

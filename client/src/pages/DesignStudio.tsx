@@ -40,6 +40,8 @@ export default function DesignStudio() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [notConfigured, setNotConfigured] = useState<string | null>(null);
 
+  const studioStatus = trpc.plugins.designStudio.status.useQuery(undefined, { retry: false });
+  const generationAvailable = studioStatus.data?.available === true;
   const generate = trpc.plugins.designStudio.generate.useMutation();
   const saveToCart = trpc.plugins.designStudio.saveToCart.useMutation();
 
@@ -105,6 +107,16 @@ export default function DesignStudio() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
+          {!generationAvailable && (
+            <div role="status" className="rounded-md border border-dashed border-gold/40 bg-gold/10 p-4 text-sm">
+              <p className="font-medium">Design generation isn't switched on yet.</p>
+              <p className="mt-1 text-muted-foreground">
+                {studioStatus.isLoading
+                  ? "Checking whether generation is available…"
+                  : "You can plan your words, style and placement here, but no preview can be generated until the owner switches generation on. Nothing will be charged."}
+              </p>
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="design-prompt">Describe your design</Label>
             <Input
@@ -121,7 +133,7 @@ export default function DesignStudio() {
               id="design-exact-text"
               value={exactText}
               onChange={(e) => setExactText(e.target.value)}
-              placeholder="e.g. LEGZ & CO. EST. MOBILE AL"
+              placeholder="e.g. LEGZ & CO."
               maxLength={120}
             />
           </div>
@@ -180,8 +192,16 @@ export default function DesignStudio() {
             </div>
           </div>
 
-          <Button onClick={onGenerate} disabled={generate.isPending} className="w-full">
-            {generate.isPending ? "Generating…" : "Generate preview"}
+          <Button
+            onClick={onGenerate}
+            disabled={generate.isPending || !generationAvailable}
+            className="w-full min-h-11"
+          >
+            {generate.isPending
+              ? "Generating…"
+              : generationAvailable
+                ? "Generate preview"
+                : "Generate preview — not switched on yet"}
           </Button>
 
           {notConfigured && (
