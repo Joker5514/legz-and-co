@@ -12,6 +12,7 @@
  */
 
 export const PLUGIN_IDS = [
+  "blog",
   "ai_calls",
   "customer_service",
   "outreach_social_ads",
@@ -42,9 +43,29 @@ export interface PluginDefinition {
   autoScope: string;
   /** Pilot order after core is live (1 = first). */
   pilotOrder: number;
+  /** Module manifest: what it is, where it shows, how to plug it in. */
+  description: string;
+  category: "content" | "service" | "growth" | "operations" | "creative";
+  /** Customer-facing surface, or null = admin-only module. */
+  customerSurface: string | null;
+  /** Plain-English plug-in guidance. Env names only, never values. */
+  credentialGuidance: string;
 }
 
 export const PLUGIN_DEFINITIONS: Record<PluginId, PluginDefinition> = {
+  blog: {
+    id: "blog",
+    label: "Blog",
+    primaryProvider: "internal",
+    fallbackProviders: [],
+    requiredEnv: [],
+    autoScope: "Published posts are public. Drafts stay admin-only; publishing is always a human action.",
+    description: "Shop blog: posts written in admin, public list/detail when switched on. No provider or credentials needed.",
+    category: "content",
+    customerSurface: "/blog",
+    credentialGuidance: "No credentials — internal module. Switch to DRAFT to write, AUTO to show published posts to customers.",
+    pilotOrder: 0,
+  },
   design_studio: {
     id: "design_studio",
     label: "Text-bar shirt design studio",
@@ -52,6 +73,10 @@ export const PLUGIN_DEFINITIONS: Record<PluginId, PluginDefinition> = {
     fallbackProviders: ["recraft"],
     requiredEnv: ["IDEOGRAM_API_KEY"],
     autoScope: "Generate previews only; saving to cart always needs the spelling QA gate + customer action.",
+    description: "Text-bar design previews for customers; generation runs through a provider adapter.",
+    category: "creative",
+    customerSurface: "/design-studio",
+    credentialGuidance: "Set IDEOGRAM_API_KEY in the hosting environment (Ideogram dashboard > API keys). Never paste it in chat or the admin page.",
     pilotOrder: 1,
   },
   customer_service: {
@@ -61,6 +86,10 @@ export const PLUGIN_DEFINITIONS: Record<PluginId, PluginDefinition> = {
     fallbackProviders: ["tidio", "internal"],
     requiredEnv: ["CUSTOMER_SERVICE_PROVIDER_API_KEY"],
     autoScope: "FAQ answers only. Money, refunds, complaints and order changes always hand off to a human.",
+    description: "AI-assisted customer-service inbox with human handoff for money/refunds/complaints.",
+    category: "service",
+    customerSurface: null,
+    credentialGuidance: "Set CUSTOMER_SERVICE_PROVIDER_API_KEY in the hosting environment after creating the provider account.",
     pilotOrder: 2,
   },
   suppliers: {
@@ -70,6 +99,10 @@ export const PLUGIN_DEFINITIONS: Record<PluginId, PluginDefinition> = {
     fallbackProviders: ["ss_activewear", "sanmar", "printify", "printful"],
     requiredEnv: ["SUPPLIER_PROVIDER_API_KEY"],
     autoScope: "Price/COGS lookups only. Never places a purchase order.",
+    description: "Blank/DTF sourcing records and COGS math; live catalog search via provider. Never orders.",
+    category: "operations",
+    customerSurface: null,
+    credentialGuidance: "Set SUPPLIER_PROVIDER_API_KEY in the hosting environment after the trade account exists.",
     pilotOrder: 3,
   },
   ai_calls: {
@@ -79,6 +112,10 @@ export const PLUGIN_DEFINITIONS: Record<PluginId, PluginDefinition> = {
     fallbackProviders: ["twiml_voicemail_sms"],
     requiredEnv: ["RETELL_API_KEY", "TWILIO_PHONE_NUMBER"],
     autoScope: "Answer, FAQ, order status, SMS Square payment link, warm transfer. Never take card details by voice.",
+    description: "Twilio-number AI call center: FAQ, order status, SMS Square payment link, warm transfer.",
+    category: "service",
+    customerSurface: null,
+    credentialGuidance: "Set RETELL_API_KEY and TWILIO_PHONE_NUMBER in the hosting environment. Number stays Twilio-owned.",
     pilotOrder: 4,
   },
   outreach_social_ads: {
@@ -88,12 +125,17 @@ export const PLUGIN_DEFINITIONS: Record<PluginId, PluginDefinition> = {
     fallbackProviders: ["buffer"],
     requiredEnv: ["OUTREACH_PROVIDER_API_KEY"],
     autoScope: "Nothing posts without draft approval, even in AUTO; AUTO only schedules already-approved drafts.",
+    description: "Customer sourcing/outreach drafts for social/email/SMS. Nothing sends/posts without approval.",
+    category: "growth",
+    customerSurface: null,
+    credentialGuidance: "Set OUTREACH_PROVIDER_API_KEY in the hosting environment after creating the provider account.",
     pilotOrder: 5,
   },
 };
 
 /** Fail-closed: every plugin starts OFF. */
 export const DEFAULT_PLUGIN_MODES: Record<PluginId, PluginMode> = {
+  blog: "OFF",
   ai_calls: "OFF",
   customer_service: "OFF",
   outreach_social_ads: "OFF",

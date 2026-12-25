@@ -37,6 +37,11 @@ export interface PluginStatus {
   missingEnv: string[];
   autoScope: string;
   pilotOrder: number;
+  description: string;
+  category: string;
+  customerSurface: string | null;
+  credentialGuidance: string;
+  requiredEnv: string[];
   /** Effective state after the fail-closed gate. */
   effective: "off" | "not_configured" | "ready";
 }
@@ -69,6 +74,11 @@ export function buildPluginStatus(
       missingEnv,
       autoScope: def.autoScope,
       pilotOrder: def.pilotOrder,
+      description: def.description,
+      category: def.category,
+      customerSurface: def.customerSurface,
+      credentialGuidance: def.credentialGuidance,
+      requiredEnv: def.requiredEnv,
       effective,
     };
   }).sort((a, b) => a.pilotOrder - b.pilotOrder);
@@ -168,4 +178,20 @@ export function assertPluginUsable(
       message: `Plugin ${id} is not configured (missing ${missingEnv.join(", ")}). No provider account or credential exists yet.`,
     });
   }
+}
+
+/**
+ * Customer-side module visibility: a surface renders only when the module
+ * is AUTO and configured. OFF/DRAFT/unconfigured = invisible, no claims.
+ * Returns ids + booleans only — safe for public procedures.
+ */
+export function publicModuleVisibility(
+  modes: Record<PluginId, PluginMode>,
+  env: NodeJS.ProcessEnv = process.env,
+): { id: PluginId; customerSurface: string; visible: boolean }[] {
+  return PLUGIN_IDS.filter((id) => PLUGIN_DEFINITIONS[id].customerSurface).map((id) => ({
+    id,
+    customerSurface: PLUGIN_DEFINITIONS[id].customerSurface as string,
+    visible: modes[id] === "AUTO" && providerPresence(id, env).configured,
+  }));
 }

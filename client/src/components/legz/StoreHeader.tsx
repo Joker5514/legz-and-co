@@ -1,8 +1,11 @@
 import { Link } from "wouter";
 import { Lock, ShoppingBag } from "lucide-react";
+import { trpc } from "@/lib/trpc";
 
 /** Compact storefront header for the money path (cart, checkout, confirmation). */
 export function StoreHeader({ secure, cartCount }: { secure?: boolean; cartCount?: number }) {
+  const modules = trpc.plugins.publicModules.useQuery(undefined, { retry: false, staleTime: 60_000 });
+  const blogVisible = !!modules.data?.modules.find((m) => m.id === "blog")?.visible;
   return (
     <header className="sticky top-0 z-20 border-b" style={{ borderColor: "var(--line-700)", background: "oklch(0.145 0.005 85.9 / 92%)", backdropFilter: "blur(8px)" }}>
       <div className="mx-auto flex h-16 sm:h-[72px] max-w-[1280px] items-center justify-between px-4 sm:px-10">
@@ -20,6 +23,7 @@ export function StoreHeader({ secure, cartCount }: { secure?: boolean; cartCount
             <Link href="/track" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11 px-3 sm:px-4" aria-label="Track order"><span className="sm:hidden">Track</span><span className="hidden sm:inline">Track order</span></Link>
             <Link href="/support" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11 hidden min-[480px]:inline-flex">Support</Link>
             <Link href="/reviews" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11 hidden md:inline-flex">Reviews</Link>
+            {blogVisible && <Link href="/blog" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11 hidden md:inline-flex">Blog</Link>}
           <Link href="/cart" className="legz-btn legz-btn--ghost legz-btn--icon relative shrink-0" aria-label={cartCount ? "Cart, " + cartCount + " items" : "Cart"}>
             <ShoppingBag className="h-5 w-5" aria-hidden="true" />
             {!!cartCount && (

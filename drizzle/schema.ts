@@ -836,3 +836,19 @@ export const squareImportRuns = mysqlTable("squareImportRuns", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 export type SquareImportRun = typeof squareImportRuns.$inferSelect;
+
+/** Blog module posts (plugin: blog). Drafts admin-only; published public when module AUTO. */
+export const blogPosts = mysqlTable("blogPosts", {
+  id: int("id").autoincrement().primaryKey(),
+  slug: varchar("slug", { length: 191 }).notNull().unique(),
+  title: varchar("title", { length: 255 }).notNull(),
+  excerpt: text("excerpt"),
+  body: longtext("body").notNull(),
+  status: mysqlEnum("status", ["draft", "published"]).default("draft").notNull(),
+  authorUserId: int("authorUserId"),
+  publishedAt: timestamp("publishedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export type BlogPost = typeof blogPosts.$inferSelect;
+export type InsertBlogPost = typeof blogPosts.$inferInsert;

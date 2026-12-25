@@ -17,7 +17,8 @@ import {
   buildSaveDesignToCart,
   type DesignPreviewResult,
 } from "@shared/plugins";
-import { getPluginModes, getPluginStatus, setPluginMode } from "../plugins/registry";
+import { getPluginModes, getPluginStatus, publicModuleVisibility, setPluginMode } from "../plugins/registry";
+import { createPost, deletePost, getPublicPost, listAdminPosts, listPublicPosts, updatePost } from "../plugins/blog";
 import {
   createAiCallsStub,
   createCustomerServiceStub,
@@ -52,6 +53,33 @@ export const pluginsRouter = router({
     plugins: await getPluginStatus(),
     coreRunsWithPluginsOff: true,
   })),
+
+  /** Public: which customer surfaces are visible (AUTO+configured only). */
+  publicModules: publicProcedure.query(async () => ({
+    modules: publicModuleVisibility(await getPluginModes()),
+  })),
+
+  blog: router({
+    list: publicProcedure.query(async () => listPublicPosts()),
+    get: publicProcedure.input(z.object({ slug: z.string().trim().min(1).max(191) }))
+      .query(async ({ input }) => getPublicPost(input.slug)),
+    adminList: adminProcedure.query(async () => ({ posts: await listAdminPosts() })),
+    create: adminProcedure.input(z.object({
+      title: z.string().trim().min(1).max(255),
+      excerpt: z.string().trim().max(500).optional(),
+      body: z.string().trim().min(1).max(50000),
+      status: z.enum(["draft", "published"]).default("draft"),
+    })).mutation(async ({ ctx, input }) => createPost(input, ctx.user.id)),
+    update: adminProcedure.input(z.object({
+      id: z.number().int().positive(),
+      title: z.string().trim().min(1).max(255),
+      excerpt: z.string().trim().max(500).optional(),
+      body: z.string().trim().min(1).max(50000),
+      status: z.enum(["draft", "published"]),
+    })).mutation(async ({ input }) => updatePost(input)),
+    delete: adminProcedure.input(z.object({ id: z.number().int().positive() }))
+      .mutation(async ({ input }) => deletePost(input.id)),
+  }),
 
   setMode: adminProcedure
     .input(z.object({ id: z.enum(PLUGIN_IDS), mode: z.enum(PLUGIN_MODES) }))
