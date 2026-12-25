@@ -207,9 +207,10 @@
     background-clip: text;
     color: transparent;
   }
-  /* Every visible "Legz" is the exact LEGZ lettering cropped from
-     Randy's embellished logo (Dec 25 2026), transparent wordmark image
-     sized to the surrounding text. The word stays in the DOM as
+  /* Every visible "Legz" is Randy's exact LEGZ + crown artwork
+     (Dec 25 2026 upload, checkerboard removed to true transparency),
+     sized so the lettering matches the surrounding text; the crown
+     rises above the line. The word stays in the DOM as
      visually-hidden text. */
   .legz-gold-word {
     display: inline-block;
@@ -218,10 +219,10 @@
   }
   .legz-gold-word img {
     display: inline-block;
-    height: 1.12em;
+    height: 1.72em;
     width: auto;
     max-width: none;
-    vertical-align: -0.24em;
+    vertical-align: -0.58em;
     margin: 0 0.02em;
     user-select: none;
   }

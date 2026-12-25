@@ -26,7 +26,9 @@ export default function Home() {
       {/* Navigation */}
       <nav className="border-b border-gold/20 sticky top-0 bg-background/90 backdrop-blur z-50">
         <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3"><img src={BRAND.logoDark} alt="Legz and Co" className="h-12 w-auto" /><span className="text-2xl font-bold hidden sm:inline"><BrandName variant="and" /></span></div>
+          {/* No small header logo on home (Randy, Dec 25): the large hero
+              logo below is the one logo on this page. */}
+          <span className="tracking-[0.25em] uppercase text-xs text-muted-foreground">Custom Apparel &amp; Design</span>
           <div className="flex items-center gap-4">
             {isAuthenticated ? (
               <>
