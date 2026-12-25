@@ -96,7 +96,7 @@ export default function AIAssistant() {
   }, [recommendationsData, isLoading]);
 
   return (
-    <div className="min-h-screen bg-background">
+    <main className="min-h-screen bg-background">
       <div className="container mx-auto px-4 py-8">
         <div className="max-w-4xl mx-auto">
           {/* Header */}
@@ -219,6 +219,7 @@ export default function AIAssistant() {
                   <form onSubmit={handleSendMessage} className="flex gap-2">
                     <Input
                       placeholder="Ask me anything about our products..."
+                      aria-label="Ask the AI assistant"
                       value={input}
                       onChange={(e) => setInput(e.target.value)}
                       disabled={isLoading}
@@ -226,6 +227,7 @@ export default function AIAssistant() {
                     />
                     <Button
                       type="submit"
+                      aria-label="Send message"
                       disabled={isLoading || !input.trim()}
                       size="icon"
                     >
@@ -242,6 +244,6 @@ export default function AIAssistant() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

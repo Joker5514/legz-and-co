@@ -24,6 +24,8 @@ export default function Policies() {
         : <>{SHOP.turnaround} {SHOP.rush}</>],
     ["Personalization & spelling",
       <>{SHOP.spelling} Please double-check names, sizes, and colors when you confirm your order — custom pieces are made especially for you. If you spot a mistake after ordering, message us right away with your order number.</>],
+    ["Deposit & proof approval",
+      <>{SHOP.spelling} A written deposit rule is not posted yet — message us to confirm what is due and when for your piece before production starts.</>],
     ["Refunds, remakes & problems",
       p?.refund
         ? <span className="whitespace-pre-wrap">{p.refund}</span>

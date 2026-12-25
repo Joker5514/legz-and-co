@@ -61,6 +61,7 @@ export default function Home() {
         </div>
       </nav>
 
+      <main>
       {/* Hero Section — premium black/gold, Anatomy of a Tee */}
       <section className="premium-hero sparkle-field border-b border-gold/20">
         <div className="container mx-auto px-4 py-20 md:py-28 text-center">
@@ -188,6 +189,8 @@ export default function Home() {
         </div>
       </section>
 
+      </main>
+
       {/* Footer */}
       <footer className="border-t border-gold/20 py-10 bg-black/40">
         <div className="container mx-auto px-4">
@@ -219,8 +222,8 @@ export default function Home() {
             <div>
               <h4 className="font-semibold mb-4">Legal</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="/support" className="hover:text-foreground">Privacy</a></li>
-                <li><a href="/support" className="hover:text-foreground">Terms</a></li>
+                <li><a href="/policies" className="hover:text-foreground">Privacy</a></li>
+                <li><a href="/policies" className="hover:text-foreground">Terms</a></li>
                 <li><a href="/policies" className="hover:text-foreground">Policies</a></li>
               </ul>
             </div>

@@ -98,7 +98,7 @@ export default function ProductDetail() {
       <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
       <span className="sr-only">Loading product…</span></div>;
   } else if (productQ.error && !product) {
-    body = <div className="legz-card mt-8"><ErrorState title="We couldn't load this product"
+    body = <div className="legz-card mt-8"><ErrorState headingLevel={1} title="We couldn't load this product"
       body="Check your connection and try again." onRetry={() => void productQ.refetch()} retrying={productQ.isFetching} /></div>;
   } else if (!product) {
     body = <div className="legz-card mt-8"><EmptyState headingLevel={1} title="Product not found"

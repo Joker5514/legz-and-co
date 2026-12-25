@@ -4,8 +4,7 @@ import { Fragment } from "react";
  * Brand wordmark (Randy, Dec 25 2026): every visible "Legz" (or "LEGZ")
  * renders as Randy's exact LEGZ + crown artwork (Dec 25 2026 upload,
  * checkerboard removed to true transparency;
- * client/public/legz-wordmark.webp, transparent PNG fallback at
- * legz-wordmark.png) — not a look-alike font. The image is decorative;
+ * client/public/legz-wordmark.webp) — not a look-alike font. The image is decorative;
  * the word stays in the DOM as visually-hidden text for screen readers
  * and copy/paste. Plain-text contexts (alt text, SEO title, email
  * subjects) stay plain strings — never wrap those.

@@ -46,14 +46,17 @@ function BlogStateCard({
   icon,
   title,
   body,
+  headingLevel = 2,
 }: {
   icon: typeof PowerOff;
   title: string;
   body: string;
+  headingLevel?: 1 | 2;
 }) {
   return (
     <div className="legz-card mt-8 [&_h2]:text-[var(--gold-300)]">
       <EmptyState
+        headingLevel={headingLevel}
         icon={icon}
         title={title}
         body={body}
@@ -183,6 +186,7 @@ export function BlogPostPage() {
       {q.isError && (
         <div className="legz-card mt-4 [&_h2]:text-[var(--gold-300)]">
           <ErrorState
+            headingLevel={1}
             title="This post couldn't load"
             body="Something went wrong on our side. Try again in a moment."
             onRetry={() => q.refetch()}
@@ -193,6 +197,7 @@ export function BlogPostPage() {
 
       {unavailable && (
         <BlogStateCard
+          headingLevel={1}
           icon={Newspaper}
           title="This post isn't available"
           body={

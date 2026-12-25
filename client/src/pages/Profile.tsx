@@ -21,7 +21,7 @@ export default function Profile() {
 
   if (!loading && !isAuthenticated) {
     return (
-      <div className="min-h-screen bg-background">
+      <main className="min-h-screen bg-background">
         <div className="container mx-auto px-4 py-12 max-w-xl">
           <h1 className="text-4xl font-bold mb-2 text-foreground">My Profile</h1>
           <p className="text-muted-foreground mb-8">
@@ -31,12 +31,12 @@ export default function Profile() {
           </p>
           <SignInCta label="Sign in" />
         </div>
-      </div>
+      </main>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <main className="min-h-screen bg-background">
       <div className="container mx-auto px-4 py-12">
         <h1 className="text-4xl font-bold mb-2 text-foreground">My Profile</h1>
         <p className="text-muted-foreground mb-8">Your account information</p>
@@ -96,6 +96,6 @@ export default function Profile() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

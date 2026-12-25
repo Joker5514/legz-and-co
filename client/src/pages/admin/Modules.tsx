@@ -3,6 +3,8 @@ import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import { OwnerShell } from "@/components/legz/OwnerShell";
 import { ErrorState } from "@/components/legz/ErrorState";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { can } from "@shared/roles";
 
 const MODES = ["OFF", "DRAFT", "AUTO"] as const;
 type Mode = (typeof MODES)[number];
@@ -18,6 +20,13 @@ export default function Modules() {
 }
 
 function ModulesBody() {
+  const { user } = useAuth();
+  const role = (user as any)?.role as string | undefined;
+  // Role matrix (docs/ROLES.md): Owner toggles OFF/DRAFT + blog; AUTO and
+  // credential details are Developer-only. Server enforces; UI must not
+  // offer a button whose only outcome is an error toast.
+  const canAuto = can(role, "modules.auto");
+  const canCredentials = can(role, "modules.credentials");
   const utils = trpc.useUtils();
   const status = trpc.plugins.status.useQuery(undefined, { retry: false });
   const setMode = trpc.plugins.setMode.useMutation({
@@ -48,8 +57,8 @@ function ModulesBody() {
           <section key={p.id} className="legz-card" style={{ padding: 18 }} aria-label={p.label}>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
               <h2 className="legz-display text-lg">{p.label}</h2>
-              <span className={p.effective === "ready" ? "legz-badge--ok" : p.effective === "off" ? "" : "legz-badge--warn"}>
-                {p.effective === "ready" ? "Ready" : p.effective === "off" ? "Off" : "Not configured"}
+              <span className={p.mode === "AUTO" && p.effective === "ready" ? "legz-badge--ok" : p.effective === "off" ? "" : "legz-badge--warn"}>
+                {p.effective === "off" ? "Off" : p.effective === "not_configured" ? "Not plugged in" : p.mode === "AUTO" ? "Live for customers" : "Draft — admin only"}
               </span>
             </div>
             <p className="legz-muted" style={{ marginTop: 6 }}>{p.description}</p>
@@ -58,24 +67,42 @@ function ModulesBody() {
               {" · "}Provider: {p.primaryProvider}
             </p>
             <p style={{ marginTop: 6, fontSize: 14 }}><strong>AUTO scope:</strong> {p.autoScope}</p>
-            {p.requiredEnv.length > 0 && (
+            {canCredentials && p.requiredEnv.length > 0 && (
               <p className="legz-muted" style={{ marginTop: 6, fontSize: 14 }}>
                 Plug in via env: {p.requiredEnv.map((name: string) => (
                   <span key={name}> <code>{name}</code> {p.missingEnv.includes(name) ? "✗ missing" : "✓ set"}</span>
                 ))}
               </p>
             )}
-            <p className="legz-muted" style={{ marginTop: 4, fontSize: 14 }}>{p.credentialGuidance}</p>
+            {(canCredentials || p.id === "blog") && (
+              <p className="legz-muted" style={{ marginTop: 4, fontSize: 14 }}>{p.credentialGuidance}</p>
+            )}
+            {!canCredentials && !p.providerConfigured && (
+              <p className="legz-muted" style={{ marginTop: 4, fontSize: 14 }}>Not plugged in yet — the Developer sets this up in hosting settings. Nothing for you to enter here.</p>
+            )}
             <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }} role="group" aria-label={`Mode for ${p.label}`}>
-              {MODES.map((mode: Mode) => (
-                <button key={mode} type="button" disabled={setMode.isPending || p.mode === mode}
+              {MODES.map((mode: Mode) => {
+                const blockedReason =
+                  mode === "AUTO" && !canAuto ? "Only the Developer login can set AUTO"
+                  : mode !== "OFF" && !p.providerConfigured ? "Not plugged in yet — provider keys must be set in hosting settings first"
+                  : null;
+                return (
+                <button key={mode} type="button" disabled={setMode.isPending || p.mode === mode || !!blockedReason}
+                  title={blockedReason ?? undefined}
                   className={"legz-btn legz-btn--sm min-h-11 " + (p.mode === mode ? "" : "legz-btn--ghost")}
                   aria-pressed={p.mode === mode}
                   onClick={() => setMode.mutate({ id: p.id, mode })}>
                   {mode}
                 </button>
-              ))}
+                );
+              })}
             </div>
+            {!canAuto && p.mode !== "AUTO" && (
+              <p className="legz-muted" style={{ marginTop: 8, fontSize: 14 }}>AUTO (live for customers) is Developer-only — you can use OFF or DRAFT.</p>
+            )}
+            {p.id === "blog" && p.mode === "OFF" && (
+              <p className="legz-muted" style={{ marginTop: 12, fontSize: 14 }}>Switch Blog to DRAFT to write posts. Published posts reach customers only in AUTO.</p>
+            )}
             {p.id === "blog" && p.mode !== "OFF" && <BlogManager />}
           </section>
         ))}
@@ -108,7 +135,7 @@ function BlogManager() {
             <span>{post.title} <span className="legz-muted">({post.status} · /blog/{post.slug})</span></span>
             <span style={{ display: "flex", gap: 6 }}>
               <button type="button" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11" onClick={() => { setEditingId(post.id); setTitle(post.title); setExcerpt(post.excerpt ?? ""); setBody(post.body); setPostStatus(post.status); }}>Edit</button>
-              <button type="button" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11" disabled={del.isPending} onClick={() => del.mutate({ id: post.id })}>Delete</button>
+              <button type="button" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11" disabled={del.isPending} onClick={() => { if (window.confirm(`Delete "${post.title}"? This can't be undone.`)) del.mutate({ id: post.id }); }}>Delete</button>
             </span>
           </li>
         ))}

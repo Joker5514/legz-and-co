@@ -39,7 +39,7 @@ export default function Reviews() {
 
   const summary = data?.summary;
   return (
-    <div className="min-h-screen bg-background p-4 md:p-8 max-w-4xl mx-auto space-y-6">
+    <main className="min-h-screen bg-background p-4 md:p-8 max-w-4xl mx-auto space-y-6">
       <header className="flex items-center gap-4">
         <img src={BRAND.logoDark} alt={BRAND.name} className="h-16 w-auto" />
         <div>
@@ -85,8 +85,8 @@ export default function Reviews() {
           One review per order item. Reviews appear after owner approval.
         </p>
         <div className="flex flex-wrap gap-2">
-          <Input className="w-48" placeholder="Order number" value={orderRef} onChange={(e) => setOrderRef(e.target.value)} />
-          <Input className="w-64" placeholder="Checkout email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Input className="w-48" placeholder="Order number" aria-label="Order number" value={orderRef} onChange={(e) => setOrderRef(e.target.value)} />
+          <Input className="w-64" placeholder="Checkout email" type="email" aria-label="Checkout email" value={email} onChange={(e) => setEmail(e.target.value)} />
           <Button variant="outline" disabled={!orderRef || !email || findItems.isPending}
             onClick={() => findItems.mutate({ orderRef, email })}>Find my order items</Button>
         </div>
@@ -121,6 +121,6 @@ export default function Reviews() {
         {message && <p className="text-sm font-medium">{message}</p>}
         {error && <p className="text-sm text-destructive">{error}</p>}
       </Card>
-    </div>
+    </main>
   );
 }

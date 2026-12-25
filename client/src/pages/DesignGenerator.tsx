@@ -145,7 +145,7 @@ export default function DesignGenerator() {
   };
 
   return (
-    <div className="min-h-screen bg-background py-8">
+    <main className="min-h-screen bg-background py-8">
       <div className="container mx-auto">
         <div className="max-w-6xl mx-auto">
           {/* Header */}
@@ -427,6 +427,6 @@ export default function DesignGenerator() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
