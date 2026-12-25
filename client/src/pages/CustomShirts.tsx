@@ -62,7 +62,7 @@ export default function CustomShirts() {
         {/* Hero */}
         <section className="py-12 text-center sm:py-16">
           <img
-            src="/legz-co-logo-dark.png"
+            src="/legz-co-logo-dark.webp"
             alt="Legz & Co. — Custom Apparel & Design"
             className="mx-auto mb-6 h-24 w-auto max-w-full sm:h-32"
           />

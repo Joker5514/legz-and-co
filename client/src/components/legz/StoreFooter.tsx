@@ -56,7 +56,7 @@ export function StoreFooter() {
           className="inline-flex min-h-11 items-center gap-3"
           aria-label="Legz & Co. home"
         >
-          <img src="/legz-co-logo-dark.png" alt="" className="h-12 w-auto shrink-0" />
+          <img src="/legz-co-logo-dark.webp" alt="" className="h-12 w-auto shrink-0" />
         </Link>
 
         <nav

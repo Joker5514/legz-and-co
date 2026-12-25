@@ -7,11 +7,12 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import { lazy, Suspense } from "react";
 import SignInUnavailableNotice from "./components/SignInUnavailableNotice";
 
-// Eagerly loaded (critical path)
+// Eagerly loaded (critical path — landing page only; every other route
+// is code-split below so first paint doesn't pay for cart/checkout code)
 import Home from "./pages/Home";
-import Products from "./pages/Products";
-import Cart from "./pages/Cart";
-import Checkout from "./pages/Checkout";
+const Products = lazy(() => import("./pages/Products"));
+const Cart = lazy(() => import("./pages/Cart"));
+const Checkout = lazy(() => import("./pages/Checkout"));
 
 // Lazy loaded (non-critical)
 const AIAssistant = lazy(() => import("./pages/AIAssistant"));
@@ -57,9 +58,11 @@ const OwnerProducts = lazy(() => import("./pages/admin/OwnerSimple").then((m) =>
 const OwnerSwitch = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerSwitch })));
 const OwnerMakeSheet = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerMakeSheet })));
 const OwnerAppearance = lazy(() => import("./pages/admin/OwnerAppearance").then((m) => ({ default: m.OwnerAppearance })));
-import ChatWidget from "./components/ChatWidget";
 import { AppearanceProvider } from "./components/legz/AppearanceProvider";
-import DesignChat from "./components/DesignChat";
+// Floating chat pills: lazy so their code stays out of the entry chunk;
+// they render as soon as their small chunks arrive.
+const ChatWidget = lazy(() => import("./components/ChatWidget"));
+const DesignChat = lazy(() => import("./components/DesignChat"));
 
 function Router() {
   return (
@@ -152,8 +155,10 @@ function App() {
           <div style={{ paddingBottom: "calc(5.5rem + env(safe-area-inset-bottom, 0px))" }}>
             <Router />
           </div>
-          <ChatWidget />
-          <DesignChat />
+          <Suspense fallback={null}>
+            <ChatWidget />
+            <DesignChat />
+          </Suspense>
           </AppearanceProvider>
         </TooltipProvider>
       </ThemeProvider>

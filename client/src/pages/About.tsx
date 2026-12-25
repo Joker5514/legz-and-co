@@ -21,8 +21,8 @@ export default function About() {
             <img
               src="/heather-founder-portrait.webp"
               alt="Heather Lee, founder and owner of Legz & Co. Custom Apparel & Design"
-              width={1600}
-              height={2000}
+              width={1000}
+              height={1250}
               style={{ width: "100%", height: "auto", borderRadius: 12, border: "2px solid var(--gold, #d4af37)" }}
             />
             <figcaption className="legz-muted" style={{ fontSize: 14, marginTop: 8, textAlign: "center" }}>

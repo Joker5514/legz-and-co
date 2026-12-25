@@ -11,8 +11,8 @@ GitHub repository.
 1. **Code** — this repo (`Joker5514/vibe`, branch `legz-and-co-website`,
    PR #2). Transfer the GitHub repo, fork it, or clone it into the new
    account. Merge to `main` only on the owner's word.
-2. **Brand assets** — `client/public/legz-co-logo-dark.png` and
-   `client/public/legz-co-logo-light.png`, brand config in `shared/brand.ts`.
+2. **Brand assets** — `client/public/legz-co-logo-dark.webp` and
+   `client/public/legz-co-logo-light.webp`, brand config in `shared/brand.ts`.
 3. **Database** — MySQL. On the new host, create an **empty** database and
    run `pnpm db:migrate` first (one journaled baseline that creates every
    table; see `docs/database.md`). Then export only the **data** from the
