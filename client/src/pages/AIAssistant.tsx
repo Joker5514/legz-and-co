@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Loader2, Send, MessageCircle, Sparkles } from "lucide-react";
 import { trpc } from "@/lib/trpc";
-import { Streamdown } from "streamdown";
+import { AssistantMarkdown } from "@/components/AssistantMarkdown";
 import { GoldLegzText } from "@/components/legz/BrandName";
 
 interface Message {
@@ -197,7 +197,7 @@ export default function AIAssistant() {
                         }`}
                       >
                         {msg.role === "assistant" ? (
-                          <Streamdown>{msg.content}</Streamdown>
+                          <AssistantMarkdown>{msg.content}</AssistantMarkdown>
                         ) : (
                           <p className="text-sm">{msg.content}</p>
                         )}
