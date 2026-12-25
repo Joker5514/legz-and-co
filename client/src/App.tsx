@@ -29,6 +29,10 @@ const ReferralPage = lazy(() => import("./pages/ReferralPage"));
 const ReferralDashboard = lazy(() => import("./pages/ReferralDashboard"));
 const SpinnerWheelPage = lazy(() => import("./pages/SpinnerWheelPage"));
 const SupportCenter = lazy(() => import("./pages/SupportCenter"));
+const Help = lazy(() => import("./pages/Help"));
+const Faq = lazy(() => import("./pages/Faq"));
+const Contact = lazy(() => import("./pages/Contact"));
+const Policies = lazy(() => import("./pages/Policies"));
 const CustomerDashboard = lazy(() => import("./pages/CustomerDashboard"));
 const TrackOrder = lazy(() => import("./pages/TrackOrder"));
 
@@ -74,8 +78,10 @@ function Router() {
         <Route path={"/dashboard"} component={CustomerDashboard} />
         <Route path={"/wishlist"} component={Wishlist} />
         <Route path={"/support"} component={SupportCenter} />
-        <Route path={"/help"} component={SupportCenter} />
-        <Route path={"/contact"} component={SupportCenter} />
+        <Route path={"/help"} component={Help} />
+        <Route path={"/faq"} component={Faq} />
+        <Route path={"/contact"} component={Contact} />
+        <Route path={"/policies"} component={Policies} />
         <Route path={"/reviews"} component={Reviews} />
         <Route path={"/blog/:slug"} component={BlogPostPage} />
         <Route path={"/blog"} component={BlogList} />
