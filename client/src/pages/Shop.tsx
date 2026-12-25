@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2, Heart, Shirt, Sparkles, UserRound } from "luc
 import { trpc } from "@/lib/trpc";
 import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { LegzWordmark } from "@/components/legz/BrandName";
 import { productCategories, type ShopProduct } from "./storefront";
 
 /** Legz gold for page headings (brand direction, Dec 25 2026). */
@@ -58,7 +59,7 @@ export function ShopLanding({ products, catalogState }: ShopLandingProps) {
     <main className="mx-auto w-full max-w-[1080px] px-4 pb-16 pt-10 sm:px-10">
       <header className="max-w-[720px]">
         <p className="legz-eyebrow">Custom Apparel &amp; Design</p>
-        <h1 className="legz-h1 mt-3" style={gold}>Shop <span className="legz-gold-word">Legz</span> &amp; Co.</h1>
+        <h1 className="legz-h1 mt-3" style={gold}>Shop <LegzWordmark /> &amp; Co.</h1>
         <p className="legz-muted mt-4 text-base leading-relaxed sm:text-lg">
           Made-to-order pieces with handmade care — from personalized crewnecks
           to custom designs confirmed detail by detail before production.
@@ -178,7 +179,7 @@ export function ShopLanding({ products, catalogState }: ShopLandingProps) {
           <UserRound className="h-6 w-6" style={gold} aria-hidden="true" />
           <h2 id="shop-owner" className="legz-h3" style={gold}>Meet the owner</h2>
           <p className="legz-muted leading-relaxed">
-            Legz &amp; Co. is owner-led by founder Heather Lee, whose
+            <LegzWordmark /> &amp; Co. is owner-led by founder Heather Lee, whose
             background spans more than ten years of customer service and
             detailed operations — plus hands-on trade work that demands
             accuracy and inspection. Customers are treated like people, not

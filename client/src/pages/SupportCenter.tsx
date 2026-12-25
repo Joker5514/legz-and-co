@@ -1,3 +1,4 @@
+import { LegzWordmark } from "@/components/legz/BrandName";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { ContactForm } from "@/components/legz/ContactForm";
@@ -46,7 +47,7 @@ export default function SupportCenter() {
       <CutoffBanner />
       <StoreHeader />
       <main className="mx-auto max-w-[880px] px-4 pb-16 pt-8 sm:px-10">
-        <h1 className="legz-h1">Support from <span style={{ color: "#d4af37" }}>Legz</span> &amp; Co.</h1>
+        <h1 className="legz-h1">Support from <LegzWordmark /> &amp; Co.</h1>
         <nav aria-label="Help pages" className="mt-6 flex flex-wrap gap-2">
           {[["/help", "Help"], ["/faq", "FAQ"], ["/contact", "Contact"], ["/policies", "Policies"]].map(([href, label]) => (
             <Link key={href} href={href} className="legz-btn legz-btn--ghost legz-btn--sm min-h-11">{label}</Link>

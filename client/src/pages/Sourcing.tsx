@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { ArrowRight, ClipboardCheck, Eye, MessageSquareHeart, Shirt, UserRound } from "lucide-react";
 import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { LegzWordmark } from "@/components/legz/BrandName";
 import { LEGZ_GOLD } from "./Shop";
 
 const gold = { color: LEGZ_GOLD } as const;
@@ -36,10 +37,10 @@ export function SourcingContent() {
   return (
     <main className="mx-auto w-full max-w-[1080px] px-4 pb-16 pt-10 sm:px-10">
       <header className="max-w-[720px]">
-        <p className="legz-eyebrow"><span className="legz-gold-word">Legz</span> &amp; Co. standards</p>
+        <p className="legz-eyebrow"><LegzWordmark /> &amp; Co. standards</p>
         <h1 className="legz-h1 mt-3" style={gold}>Our Sourcing</h1>
         <p className="legz-muted mt-4 text-base leading-relaxed sm:text-lg">
-          Legz &amp; Co. is a small, owner-led custom apparel shop. Our
+          <LegzWordmark /> &amp; Co. is a small, owner-led custom apparel shop. Our
           standard is simple: personal service, precise details, and pride in
           the finished work. This page explains how we choose, check, and
           stand behind every piece — without dressing it up in claims we
@@ -112,7 +113,7 @@ export function SourcingContent() {
           <h2 className="legz-h3" style={gold}>Questions before you order?</h2>
           <p className="legz-muted leading-relaxed">
             Questions about sizing, personalization, or a custom idea? Message
-            Legz &amp; Co. before ordering and we will help you choose the
+            <LegzWordmark /> &amp; Co. before ordering and we will help you choose the
             right option. Please double-check spelling, sizes, and colors
             when confirming your order — custom pieces are made especially
             for you.

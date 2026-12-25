@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { ChevronDown, Clock, MapPin, Truck, Zap } from "lucide-react";
 import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { LegzWordmark } from "@/components/legz/BrandName";
 
 /**
  * Shared shell + verified shop facts for the Help / FAQ / Contact / Policies
@@ -14,10 +15,8 @@ import { StoreHeader } from "@/components/legz/StoreHeader";
  * placeholder, and no personal phone or email appears anywhere.
  */
 
-/** The word Legz in brand gold, for headings on these pages. */
-export function LegzGold() {
-  return <span className="legz-gold-word">Legz</span>;
-}
+/** The exact logo LEGZ crop, for headings on these pages. */
+export const LegzGold = LegzWordmark;
 
 export const SHOP = {
   town: "Theodore, Alabama",
@@ -69,7 +68,7 @@ export function HelpShell({ eyebrow, title, intro, children }: {
       </main>
       <footer className="border-t" style={{ borderColor: "var(--line-700)" }}>
         <div className="mx-auto flex w-full max-w-[960px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-6 sm:px-10">
-          <span className="legz-display" style={{ color: "#d4af37" }}>Legz &amp; Co.</span>
+          <span className="legz-display" style={{ color: "#d4af37" }}><LegzWordmark /> &amp; Co.</span>
           <span className="legz-faint text-sm">Custom Apparel &amp; Design · {SHOP.town}</span>
           <nav aria-label="Footer" className="flex flex-wrap gap-x-5">
             {[["/products", "Shop"], ["/track", "Track order"], ["/help", "Help"], ["/contact", "Contact"], ["/policies", "Policies"]].map(([href, label]) => (

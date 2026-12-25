@@ -1,4 +1,5 @@
 import { Link } from "wouter";
+import { BrandName, GoldLegzText } from "./BrandName";
 
 /**
  * Storefront footer with the subpage link map.
@@ -57,7 +58,7 @@ export function StoreFooter() {
         >
           <img src="/legz-co-logo-dark.png" alt="" className="h-10 w-auto shrink-0" />
           <span className="legz-display text-lg" style={{ color: "var(--gold-300)" }}>
-            Legz &amp; Co.
+            <BrandName />
           </span>
         </Link>
 
@@ -67,7 +68,7 @@ export function StoreFooter() {
         >
           {FOOTER_LINK_GROUPS.map((group) => (
             <div key={group.heading} className="min-w-0">
-              <h2 className="legz-eyebrow">{group.heading}</h2>
+              <h2 className="legz-eyebrow"><GoldLegzText text={group.heading} /></h2>
               <ul className="mt-2">
                 {group.links.map((link) => (
                   <li key={link.href}>
@@ -88,7 +89,7 @@ export function StoreFooter() {
           className="mt-8 border-t pt-6 text-sm legz-faint"
           style={{ borderColor: "var(--line-700)" }}
         >
-          <p>&copy; {new Date().getFullYear()} Legz &amp; Co. All rights reserved.</p>
+          <p>&copy; {new Date().getFullYear()} <BrandName /> All rights reserved.</p>
         </div>
       </div>
     </footer>

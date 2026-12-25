@@ -121,6 +121,7 @@ describe("gold Legz wordmark", () => {
   it("BrandName renders gold Legz", () => {
     const html = renderToStaticMarkup(<BrandName />);
     expect(text(html)).toBe("Legz &amp; Co.");
-    expect(html).toContain('class="legz-gold-word">Legz</span>');
+    expect(html).toContain('class="legz-gold-word"');
+    expect(html).toContain('src="/legz-wordmark.webp"');
   });
 });
