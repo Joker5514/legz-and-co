@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Link, useRoute } from "wouter";
 import { ArrowLeft, ArrowRight, Newspaper, PowerOff } from "lucide-react";
 import { trpc } from "@/lib/trpc";
@@ -6,6 +7,7 @@ import { StoreFooter } from "@/components/legz/StoreFooter";
 import { EmptyState } from "@/components/legz/EmptyState";
 import { ErrorState } from "@/components/legz/ErrorState";
 import { LegzWordmark } from "@/components/legz/BrandName";
+import { applyPageMeta, blogPostPageMeta, unavailablePageMeta } from "@/lib/pageMeta";
 
 /**
  * Blog module customer surface. Posts render only when the blog module is
@@ -77,6 +79,12 @@ function BlogStateCard({
 
 export function BlogList() {
   const q = trpc.plugins.blog.list.useQuery(undefined, { retry: false });
+  // A switched-off blog is a placeholder, not a landing page: noindex it.
+  useEffect(() => {
+    if (q.data && !q.data.visible) {
+      applyPageMeta(document, "/blog", window.location.origin, unavailablePageMeta("/blog"));
+    }
+  }, [q.data]);
   const posts = (q.data?.posts ?? []) as BlogPostSummary[];
   return (
     <BlogShell>
@@ -166,6 +174,15 @@ export function BlogPostPage() {
     | null
     | undefined;
   const unavailable = !!q.data && (!q.data.visible || !post);
+  // Dynamic article meta from the real post; unavailable posts noindex.
+  useEffect(() => {
+    const path = `/blog/${params?.slug ?? ""}`;
+    if (post && q.data?.visible) {
+      applyPageMeta(document, path, window.location.origin, blogPostPageMeta(post));
+    } else if (unavailable) {
+      applyPageMeta(document, path, window.location.origin, unavailablePageMeta(path));
+    }
+  }, [post, q.data?.visible, unavailable, params?.slug]);
   return (
     <BlogShell>
       <Link

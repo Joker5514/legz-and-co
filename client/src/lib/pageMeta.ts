@@ -16,6 +16,13 @@ export type PageMeta = {
   /** Path used for the canonical URL (defaults to the visited path). */
   canonicalPath?: string;
   noindex?: boolean;
+  /** Open Graph type; dynamic product/blog pages override the default. */
+  ogType?: "website" | "product" | "article";
+  /** Absolute or root-relative image for og:image (validated on resolve). */
+  imageUrl?: string | null;
+  imageAlt?: string;
+  /** ISO timestamp, emitted as article:published_time for blog posts. */
+  publishedAt?: string | null;
 };
 
 const BRAND = "Legz & Co.";
@@ -160,20 +167,103 @@ export function metaForPath(path: string): PageMeta {
   return PAGE_META["/404"];
 }
 
+/** Collapse whitespace/markup to plain text suitable for a meta description. */
+export function cleanMetaText(value: string | null | undefined): string {
+  return String(value ?? "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[#>*_`~]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Truncate at a word boundary so search snippets don't end mid-word. */
+export function truncateMetaText(value: string, max = 160): string {
+  const clean = cleanMetaText(value);
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max - 1);
+  const boundary = cut.lastIndexOf(" ");
+  return (boundary > max * 0.6 ? cut.slice(0, boundary) : cut).trimEnd() + "…";
+}
+
+/**
+ * Dynamic metadata for one product. Only active products are indexable:
+ * an inactive/archived product reachable by direct link must not be
+ * indexed or shared as if it were for sale.
+ */
+export function productPageMeta(product: {
+  name?: string | null;
+  description?: string | null;
+  category?: string | null;
+  imageUrl?: string | null;
+  status?: string | null;
+}): PageMeta {
+  const name = cleanMetaText(product.name) || "Product";
+  const description = truncateMetaText(
+    product.description ||
+      `${name}${product.category ? ` (${cleanMetaText(product.category)})` : ""} — made to order by ${BRAND} Choose your size and color and make it yours.`,
+  );
+  return {
+    title: `${name} | ${BRAND}`,
+    description,
+    ogType: "product",
+    imageUrl: product.imageUrl ?? null,
+    imageAlt: name,
+    noindex: !!product.status && product.status !== "active",
+  };
+}
+
+/** Dynamic metadata for one published blog post (article OG type). */
+export function blogPostPageMeta(post: {
+  title?: string | null;
+  excerpt?: string | null;
+  body?: string | null;
+  publishedAt?: string | Date | null;
+}): PageMeta {
+  const title = cleanMetaText(post.title) || "Blog Post";
+  const published = post.publishedAt ? new Date(post.publishedAt) : null;
+  return {
+    title: `${title} | ${BRAND}`,
+    description: truncateMetaText(
+      post.excerpt || post.body || "News and notes from the Legz & Co. shop.",
+    ),
+    ogType: "article",
+    publishedAt:
+      published && !Number.isNaN(published.getTime()) ? published.toISOString() : null,
+  };
+}
+
+/**
+ * Metadata for a dynamic page whose content turned out not to be public
+ * (blog switched off, post unpublished, product missing): keep the route's
+ * title but force noindex so thin/unavailable states stay out of the index.
+ */
+export function unavailablePageMeta(path: string): PageMeta {
+  return { ...metaForPath(path), ogType: "website", imageUrl: null, publishedAt: null, noindex: true };
+}
+
 export type ResolvedMeta = PageMeta & {
   canonicalUrl: string;
   ogImageUrl: string;
   robots: string;
 };
 
-export function resolveMeta(path: string, origin: string): ResolvedMeta {
-  const meta = metaForPath(path);
+/** Only http(s) absolute or root-relative images may become og:image. */
+function resolveOgImage(imageUrl: string | null | undefined, base: string): string {
+  const raw = String(imageUrl ?? "").trim();
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(raw)) return raw;
+  if (/^\/(?!\/)[^\s"'<>]*$/.test(raw)) return base + raw;
+  return base + OG_IMAGE_PATH;
+}
+
+export function resolveMeta(path: string, origin: string, override?: PageMeta): ResolvedMeta {
+  const meta = override ?? metaForPath(path);
   const canonicalPath = meta.canonicalPath ?? normalizePath(path);
   const base = origin.replace(/\/+$/, "");
   return {
     ...meta,
     canonicalUrl: base + canonicalPath,
-    ogImageUrl: base + OG_IMAGE_PATH,
+    ogImageUrl: resolveOgImage(meta.imageUrl, base),
     robots: meta.noindex ? "noindex, nofollow" : "index, follow",
   };
 }
@@ -187,9 +277,19 @@ function upsertMeta(doc: Document, selector: string, create: () => HTMLMetaEleme
   el.setAttribute("content", content);
 }
 
-/** Apply the resolved metadata to a document (the live one in the browser). */
-export function applyPageMeta(doc: Document, path: string, origin: string): ResolvedMeta {
-  const meta = resolveMeta(path, origin);
+/**
+ * Apply the resolved metadata to a document (the live one in the browser).
+ * Dynamic pages pass an override (productPageMeta/blogPostPageMeta/
+ * unavailablePageMeta) once their data loads; route changes re-apply the
+ * static meta first, so no stale product/article tags survive navigation.
+ */
+export function applyPageMeta(
+  doc: Document,
+  path: string,
+  origin: string,
+  override?: PageMeta,
+): ResolvedMeta {
+  const meta = resolveMeta(path, origin, override);
   doc.title = meta.title;
   const byName = (name: string) => () => {
     const el = doc.createElement("meta");
@@ -205,16 +305,28 @@ export function applyPageMeta(doc: Document, path: string, origin: string): Reso
   upsertMeta(doc, 'meta[name="robots"]', byName("robots"), meta.robots);
   upsertMeta(doc, 'meta[property="og:title"]', byProperty("og:title"), meta.title);
   upsertMeta(doc, 'meta[property="og:description"]', byProperty("og:description"), meta.description);
-  upsertMeta(doc, 'meta[property="og:type"]', byProperty("og:type"), "website");
+  upsertMeta(doc, 'meta[property="og:type"]', byProperty("og:type"), meta.ogType ?? "website");
   upsertMeta(doc, 'meta[property="og:site_name"]', byProperty("og:site_name"), BRAND);
   upsertMeta(doc, 'meta[property="og:url"]', byProperty("og:url"), meta.canonicalUrl);
   upsertMeta(doc, 'meta[property="og:image"]', byProperty("og:image"), meta.ogImageUrl);
-  upsertMeta(doc, 'meta[property="og:image:alt"]', byProperty("og:image:alt"), OG_IMAGE_ALT);
+  upsertMeta(doc, 'meta[property="og:image:alt"]', byProperty("og:image:alt"), meta.imageAlt || OG_IMAGE_ALT);
+  // article:published_time belongs only to blog posts; remove it elsewhere
+  // so navigating post -> shop never leaves a stale article tag behind.
+  if (meta.ogType === "article" && meta.publishedAt) {
+    upsertMeta(
+      doc,
+      'meta[property="article:published_time"]',
+      byProperty("article:published_time"),
+      meta.publishedAt,
+    );
+  } else {
+    doc.head.querySelector('meta[property="article:published_time"]')?.remove();
+  }
   upsertMeta(doc, 'meta[name="twitter:card"]', byName("twitter:card"), "summary_large_image");
   upsertMeta(doc, 'meta[name="twitter:title"]', byName("twitter:title"), meta.title);
   upsertMeta(doc, 'meta[name="twitter:description"]', byName("twitter:description"), meta.description);
   upsertMeta(doc, 'meta[name="twitter:image"]', byName("twitter:image"), meta.ogImageUrl);
-  upsertMeta(doc, 'meta[name="twitter:image:alt"]', byName("twitter:image:alt"), OG_IMAGE_ALT);
+  upsertMeta(doc, 'meta[name="twitter:image:alt"]', byName("twitter:image:alt"), meta.imageAlt || OG_IMAGE_ALT);
 
   let canonical = doc.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
   if (!canonical) {

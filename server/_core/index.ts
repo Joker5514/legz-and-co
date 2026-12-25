@@ -12,6 +12,7 @@ import { serveStatic, setupVite } from "./vite";
 import { csrfGuard, securityHeaders } from "./security";
 import { validateProductionEnv } from "../envValidation";
 import { validateSquareConfig } from "../pricing";
+import { registerSeoRoutes } from "../seo";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -67,6 +68,9 @@ async function startServer() {
     }
     res.status(db === "unreachable" ? 503 : 200).json({ ok: db !== "unreachable", db });
   });
+  // robots.txt / sitemap.xml (public routes only) — before the SPA
+  // fallback, which would otherwise answer them with index.html.
+  registerSeoRoutes(app);
   const server = createServer(app);
   // Square webhook MUST be registered before the JSON parser (raw body
   // needed for HMAC signature verification).
