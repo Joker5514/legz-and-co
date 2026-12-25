@@ -4,6 +4,7 @@ import { trpc } from "@/lib/trpc";
 import { OwnerShell } from "@/components/legz/OwnerShell";
 import { SeasonalOverlay } from "@/components/legz/AppearanceProvider";
 import { BrandName } from "@/components/legz/BrandName";
+import { ErrorState } from "@/components/legz/ErrorState";
 import {
   DEFAULT_APPEARANCE,
   FONT_PAIRINGS,
@@ -73,6 +74,7 @@ function OwnerAppearanceBody() {
   };
 
   const resetToBrand = async () => {
+    if (!window.confirm("Reset to the brand look? Your fonts, colours and overlay choices will be replaced.")) return;
     try {
       const saved = await reset.mutateAsync();
       setDraft(saved as AppearanceSettings);
@@ -98,6 +100,17 @@ function OwnerAppearanceBody() {
 
       {query.isLoading ? (
         <div className="legz-skel h-40" aria-busy="true" aria-label="Loading store look" />
+      ) : query.isError ? (
+        // Never edit/save over a look we couldn't load — that would silently
+        // overwrite the saved settings with defaults.
+        <div className="legz-card">
+          <ErrorState
+            title="Couldn't load your store look"
+            body="Your saved look is unchanged. Try again before editing."
+            onRetry={() => void query.refetch()}
+            retrying={query.isFetching}
+          />
+        </div>
       ) : (
         <>
           <section className="legz-card" aria-labelledby="look-fonts">
