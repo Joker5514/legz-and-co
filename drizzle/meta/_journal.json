@@ -29,6 +29,13 @@
       "when": 1798045835778,
       "tag": "0003_backend_integration",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1798192966929,
+      "tag": "0004_blog_module",
+      "breakpoints": true
     }
   ]
 }

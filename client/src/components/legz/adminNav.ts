@@ -1,4 +1,4 @@
-import { Boxes, Diamond, Flag, Home, Inbox, LayoutDashboard, Megaphone, Palette, Power, ScrollText, Settings2, Shirt, Store, Truck, Users, type LucideIcon } from "lucide-react";
+import { Blocks, Boxes, Diamond, Flag, Home, Inbox, LayoutDashboard, Megaphone, Palette, Power, ScrollText, Settings2, Shirt, Store, Truck, Users, type LucideIcon } from "lucide-react";
 
 export type BadgeKey = "orders" | "inbox" | "escalations" | "social";
 export type NavCounts = Partial<Record<BadgeKey, number>>;
@@ -37,6 +37,7 @@ export const TECH_NAV: AdminNavItem[] = [
   { key: "social", label: "Social", href: COMMAND_CENTER + "#social", icon: Megaphone, badge: "social" },
   { key: "modes", label: "Settings & modes", href: COMMAND_CENTER + "#modes", icon: Settings2 },
   { key: "kill", label: "Kill switches", href: "/admin/kill-switches", icon: Power },
+  { key: "modules", label: "Modules & plug-ins", href: "/admin/modules", icon: Blocks },
 ];
 
 export const MORE_NAV: AdminNavItem[] = [

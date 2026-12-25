@@ -25,9 +25,11 @@ describe("plugin registry defaults and gates", () => {
   it("defaults every plugin OFF (fail-closed)", () => {
     for (const id of PLUGIN_IDS) expect(DEFAULT_PLUGIN_MODES[id]).toBe("OFF");
     const status = buildPluginStatus(DEFAULT_PLUGIN_MODES, emptyEnv);
-    expect(status).toHaveLength(5);
+    expect(status).toHaveLength(6);
     expect(status.every((p) => p.mode === "OFF" && p.effective === "off")).toBe(true);
-    expect(status.every((p) => p.providerConfigured === false)).toBe(true);
+    // Blog is internal (no provider env); every provider module is unconfigured.
+    expect(status.filter((p) => p.id !== "blog").every((p) => p.providerConfigured === false)).toBe(true);
+    expect(status.find((p) => p.id === "blog")!.providerConfigured).toBe(true);
   });
 
   it("corrupt or partial persisted settings collapse to OFF", () => {
@@ -190,5 +192,40 @@ describe("design studio spelling QA gate", () => {
         preview: { ...goodPreview, spellingReadback: "LEGS & CO. MOBILE AL" },
       }),
     ).toThrow(/spelling QA gate/);
+  });
+});
+
+describe("module registry manifest + blog gating", () => {
+  it("every module carries a manifest; admin-only modules have no customer surface", async () => {
+    const { PLUGIN_DEFINITIONS } = await import("@shared/plugins");
+    for (const def of Object.values(PLUGIN_DEFINITIONS)) {
+      expect(def.description.length).toBeGreaterThan(10);
+      expect(def.credentialGuidance.length).toBeGreaterThan(10);
+    }
+    expect(PLUGIN_DEFINITIONS.ai_calls.customerSurface).toBeNull();
+    expect(PLUGIN_DEFINITIONS.outreach_social_ads.customerSurface).toBeNull();
+    expect(PLUGIN_DEFINITIONS.customer_service.customerSurface).toBeNull();
+    expect(PLUGIN_DEFINITIONS.blog.customerSurface).toBe("/blog");
+  });
+
+  it("customer surfaces visible only in AUTO+configured", async () => {
+    const { publicModuleVisibility } = await import("./plugins/registry");
+    const off = publicModuleVisibility(DEFAULT_PLUGIN_MODES, emptyEnv);
+    expect(off.every((m) => !m.visible)).toBe(true);
+    const draft = publicModuleVisibility({ ...DEFAULT_PLUGIN_MODES, blog: "DRAFT" }, emptyEnv);
+    expect(draft.find((m) => m.id === "blog")!.visible).toBe(false);
+    const auto = publicModuleVisibility({ ...DEFAULT_PLUGIN_MODES, blog: "AUTO", design_studio: "AUTO" }, emptyEnv);
+    expect(auto.find((m) => m.id === "blog")!.visible).toBe(true);
+    expect(auto.find((m) => m.id === "design_studio")!.visible).toBe(false); // unconfigured
+  });
+
+  it("blog can leave OFF without credentials; slugify is stable", async () => {
+    expect(validateModeChange("blog", "AUTO", emptyEnv).mode).toBe("AUTO");
+    const { slugify, blogPublicVisible } = await import("./plugins/blog");
+    expect(slugify("Hello, Legz & Co!")).toBe("hello-legz-co");
+    expect(slugify("!!!")).toBe("post");
+    expect(blogPublicVisible("AUTO")).toBe(true);
+    expect(blogPublicVisible("DRAFT")).toBe(false);
+    expect(blogPublicVisible("OFF")).toBe(false);
   });
 });
