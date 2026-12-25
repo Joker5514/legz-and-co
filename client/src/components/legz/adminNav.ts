@@ -26,6 +26,8 @@ export const OWNER_NAV: AdminNavItem[] = [
   { key: "products", label: "Products & prices", short: "Products", href: "/owner/products", icon: Shirt, tab: true },
   { key: "switch", label: "Switch my store", short: "Switch", href: "/owner/switch", icon: Store, tab: true },
   { key: "appearance", label: "Store look", short: "Look", href: "/owner/appearance", icon: Palette },
+  // Owner runs modules OFF/DRAFT + blog (docs/ROLES.md); AUTO + credentials stay Developer-only, enforced server-side.
+  { key: "modules", label: "Modules & plug-ins", href: "/admin/modules", icon: Blocks },
   { key: "inbox", label: "Messages", href: COMMAND_CENTER + "#inbox", icon: Inbox, badge: "inbox" },
 ];
 
@@ -37,7 +39,6 @@ export const TECH_NAV: AdminNavItem[] = [
   { key: "social", label: "Social", href: COMMAND_CENTER + "#social", icon: Megaphone, badge: "social" },
   { key: "modes", label: "Settings & modes", href: COMMAND_CENTER + "#modes", icon: Settings2 },
   { key: "kill", label: "Kill switches", href: "/admin/kill-switches", icon: Power },
-  { key: "modules", label: "Modules & plug-ins", href: "/admin/modules", icon: Blocks },
 ];
 
 export const MORE_NAV: AdminNavItem[] = [

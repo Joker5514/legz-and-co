@@ -17,7 +17,7 @@ import {
   buildSaveDesignToCart,
   type DesignPreviewResult,
 } from "@shared/plugins";
-import { getPluginModes, getPluginStatus, publicModuleVisibility, setPluginMode } from "../plugins/registry";
+import { getPluginModes, getPluginStatus, publicModuleVisibility, redactPluginStatusForRole, setPluginMode } from "../plugins/registry";
 import { createPost, deletePost, getPublicPost, listAdminPosts, listPublicPosts, updatePost } from "../plugins/blog";
 import {
   createAiCallsStub,
@@ -49,8 +49,8 @@ const designPreviewSchema = z.object({
 
 export const pluginsRouter = router({
   /** Admin-only health/status. Presence booleans only, never secret values. */
-  status: adminProcedure.query(async () => ({
-    plugins: await getPluginStatus(),
+  status: adminProcedure.query(async ({ ctx }) => ({
+    plugins: redactPluginStatusForRole(await getPluginStatus(), ctx.user.role),
     coreRunsWithPluginsOff: true,
   })),
 
@@ -84,8 +84,8 @@ export const pluginsRouter = router({
   setMode: adminProcedure
     .input(z.object({ id: z.enum(PLUGIN_IDS), mode: z.enum(PLUGIN_MODES) }))
     .mutation(async ({ ctx, input }) => {
-      if (input.mode === "AUTO" && ctx.user.role !== "super_admin") throw new Error("Only the Developer login can set a module to AUTO. Owner can use OFF or DRAFT.");
-      return { plugins: await setPluginMode(input.id, input.mode) };
+      if (input.mode === "AUTO" && ctx.user.role !== "super_admin") throw new TRPCError({ code: "FORBIDDEN", message: "Only the Developer login can set a module to AUTO. Owner can use OFF or DRAFT." });
+      return { plugins: redactPluginStatusForRole(await setPluginMode(input.id, input.mode), ctx.user.role) };
     }),
 
   customerService: router({

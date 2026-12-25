@@ -11,9 +11,11 @@ const text = (html: string) => html.replace(/<[^>]+>/g, "");
 
 describe("admin nav", () => {
   it("has plain-English simple nav for Heather, tech nav separate for Randy", () => {
-    expect(OWNER_NAV.map((i) => i.label)).toEqual(["Your store", "Orders", "Products & prices", "Switch my store", "Store look", "Messages"]);
+    expect(OWNER_NAV.map((i) => i.label)).toEqual(["Your store", "Orders", "Products & prices", "Switch my store", "Store look", "Modules & plug-ins", "Messages"]);
     expect(OWNER_NAV.filter((i) => i.tab).length).toBe(4); // + "More" = 5 tabs
-    expect(TECH_NAV.map((i) => i.key)).toEqual(["command", "escalations", "social", "modes", "kill", "modules"]);
+    expect(TECH_NAV.map((i) => i.key)).toEqual(["command", "escalations", "social", "modes", "kill"]);
+    // Modules/blog are owner work (OFF/DRAFT); exactly one nav entry, no Developer duplicate.
+    expect([...OWNER_NAV, ...TECH_NAV].filter((i) => i.href === "/admin/modules").length).toBe(1);
     expect(MORE_NAV.filter((i) => i.demo)).toEqual([]);
   });
   it("marks exactly one item active, hash sections included", () => {
@@ -23,6 +25,7 @@ describe("admin nav", () => {
     expect(active("/admin/command-center", "#decisions")).toEqual(["command"]);
     expect(active("/admin/orders")).toEqual(["orders"]);
     expect(active("/admin/kill-switches")).toEqual(["kill"]);
+    expect(active("/admin/modules")).toEqual(["modules"]);
     expect(active("/products")).toEqual([]);
   });
   it("splits hrefs", () => {

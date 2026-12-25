@@ -45,8 +45,21 @@ describe("server-side enforcement", () => {
   });
   it("owner cannot set module AUTO or flip payments kill switch", async () => {
     const owner = appRouter.createCaller(ctx("management_admin"));
-    await expect(owner.plugins.setMode({ id: "customer_service", mode: "AUTO" })).rejects.toThrow(/Developer/);
+    await expect(owner.plugins.setMode({ id: "customer_service", mode: "AUTO" })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(owner.ops.updateSettings({ paymentsKillSwitch: true })).rejects.toThrow(/Developer/);
+  });
+  it("owner plugin status hides credential env names; developer sees them", async () => {
+    const ownerStatus = await appRouter.createCaller(ctx("management_admin")).plugins.status();
+    const design = ownerStatus.plugins.find((p) => p.id === "design_studio")!;
+    expect(design.requiredEnv).toEqual([]);
+    expect(design.missingEnv).toEqual([]);
+    expect(JSON.stringify(ownerStatus)).not.toContain("IDEOGRAM_API_KEY");
+    expect(JSON.stringify(ownerStatus)).not.toContain("RETELL_API_KEY");
+    // Owner still sees mode/configured state and blog guidance.
+    expect(design.providerConfigured).toBe(false);
+    expect(ownerStatus.plugins.find((p) => p.id === "blog")!.credentialGuidance).toMatch(/No credentials/);
+    const devStatus = await appRouter.createCaller(ctx("super_admin")).plugins.status();
+    expect(devStatus.plugins.find((p) => p.id === "design_studio")!.requiredEnv).toContain("IDEOGRAM_API_KEY");
   });
   it("customer and guest get no admin procedures", async () => {
     await expect(appRouter.createCaller(ctx("user")).owner.summary()).rejects.toMatchObject({ code: "FORBIDDEN" });

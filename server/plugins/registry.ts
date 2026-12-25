@@ -132,6 +132,21 @@ export async function getPluginStatus(): Promise<PluginStatus[]> {
   return buildPluginStatus(await getPluginModes());
 }
 
+/**
+ * Credential details are Developer-only (docs/ROLES.md: modules.credentials).
+ * Owner still needs mode + configured/not, so strip env names and setup
+ * guidance for modules that have credentials; internal modules (blog) keep
+ * their plain-English guidance.
+ */
+export function redactPluginStatusForRole(status: PluginStatus[], role: string | null | undefined): PluginStatus[] {
+  if (role === "super_admin") return status;
+  return status.map((p) =>
+    p.requiredEnv.length === 0
+      ? p
+      : { ...p, requiredEnv: [], missingEnv: [], credentialGuidance: "Developer plugs this in through hosting settings." },
+  );
+}
+
 export async function setPluginMode(id: unknown, mode: unknown): Promise<PluginStatus[]> {
   const change = validateModeChange(id, mode);
   const db = await getDb();
