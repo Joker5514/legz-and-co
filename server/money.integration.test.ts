@@ -132,9 +132,35 @@ beforeAll(async () => {
 afterAll(async () => {
   await new Promise((r) => server?.close(r));
 });
+/**
+ * Seed a live publish record. Production fail-closed behavior holds Square
+ * payments unless the store publish state is "live"
+ * (isStoreLiveForPayments); the default record is "draft", so without this
+ * seed every signed webhook is held by the kill-switch path (Dec 24 DB
+ * proof: 14/46 failures, one root cause). Test setup only — production
+ * behavior unchanged.
+ */
+async function setPublishLive() {
+  await db.delete(systemSettings).where(eq(systemSettings.key, "owner_publish_state"));
+  await db.insert(systemSettings).values({
+    key: "owner_publish_state",
+    value: JSON.stringify({
+      version: 1,
+      state: "live",
+      currentVersionId: null,
+      versions: [],
+      updatedAt: "2026-12-23T17:00:00.000Z",
+      updatedByUserId: null,
+      reason: "integration test seed: store published live",
+    }),
+    type: "json",
+  });
+}
+
 beforeEach(async () => {
   await setSettings(null); // defaults: payments live, every channel DRAFT
   await setStoreSettings(CONFIRMED_STORE_SETTINGS);
+  await setPublishLive();
 });
 
 describe("C3: checkout stores the shipping address and clears the cart", () => {
@@ -417,7 +443,18 @@ describe("PR #5 review fixes: webhook retries", () => {
     expect(dead.status).toBe("dead_letter");
     expect(JSON.parse(dead.lastError!)).toMatchObject({ reason: "order_not_found" });
     // Replay while still unreconciled stays dead_letter (never "replayed").
-    const replay1: any = await asOwner().payment.replayHeldEvents({ confirm: true });
+    // The tRPC replay path uses the default fetch, so stub the Square order
+    // lookup to a confirmed-missing 404 — otherwise it calls the real Square
+    // API with the test token and the lookup throws instead of reconciling
+    // as order_not_found. Test-only stub; production fetch unchanged.
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => respond(404, {})) as unknown as typeof fetch;
+    let replay1: any;
+    try {
+      replay1 = await asOwner().payment.replayHeldEvents({ confirm: true });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
     expect(replay1.outcomes.order_not_found).toBeGreaterThanOrEqual(1);
     const [stillDead] = await db.select().from(heldWebhookEvents).where(eq(heldWebhookEvents.eventId, ev.event_id));
     expect(stillDead.status).toBe("dead_letter");
