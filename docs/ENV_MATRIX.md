@@ -1,0 +1,52 @@
+# Environment matrix — Legz & Co
+
+Audited Dec 25, 2026 against actual code usage (`rg` per key across
+`client/src`, `server`, `shared`). 61 keys were in `.env.example`;
+1 dead key removed, 60 remain. Production (`NODE_ENV=production`)
+refuses to start when required-prod keys are missing/invalid or a
+feature group is half-configured (`server/envValidation.ts`); demo/dev
+boot with blanks exactly as before. Startup errors name keys, never values.
+
+## Required in production (core)
+
+| Key | Why |
+|---|---|
+| `DATABASE_URL` | MySQL via Drizzle; must be `mysql://` |
+| `JWT_SECRET` | Session signing; ≥32 random chars, no placeholders |
+| `VITE_APP_ID` | Manus OAuth client id |
+| `OAUTH_SERVER_URL` | Manus OAuth server (https) |
+| `VITE_OAUTH_PORTAL_URL` | Manus sign-in portal (https) |
+| `OWNER_OPEN_ID` | Identifies the owner account (role split) |
+| `PUBLIC_BASE_URL` or `VITE_FRONTEND_URL` | Real site URL for redirects/links (https; one of the two) |
+| `PAYMENT_MODE` | Must be explicit: `demo` (never charges) or `square` |
+| `NODE_ENV` | Set to `production` to arm this validation |
+
+## Required when the feature is on (all-or-nothing groups)
+
+| Feature | Keys |
+|---|---|
+| Square payments (`PAYMENT_MODE=square`, enforced in every env by `validateSquareConfig`) | `SQUARE_ACCESS_TOKEN`, `SQUARE_LOCATION_ID`, `SQUARE_WEBHOOK_SIGNATURE_KEY`, `SQUARE_WEBHOOK_NOTIFICATION_URL` (exact https webhook URL), `SQUARE_ENVIRONMENT` (`sandbox`/`production`) |
+| Square connect/import (owner signs in to Square) | `SQUARE_OAUTH_CLIENT_ID`, `SQUARE_OAUTH_CLIENT_SECRET`, `SQUARE_OAUTH_REDIRECT_URI` (https), `SQUARE_TOKEN_ENCRYPTION_KEY` (32-byte base64/hex, keep stable) |
+| Manus Forge (LLM/image/storage) | `BUILT_IN_FORGE_API_URL`, `BUILT_IN_FORGE_API_KEY` |
+| LLM (OpenAI-compatible; falls back to Forge, then KB) | `LLM_API_KEY` (+ optional `LLM_BASE_URL`, `LLM_MODEL`) |
+| Meta / Instagram | `META_PAGE_ID` + `META_PAGE_ACCESS_TOKEN`; `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `INSTAGRAM_ACCOUNT_ID` for webhooks/IG |
+| WhatsApp | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` |
+| Twilio SMS/calls | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` (+ `OWNER_TRANSFER_NUMBER` for warm transfer) |
+| Email | `RESEND_API_KEY` + `EMAIL_FROM`; `INBOUND_WEBHOOK_SECRET` for inbound |
+| Social publishing | `THREADS_USER_ID`+`THREADS_ACCESS_TOKEN`, `X_ACCESS_TOKEN`, `TIKTOK_ACCESS_TOKEN`, `PINTEREST_ACCESS_TOKEN`+`PINTEREST_BOARD_ID` |
+| Plugins (OFF by default; presence = "configured") | `IDEOGRAM_API_KEY`, `CUSTOMER_SERVICE_PROVIDER_API_KEY`, `SUPPLIER_PROVIDER_API_KEY`, `RETELL_API_KEY`, `OUTREACH_PROVIDER_API_KEY` |
+
+## Optional (safe defaults)
+
+`PORT` (3000), `APP_ORIGINS` (extra CSRF origins), `PAYMENTS_KILL_SWITCH`
+(owner emergency stop), `SQUARE_REDIRECT_URL` (defaults to frontend URL),
+`AI_DAILY_LIMIT_PER_USER` (20), `AI_CHAT_IP_LIMIT` (60),
+`AI_CHAT_DAILY_CAP` (2000), `META_GRAPH_VERSION` (v21.0),
+`TIKTOK_PRIVACY_LEVEL` (SELF_ONLY), `REQUIRE_VITE_ENV` (build-time guard),
+`ENABLE_MOCK_DEMO_ROUTES` (dev only; refused in production).
+
+## Dead — removed
+
+- `RECRAFT_API_KEY` — no code reads it (design plugin requires only
+  `IDEOGRAM_API_KEY` in `shared/plugins.ts`). Re-add when a Recraft
+  adapter actually lands.
