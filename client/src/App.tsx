@@ -49,6 +49,8 @@ const AdminModules = lazy(() => import("./pages/admin/Modules"));
 const BlogList = lazy(() => import("./pages/Blog").then((m) => ({ default: m.BlogList })));
 const BlogPostPage = lazy(() => import("./pages/Blog").then((m) => ({ default: m.BlogPostPage })));
 const Reviews = lazy(() => import("./pages/Reviews"));
+const Shop = lazy(() => import("./pages/Shop"));
+const Sourcing = lazy(() => import("./pages/Sourcing"));
 const OwnerHome = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerHome })));
 const OwnerProducts = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerProducts })));
 const OwnerSwitch = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerSwitch })));
@@ -64,6 +66,8 @@ function Router() {
       <Switch>
         {/* Core storefront */}
         <Route path={"/"} component={Home} />
+        <Route path={"/shop"} component={Shop} />
+        <Route path={"/sourcing"} component={Sourcing} />
         <Route path={"/products"} component={Products} />
         <Route path={"/products/:productId"} component={ProductDetail} />
         <Route path={"/cart"} component={Cart} />

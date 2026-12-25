@@ -37,6 +37,11 @@ export default function Products() {
             Custom apparel, made to order.
             {status.data?.turnaround ? " Turnaround: " + status.data.turnaround + "." : ""}
           </p>
+          <nav className="mt-3 flex flex-wrap gap-x-5 gap-y-1" aria-label="Shop information">
+            <Link href="/shop" className="legz-link inline-flex min-h-11 items-center text-sm font-semibold">Shop home</Link>
+            <Link href="/sourcing" className="legz-link inline-flex min-h-11 items-center text-sm font-semibold">Our sourcing</Link>
+            <Link href="/about" className="legz-link inline-flex min-h-11 items-center text-sm font-semibold">Meet the owner</Link>
+          </nav>
         </header>
 
         <form className="legz-card mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4" role="search"
