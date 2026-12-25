@@ -45,6 +45,28 @@ async function startServer() {
   const app = express();
   app.disable("x-powered-by");
   app.use(securityHeaders());
+  // Plain-HTTP health probe for the host/load balancer (staging + prod).
+  // No auth, no data: liveness plus a best-effort DB ping. 503 when the DB
+  // is configured but unreachable so the host can hold traffic.
+  app.get("/healthz", async (_req, res) => {
+    let db: "ok" | "unconfigured" | "unreachable" = "unconfigured";
+    if (process.env.DATABASE_URL) {
+      try {
+        const { getDb } = await import("../db");
+        const conn = await getDb();
+        if (conn) {
+          const { sql } = await import("drizzle-orm");
+          await conn.execute(sql`SELECT 1`);
+          db = "ok";
+        } else {
+          db = "unreachable";
+        }
+      } catch {
+        db = "unreachable";
+      }
+    }
+    res.status(db === "unreachable" ? 503 : 200).json({ ok: db !== "unreachable", db });
+  });
   const server = createServer(app);
   // Square webhook MUST be registered before the JSON parser (raw body
   // needed for HMAC signature verification).

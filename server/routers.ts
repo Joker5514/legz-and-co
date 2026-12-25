@@ -188,7 +188,14 @@ export const appRouter = router({
           // Unavailable product/variant/personalization: show the cart with
           // the reason and no totals.
           if (e instanceof TRPCError && (e.code === "BAD_REQUEST" || e.code === "PRECONDITION_FAILED")) {
-            return buildCartQuote(items, null, { settings, fulfillmentMethod: method, issue: e.message });
+            const names = new Map<number, string>();
+            for (const i of items) {
+              if (!names.has(i.productId)) {
+                const rows = await getProductById(i.productId).catch(() => []);
+                if (rows[0]?.name) names.set(i.productId, rows[0].name);
+              }
+            }
+            return buildCartQuote(items, null, { settings, fulfillmentMethod: method, issue: e.message, names });
           }
           throw e;
         }
