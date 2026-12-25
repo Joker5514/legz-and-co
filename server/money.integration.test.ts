@@ -608,9 +608,21 @@ describe("PR #5 review fixes: orders, settings, customers", () => {
   it("cancelling an awaiting-payment order deactivates its Square link; failure is recorded, order stays cancelled", async () => {
     const order = await placeOrder();
     await linkToSquare(order.id, "pl-cancel-" + order.id);
-    // Integration env has no Square token, so deactivation must fail closed
-    // into a recorded follow-up without rolling the cancellation back.
-    const res: any = await asOwner().admin.orders.updateStatus({ id: order.id, status: "cancelled" });
+    // Deactivation must fail closed into a recorded follow-up without
+    // rolling the cancellation back. The tRPC paths use the default fetch,
+    // so stub Square to unreachable (503) — otherwise this calls the real
+    // Square API and the outcome depends on sandbox reachability/token.
+    // Test-only stub; production fetch unchanged.
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => respond(503, {})) as unknown as typeof fetch;
+    let res: any, retry: any;
+    try {
+      res = await asOwner().admin.orders.updateStatus({ id: order.id, status: "cancelled" });
+      // Owner retry is available and idempotent.
+      retry = await asOwner().payment.deactivatePaymentLink({ orderId: order.id });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
     expect(res.status).toBe("cancelled");
     expect(res.paymentLinkDeactivation).toBe("failed");
     expect((await getOrder(order.id)).status).toBe("cancelled");
@@ -618,8 +630,6 @@ describe("PR #5 review fixes: orders, settings, customers", () => {
     expect(receipts.some((r) => r.kind === "square_payment_link" && r.status === "failed")).toBe(true);
     const notes = await db.select().from(ownerNotifications).where(eq(ownerNotifications.relatedId, order.id));
     expect(notes.some((n) => n.title.includes("still live"))).toBe(true);
-    // Owner retry is available and idempotent; customers cannot call it.
-    const retry: any = await asOwner().payment.deactivatePaymentLink({ orderId: order.id });
     expect(retry.outcome).toBe("failed");
     await expect(asCustomer().payment.deactivatePaymentLink({ orderId: order.id })).rejects.toThrow();
   });

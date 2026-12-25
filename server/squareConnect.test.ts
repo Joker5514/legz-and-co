@@ -91,7 +91,10 @@ describe("Square OAuth connect", () => {
     expect(stored).not.toContain("square-access-token-value");
     expect(stored.startsWith("v1.")).toBe(true);
     expect(decryptSquareToken(stored, env)).toBe("square-access-token-value");
-    const tampered = stored.slice(0, -2) + "aa";
+    // Flip a mid-ciphertext character: trailing base64 chars can carry
+    // padding bits, so tampering there may decode to identical bytes.
+    const mid = Math.floor(stored.length / 2);
+    const tampered = stored.slice(0, mid) + (stored[mid] === "A" ? "B" : "A") + stored.slice(mid + 1);
     expect(() => decryptSquareToken(tampered, env)).toThrow();
   });
 
