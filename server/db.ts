@@ -22,7 +22,8 @@ import {
   sourcedProducts,
   addresses,
 } from "../drizzle/schema";
-import { toCents, type PricedLine } from "./pricing";
+import { normalizePersonalization, toCents, type PricedLine } from "./pricing";
+import type { StoreSettings } from "./storeSettings";
 import { ENV } from "./_core/env";
 import { TRPCError } from "@trpc/server";
 
@@ -163,12 +164,13 @@ export async function getProducts(limit = 50, offset = 0) {
   }
 
   try {
-    return await db
+    const rows = await db
       .select()
       .from(products)
       .where(eq(products.status, "active"))
       .limit(limit)
       .offset(offset);
+    return rows.map((p: any) => ({ ...p, imageUrl: p.imageUrl ?? p.squareImageUrl ?? null }));
   } catch (error) {
     console.error("[Database] Failed to get products:", error);
     // Return empty array instead of throwing to allow page to load
@@ -184,7 +186,8 @@ export async function getProductById(id: number) {
   }
 
   try {
-    return await db.select().from(products).where(eq(products.id, id)).limit(1);
+    const rows = await db.select().from(products).where(eq(products.id, id)).limit(1);
+    return rows.map((p: any) => ({ ...p, imageUrl: p.imageUrl ?? p.squareImageUrl ?? null }));
   } catch (error) {
     console.error("[Database] Failed to get product by id:", error);
     return [];
@@ -202,7 +205,7 @@ export async function getProductVariants(productId: number) {
     return await db
       .select()
       .from(productVariants)
-      .where(eq(productVariants.productId, productId));
+      .where(and(eq(productVariants.productId, productId), eq(productVariants.status, "active")));
   } catch (error) {
     console.error("[Database] Failed to get product variants:", error);
     return [];
@@ -314,15 +317,29 @@ export async function updateCartItemQuantity(
 
 /**
  * Price order/cart lines from the DB. Client money is never consulted.
- * Validates product exists + active, variant belongs to product.
+ * Validates: product exists + active; when the product has active options
+ * (size/color/material variants) one must be chosen and belong to the
+ * product; personalization text is required when customization or the
+ * paid name add-on is selected, and the add-on is priced only from the
+ * owner-set fee in store settings (unset fee blocks, never $0).
  */
 export async function priceItems(
-  items: { productId: number; variantId?: number; quantity: number }[]
+  items: {
+    productId: number;
+    variantId?: number;
+    quantity: number;
+    personalization?: { text?: string | null; nameAddOn?: boolean; selected?: boolean } | null;
+    customizationData?: unknown;
+  }[],
+  settings?: StoreSettings,
 ): Promise<PricedLine[]> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   const lines: PricedLine[] = [];
   for (const item of items) {
+    if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 999) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Quantity must be a whole number between 1 and 999" });
+    }
     const productRows = await db
       .select()
       .from(products)
@@ -335,6 +352,7 @@ export async function priceItems(
     }
     let unitCents = toCents(product.basePrice);
     let name = product.name;
+    let variantSnapshot: PricedLine["variantSnapshot"] = null;
     if (item.variantId) {
       const variantRows = await db
         .select()
@@ -342,11 +360,57 @@ export async function priceItems(
         .where(eq(productVariants.id, item.variantId))
         .limit(1);
       const variant = variantRows[0];
-      if (!variant || variant.productId !== item.productId) {
+      if (!variant || variant.productId !== item.productId || (variant.status ?? "active") !== "active") {
         throw new TRPCError({ code: "BAD_REQUEST", message: `Variant ${item.variantId} does not belong to product ${item.productId}` });
       }
       unitCents += toCents(variant.priceModifier);
       name = `${product.name} (${variant.name})`;
+      variantSnapshot = {
+        id: variant.id,
+        name: variant.name,
+        color: variant.color ?? null,
+        size: variant.size ?? null,
+        material: variant.material ?? null,
+      };
+    } else {
+      const activeVariants = await db
+        .select({ id: productVariants.id })
+        .from(productVariants)
+        .where(and(eq(productVariants.productId, item.productId), eq(productVariants.status, "active")))
+        .limit(1);
+      if (activeVariants.length) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `Choose a size/color/material option for ${product.name} before adding it to your order.`,
+        });
+      }
+    }
+    const personalization = normalizePersonalization(item);
+    if (personalization.selected && !personalization.text) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: personalization.nameAddOn
+          ? `Enter the name to print on ${product.name} — the paid name add-on needs the exact name.`
+          : `Enter the personalization text for ${product.name}.`,
+      });
+    }
+    if (personalization.text && product.isCustomizable === false) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `${product.name} cannot be personalized.`,
+      });
+    }
+    let nameAddOnFeeCents = 0;
+    if (personalization.nameAddOn) {
+      const fee = settings?.personalization?.nameAddOnFeeCents ?? null;
+      if (fee === null) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "The paid name add-on is not available yet: the store owner has not set its price.",
+        });
+      }
+      nameAddOnFeeCents = fee;
+      unitCents += fee;
     }
     if (unitCents < 0) throw new Error("Invalid product price");
     lines.push({
@@ -356,6 +420,9 @@ export async function priceItems(
       unitCents,
       totalCents: unitCents * item.quantity,
       name,
+      variantSnapshot,
+      personalization,
+      nameAddOnFeeCents,
     });
   }
   return lines;
@@ -400,21 +467,25 @@ export async function createOrderWithItems(
     orderData: Omit<InsertOrder, "customerId" | "orderNumber" | "shippingAddressId">;
     shippingAddressId?: number;
     shippingAddress?: ShippingAddressInput;
+    /** Pickup orders legitimately have no address; delivery/shipping require one (validated by caller). */
+    addressRequired?: boolean;
     items: Omit<InsertOrderItem, "orderId">[];
     clearCart?: boolean;
   }
-): Promise<{ id: number; orderNumber: string; shippingAddressId: number }> {
+): Promise<{ id: number; orderNumber: string; shippingAddressId: number | null }> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   return db.transaction(async (tx) => {
-    let shippingAddressId = input.shippingAddressId;
-    if (!shippingAddressId) {
-      if (!input.shippingAddress) throw new Error("Shipping address is required");
+    let shippingAddressId: number | null = input.shippingAddressId ?? null;
+    if (!shippingAddressId && input.shippingAddress) {
       const a: any = await tx.insert(addresses).values({ customerId, type: "shipping", ...input.shippingAddress });
       shippingAddressId = Number(a?.[0]?.insertId ?? 0);
       if (!shippingAddressId) throw new Error("Address creation failed");
     }
-    const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+    if (!shippingAddressId && input.addressRequired !== false) {
+      throw new Error("Shipping address is required");
+    }
+    const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).slice(2, 11).toUpperCase()}`;
     const result: any = await tx.insert(orders).values({ ...input.orderData, customerId, orderNumber, shippingAddressId });
     const id = Number(result?.[0]?.insertId ?? 0);
     if (!id) throw new Error("Order creation failed");

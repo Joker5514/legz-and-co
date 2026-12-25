@@ -3,17 +3,16 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router, protectedProcedure, adminProcedure } from "./_core/trpc";
 import { paymentRouter } from "./routers/payment";
-import { spinnerRouter } from "./routers/spinner";
-import { referralRouter } from "./routers/referral";
 import { adminRouter } from "./routers/admin";
-import { bundlesRouter } from "./routers/bundles";
 import { supportRouter } from "./routers/support";
-import { designRouter } from "./routers/design";
-import { marketingRouter } from "./routers/marketing";
 import { assistantRouter } from "./routers/assistant";
 import { designGenerationRouter } from "./routers/designGeneration";
 import { marketplaceRouter } from "./routers/marketplace";
 import { opsRouter } from "./routers/ops";
+import { ownerRouter } from "./routers/owner";
+import { squareConnectRouter } from "./routers/squareConnect";
+import { pluginsRouter } from "./routers/plugins";
+import { isPaymentsPaused } from "./payments";
 import { z } from "zod";
 import {
   getProducts,
@@ -30,14 +29,6 @@ import {
   addToWishlist,
   removeFromWishlist,
   getWishlist,
-  createReferral,
-  getReferralByCode,
-  getReferralsByReferrer,
-  getOrCreateLoyaltyAccount,
-  addLoyaltyPoints,
-  createSupportTicket,
-  getSupportTicketsByCustomer,
-  getSupportTicketById,
   logAuditAction,
   getAuditLogs,
   getBundles,
@@ -51,7 +42,26 @@ import {
   createOrderWithItems,
   getAddressById,
 } from "./db";
-import { buildCartQuote, computeTotals, formatCents, resolvePaymentMode } from "./pricing";
+import {
+  buildCartQuote,
+  checkoutBlockers,
+  computeTotals,
+  defaultFulfillmentMethod,
+  deliveryAreaAllows,
+  formatCents,
+  normalizePersonalization,
+  resolvePaymentMode,
+  FULFILLMENT_METHODS,
+} from "./pricing";
+import {
+  alertOwner,
+  fulfillmentDetailsForOrder,
+  getCheckoutSettings,
+  lookupOrderTracking,
+  settingsSnapshotForOrder,
+  trackingRateLimited,
+} from "./storefront";
+import { assertMockDemoEnabled } from "./mockGate";
 import { TRPCError } from "@trpc/server";
 
 const shippingAddressSchema = z.object({
@@ -62,7 +72,7 @@ const shippingAddressSchema = z.object({
   state: z.string().trim().max(100).optional(),
   postalCode: z.string().trim().min(1).max(20),
   country: z.string().trim().min(2).max(100),
-  phone: z.string().trim().max(20).optional(),
+  phone: z.string().trim().max(32).optional(),
 });
 const customizationSchema = z
   .unknown()
@@ -70,6 +80,15 @@ const customizationSchema = z
   .refine((v) => v === undefined || JSON.stringify(v).length <= 20_000, {
     message: "Customization data is too large",
   });
+const personalizationSchema = z
+  .object({
+    text: z.string().trim().max(255).nullable().optional(),
+    nameAddOn: z.boolean().optional(),
+    selected: z.boolean().optional(),
+  })
+  .strict()
+  .optional();
+const fulfillmentMethodSchema = z.enum(FULFILLMENT_METHODS);
 
 export const appRouter = router({
   system: systemRouter,
@@ -138,24 +157,42 @@ export const appRouter = router({
      * Server-priced cart summary for the cart and checkout pages (read-only).
      * Totals come from the same computeTotals that orders.create charges.
      */
-    quote: protectedProcedure.query(async ({ ctx }) => {
-      const customer = await getOrCreateCustomer(ctx.user.id);
-      if (!customer) throw new Error("Failed to create customer");
-      const cart = await getOrCreateCart(customer.id);
-      if (!cart) throw new Error("Failed to create cart");
-      const items = await getCartItems(cart.id);
-      if (items.length === 0) return buildCartQuote([], null);
-      try {
-        const priced = await priceItems(
-          items.map((i) => ({ productId: i.productId, variantId: i.variantId ?? undefined, quantity: i.quantity }))
-        );
-        return buildCartQuote(items, priced);
-      } catch (e) {
-        // Unavailable product/variant: show the cart with the reason, no totals.
-        if (e instanceof TRPCError && e.code === "BAD_REQUEST") return buildCartQuote(items, null, e.message);
-        throw e;
-      }
-    }),
+    quote: protectedProcedure
+      .input(
+        z
+          .object({ fulfillmentMethod: fulfillmentMethodSchema.optional() })
+          .strict()
+          .optional(),
+      )
+      .query(async ({ ctx, input }) => {
+        const customer = await getOrCreateCustomer(ctx.user.id);
+        if (!customer) throw new Error("Failed to create customer");
+        const cart = await getOrCreateCart(customer.id);
+        if (!cart) throw new Error("Failed to create cart");
+        const items = await getCartItems(cart.id);
+        const settings = await getCheckoutSettings();
+        const method = input?.fulfillmentMethod ?? defaultFulfillmentMethod(settings);
+        if (items.length === 0) return buildCartQuote([], null, { settings, fulfillmentMethod: method });
+        try {
+          const priced = await priceItems(
+            items.map((i) => ({
+              productId: i.productId,
+              variantId: i.variantId ?? undefined,
+              quantity: i.quantity,
+              customizationData: i.customizationData,
+            })),
+            settings,
+          );
+          return buildCartQuote(items, priced, { settings, fulfillmentMethod: method });
+        } catch (e) {
+          // Unavailable product/variant/personalization: show the cart with
+          // the reason and no totals.
+          if (e instanceof TRPCError && (e.code === "BAD_REQUEST" || e.code === "PRECONDITION_FAILED")) {
+            return buildCartQuote(items, null, { settings, fulfillmentMethod: method, issue: e.message });
+          }
+          throw e;
+        }
+      }),
 
     addItem: protectedProcedure
       .input(
@@ -163,27 +200,46 @@ export const appRouter = router({
           productId: z.number().int().positive(),
           quantity: z.number().int().min(1).max(999),
           variantId: z.number().int().positive().optional(),
-          customizationData: z.any().optional(),
+          customizationData: customizationSchema,
+          personalization: personalizationSchema,
         })
+        .strict()
       )
       .mutation(async ({ ctx, input }) => {
         const customer = await getOrCreateCustomer(ctx.user.id);
         if (!customer) throw new Error("Failed to create customer");
         const cart = await getOrCreateCart(customer.id);
         if (!cart) throw new Error("Failed to create cart");
+        const settings = await getCheckoutSettings();
 
-        // Price comes from the DB, never the client.
-        const [line] = await priceItems([
-          { productId: input.productId, variantId: input.variantId, quantity: input.quantity },
-        ]);
+        // Price comes from the DB + owner settings, never the client.
+        // Variant choice and personalization text are validated here too.
+        const [line] = await priceItems(
+          [{
+            productId: input.productId,
+            variantId: input.variantId,
+            quantity: input.quantity,
+            personalization: input.personalization,
+            customizationData: input.customizationData,
+          }],
+          settings,
+        );
 
+        const storedCustomization = {
+          ...(input.customizationData && typeof input.customizationData === "object" && !Array.isArray(input.customizationData)
+            ? (input.customizationData as Record<string, unknown>)
+            : {}),
+          ...(line.personalization?.selected
+            ? { personalization: line.personalization }
+            : {}),
+        };
         await addCartItem(
           cart.id,
           input.productId,
           input.quantity,
           formatCents(line.unitCents),
           input.variantId,
-          input.customizationData
+          Object.keys(storedCustomization).length ? storedCustomization : undefined
         );
 
         return { success: true };
@@ -238,14 +294,49 @@ export const appRouter = router({
         return { ...order[0], items, shippingAddress };
       }),
 
+    /**
+     * Public order tracking: exact order number + checkout email or phone.
+     * A wrong contact and a missing order return the same message, and the
+     * response contains no address or contact details.
+     */
+    track: publicProcedure
+      .input(
+        z
+          .object({
+            orderNumber: z.string().trim().min(1).max(50),
+            contact: z.string().trim().min(3).max(320),
+          })
+          .strict(),
+      )
+      .query(async ({ input, ctx }) => {
+        const ip = (ctx.req as any)?.ip ?? ctx.req?.headers?.["x-forwarded-for"] ?? "unknown";
+        if (trackingRateLimited(`track:${ip}:${input.orderNumber.trim().toUpperCase()}`)) {
+          throw new TRPCError({
+            code: "TOO_MANY_REQUESTS",
+            message: "Too many tracking attempts. Please wait a few minutes and try again.",
+          });
+        }
+        const result = await lookupOrderTracking(input);
+        if (!result) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "We couldn't find an order with those details. Check the order number and the email or phone used at checkout.",
+          });
+        }
+        return result;
+      }),
+
     create: protectedProcedure
       .input(
         z
           .object({
+            fulfillmentMethod: fulfillmentMethodSchema.default("shipping"),
             shippingAddressId: z.number().int().positive().optional(),
-            // C3: checkout sends the address it collects; it is stored and linked.
+            // Checkout sends the address it collects; it is stored and linked.
+            // Pickup orders need no address.
             shippingAddress: shippingAddressSchema.optional(),
             contactEmail: z.string().trim().email().max(320).optional(),
+            contactPhone: z.string().trim().min(7).max(32).optional(),
             billingAddressId: z.number().int().positive().optional(),
             // Clear the customer's active cart in the same transaction (C3).
             fromCart: z.boolean().default(false),
@@ -255,17 +346,22 @@ export const appRouter = router({
                   productId: z.number().int().positive(),
                   variantId: z.number().int().positive().optional(),
                   quantity: z.number().int().min(1).max(999),
-                  // M6: bounded, JSON-serialisable customization payload.
+                  // Bounded, JSON-serialisable customization payload.
                   customizationData: customizationSchema,
-                })
+                  personalization: personalizationSchema,
+                }).strict()
               )
               .min(1)
               .max(50),
           })
-          .refine((v) => !!v.shippingAddressId || !!v.shippingAddress, {
-            message: "A shipping address is required",
-            path: ["shippingAddress"],
-          })
+          .strict()
+          .refine(
+            (v) => v.fulfillmentMethod === "pickup" || !!v.shippingAddressId || !!v.shippingAddress,
+            {
+              message: "A delivery/shipping address is required for this fulfillment choice",
+              path: ["shippingAddress"],
+            },
+          )
       )
       .mutation(async ({ ctx, input }) => {
         const customer = await getOrCreateCustomer(ctx.user.id);
@@ -273,46 +369,123 @@ export const appRouter = router({
         if (input.shippingAddressId) await assertAddressOwned(input.shippingAddressId, customer.id);
         if (input.billingAddressId) await assertAddressOwned(input.billingAddressId, customer.id);
 
-        // Server-side pricing from DB — client money fields do not exist here.
-        const lines = await priceItems(input.items);
-        const totals = computeTotals(lines);
-        const mode = resolvePaymentMode();
+        const contactEmail = input.contactEmail ?? ctx.user.email ?? null;
+        const contactPhone = input.contactPhone ?? input.shippingAddress?.phone ?? null;
+        if (!contactEmail && !contactPhone) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Enter an email or phone number for order updates and tracking.",
+          });
+        }
+
+        // Owner-confirmed settings drive tax/fees/fulfillment. Unconfirmed
+        // or incomplete rules block checkout plainly — no invented amounts.
+        const settings = await getCheckoutSettings();
+        const method = input.fulfillmentMethod;
+        const blockers = checkoutBlockers(settings, method);
+        if (blockers.length) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: blockers.join(" ") });
+        }
+        if (method === "delivery") {
+          const address = input.shippingAddress;
+          // Saved-address delivery is checked after loading it below via the
+          // same area rule; inline addresses are checked here.
+          if (address && !deliveryAreaAllows(settings.delivery.area ?? "", address)) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: `That address is outside the local delivery area (${settings.delivery.area}). Choose pickup or shipping, or contact the store.`,
+            });
+          }
+          if (!address && input.shippingAddressId) {
+            const saved = await getAddressById(input.shippingAddressId);
+            if (!saved || !deliveryAreaAllows(settings.delivery.area ?? "", saved)) {
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: `That address is outside the local delivery area (${settings.delivery.area}). Choose pickup or shipping, or contact the store.`,
+              });
+            }
+          }
+        }
+
+        // Server-side pricing from DB + settings — client money fields do
+        // not exist here. Variant and personalization are validated and
+        // preserved on the order items.
+        const lines = await priceItems(input.items, settings);
+        const totals = computeTotals(lines, settings, method);
+        const mode = resolvePaymentMode(process.env, await isPaymentsPaused());
 
         const created = await createOrderWithItems(customer.id, {
           orderData: {
             subtotal: formatCents(totals.subtotalCents),
-            shippingCost: formatCents(totals.shippingCents),
+            shippingCost: formatCents(totals.fulfillmentCents),
             taxCost: formatCents(totals.taxCents),
             discountAmount: formatCents(totals.discountCents),
             total: formatCents(totals.totalCents),
             billingAddressId: input.billingAddressId,
-            contactEmail: input.contactEmail ?? ctx.user.email ?? null,
+            contactEmail,
+            contactPhone,
+            fulfillmentMethod: method,
+            fulfillmentDetails: fulfillmentDetailsForOrder(settings, method),
+            settingsSnapshot: settingsSnapshotForOrder(settings),
             status: "pending",
             paymentProvider: mode === "demo" ? "demo" : "square",
             paymentStatus: "unpaid",
             notes: mode === "demo" ? "Demo order — no charge made." : undefined,
           },
-          shippingAddressId: input.shippingAddressId,
-          shippingAddress: input.shippingAddress,
+          shippingAddressId: method === "pickup" ? undefined : input.shippingAddressId,
+          shippingAddress: method === "pickup" ? undefined : input.shippingAddress,
+          addressRequired: method !== "pickup",
           clearCart: input.fromCart,
           items: lines.map((line, i) => ({
             productId: line.productId,
             variantId: line.variantId,
             quantity: line.quantity,
             customizationData: input.items[i].customizationData ?? null,
+            variantSnapshot: line.variantSnapshot ?? null,
+            personalization: line.personalization ?? null,
             pricePerUnit: formatCents(line.unitCents),
             totalPrice: formatCents(line.totalCents),
           })),
         });
 
         await logAuditAction(ctx.user.id, "CREATE_ORDER", "order", created.id, {
-          items: input.items,
+          items: input.items.map((i) => ({
+            productId: i.productId,
+            variantId: i.variantId,
+            quantity: i.quantity,
+            personalization: normalizePersonalization(i),
+          })),
           totalCents: totals.totalCents,
+          fulfillmentMethod: method,
           paymentMode: mode,
+        }).catch((err) => console.error("[orders] audit log failed", err));
+
+        // Owner alert per store settings; failure never fails the order,
+        // and the status is reported honestly (sent / not configured).
+        const ownerAlert = await alertOwner({
+          settings,
+          type: "order",
+          title: `New order ${created.orderNumber}`,
+          body:
+            `${lines.map((l) => `${l.name} x${l.quantity}`).join(", ")} — ` +
+            `total $${formatCents(totals.totalCents)}, ${method}` +
+            (mode === "demo" ? " (demo, no charge)" : "") +
+            `. Contact: ${contactEmail ?? contactPhone}`,
+          relatedType: "order",
+          relatedId: created.id,
+        }).catch((err) => {
+          console.error("[orders] owner alert failed", err);
+          return { status: "failed" as const, detail: "Owner alert could not be sent." };
         });
 
         const rows = await getOrderById(created.id);
-        return { ...rows[0], paymentMode: mode };
+        return {
+          ...rows[0],
+          paymentMode: mode,
+          fulfillmentMethod: method,
+          totals,
+          ownerAlertStatus: ownerAlert.status,
+        };
       }),
   }),
 
@@ -350,35 +523,29 @@ export const appRouter = router({
   // ============================================================================
   // REFERRALS
   // ============================================================================
+  // Referral/loyalty programs have no owner-configured earning or
+  // redemption rules, so they are gated not-configured in production
+  // instead of presenting points/codes as a real program.
   referrals: router({
-    generateCode: protectedProcedure.mutation(async ({ ctx }) => {
-      const customer = await getOrCreateCustomer(ctx.user.id);
-      if (!customer) throw new Error("Failed to create customer");
-
-      const code = `REF-${ctx.user.id}-${Math.random().toString(36).substr(2, 9).toUpperCase()}`;
-      await createReferral(customer.id, code);
-
-      return { code };
+    generateCode: protectedProcedure.mutation(async (): Promise<{ code: string }> => {
+      assertMockDemoEnabled("Referral program");
+      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Referral program is not configured." });
     }),
-
-    list: protectedProcedure.query(async ({ ctx }) => {
-      const customer = await getOrCreateCustomer(ctx.user.id);
-      if (!customer) throw new Error("Failed to create customer");
-      return getReferralsByReferrer(customer.id);
+    list: protectedProcedure.query(async (): Promise<unknown[]> => {
+      assertMockDemoEnabled("Referral program");
+      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Referral program is not configured." });
     }),
   }),
 
-  // ============================================================================
-  // LOYALTY
-  // ============================================================================
   loyalty: router({
-    getAccount: protectedProcedure.query(async ({ ctx }) => {
-      const customer = await getOrCreateCustomer(ctx.user.id);
-      if (!customer) throw new Error("Failed to create customer");
-      return getOrCreateLoyaltyAccount(customer.id);
+    getAccount: protectedProcedure.query(
+      async (): Promise<{
+        id: number; customerId: number; currentPoints: number;
+        lifetimePoints: number; tier: string;
+      }> => {
+      assertMockDemoEnabled("Loyalty program");
+      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Loyalty program is not configured." });
     }),
-
-    // Admin-only: customers can no longer award themselves arbitrary points.
     addPoints: adminProcedure
       .input(
         z.object({
@@ -386,58 +553,16 @@ export const appRouter = router({
           points: z.number().int().min(1).max(100000),
         })
       )
-      .mutation(async ({ input }) => {
-        await addLoyaltyPoints(input.customerId, input.points);
-        return { success: true };
+      .mutation(async () => {
+        assertMockDemoEnabled("Loyalty program");
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Loyalty program is not configured." });
       }),
   }),
 
   // ============================================================================
   // SUPPORT
   // ============================================================================
-  support: router({
-    createTicket: protectedProcedure
-      .input(
-        z.object({
-          subject: z.string().min(1),
-          description: z.string().min(1),
-          category: z.string().optional(),
-        })
-      )
-      .mutation(async ({ ctx, input }) => {
-        const customer = await getOrCreateCustomer(ctx.user.id);
-        if (!customer) throw new Error("Failed to create customer");
-
-        await createSupportTicket(
-          customer.id,
-          input.subject,
-          input.description,
-          input.category
-        );
-
-        return { success: true };
-      }),
-
-    listTickets: protectedProcedure.query(async ({ ctx }) => {
-      const customer = await getOrCreateCustomer(ctx.user.id);
-      if (!customer) throw new Error("Failed to create customer");
-      return getSupportTicketsByCustomer(customer.id);
-    }),
-
-    getTicket: protectedProcedure
-      .input(z.object({ id: z.number() }))
-      .query(async ({ input, ctx }) => {
-        const ticket = await getSupportTicketById(input.id);
-        if (ticket.length === 0) throw new Error("Ticket not found");
-
-        const customer = await getOrCreateCustomer(ctx.user.id);
-        if (ticket[0].customerId !== customer?.id) {
-          throw new Error("Unauthorized");
-        }
-
-        return ticket[0];
-      }),
-  }),
+  support: supportRouter,
 
   // ============================================================================
   // BUNDLES
@@ -482,12 +607,12 @@ export const appRouter = router({
   }),
 
   admin: adminRouter,
+  owner: ownerRouter,
   ops: opsRouter,
+  squareConnect: squareConnectRouter,
   payment: paymentRouter,
-  spinner: spinnerRouter,
-  referral: referralRouter,
-  design: designRouter,
-  marketing: marketingRouter,
+  // Modular plugins (OFF by default; core above never depends on these).
+  plugins: pluginsRouter,
 });
 
 export type AppRouter = typeof appRouter;

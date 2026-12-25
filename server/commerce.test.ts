@@ -9,6 +9,8 @@ import {
   validateSquareConfig,
 } from "./pricing";
 import { verifySquareSignature, createSquarePaymentLink, deleteSquarePaymentLink } from "./square";
+import { confirmedSettings } from "./test/testSettings";
+import { DEFAULT_STORE_SETTINGS } from "./storeSettings";
 
 const completeSquareEnv = {
   PAYMENT_MODE: "square",
@@ -27,29 +29,55 @@ describe("server pricing", () => {
     expect(formatCents(1999)).toBe("19.99");
   });
 
-  it("computes subtotal/shipping/tax/total server-side", () => {
-    const totals = computeTotals([
-      { productId: 1, quantity: 2, unitCents: 2500, totalCents: 5000, name: "Tee" },
-    ]);
+  it("computes subtotal/fee/tax/total from owner-confirmed settings", () => {
+    const totals = computeTotals(
+      [{ productId: 1, quantity: 2, unitCents: 2500, totalCents: 5000, name: "Tee" }],
+      confirmedSettings(),
+      "shipping",
+    );
     expect(totals.subtotalCents).toBe(5000);
-    expect(totals.shippingCents).toBe(1000); // under $100
-    expect(totals.taxCents).toBe(400); // 8%
+    expect(totals.fulfillmentCents).toBe(700); // owner shipping fee, not hard-coded $10
+    expect(totals.shippingCents).toBe(700);
+    expect(totals.taxCents).toBe(463); // 9.25% owner tax rate, rounded
     expect(totals.discountCents).toBe(0);
-    expect(totals.totalCents).toBe(6400);
+    expect(totals.totalCents).toBe(6163);
   });
 
-  it("free shipping over $100", () => {
-    const totals = computeTotals([
-      { productId: 1, quantity: 1, unitCents: 15000, totalCents: 15000, name: "Hoodie" },
-    ]);
-    expect(totals.shippingCents).toBe(0);
-    expect(totals.totalCents).toBe(15000 + 1200);
+  it("free shipping at or above the owner threshold; pickup is free; delivery uses its fee", () => {
+    const settings = confirmedSettings();
+    const at = computeTotals(
+      [{ productId: 1, quantity: 1, unitCents: 7500, totalCents: 7500, name: "Hoodie" }],
+      settings, "shipping",
+    );
+    expect(at.fulfillmentCents).toBe(0);
+    const pickup = computeTotals(
+      [{ productId: 1, quantity: 1, unitCents: 2500, totalCents: 2500, name: "Tee" }],
+      settings, "pickup",
+    );
+    expect(pickup.fulfillmentCents).toBe(0);
+    const delivery = computeTotals(
+      [{ productId: 1, quantity: 1, unitCents: 2500, totalCents: 2500, name: "Tee" }],
+      settings, "delivery",
+    );
+    expect(delivery.fulfillmentCents).toBe(500);
+  });
+
+  it("blocks checkout when store rules are unconfirmed", () => {
+    expect(() =>
+      computeTotals(
+        [{ productId: 1, quantity: 1, unitCents: 2500, totalCents: 2500, name: "Tee" }],
+        DEFAULT_STORE_SETTINGS, "shipping",
+      ),
+    ).toThrow(/not confirmed the store rules/);
   });
 
   it("rejects empty orders and bad quantities", () => {
-    expect(() => computeTotals([])).toThrow();
+    expect(() => computeTotals([], confirmedSettings())).toThrow();
     expect(() =>
-      computeTotals([{ productId: 1, quantity: 0, unitCents: 100, totalCents: 0, name: "x" }])
+      computeTotals(
+        [{ productId: 1, quantity: 0, unitCents: 100, totalCents: 0, name: "x" }],
+        confirmedSettings(),
+      )
     ).toThrow();
   });
 });

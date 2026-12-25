@@ -48,110 +48,19 @@ async function expectMockGated(promise: Promise<unknown>) {
 }
 
 describe("mock/demo router gating", () => {
+  // The gated mock routers (marketplace/spinner/referral/design/marketing)
+  // were deleted Dec 24, 2026 (PR packet P1 #7) — no client code called
+  // them. What remains gated is the inline referrals/loyalty surface,
+  // which must stay honestly not-configured.
   it("does not fake success or data in production by default", async () => {
     process.env.NODE_ENV = "production";
     delete process.env.ENABLE_MOCK_DEMO_ROUTES;
     const api = caller();
 
-    const calls: Array<[string, () => Promise<unknown>]> = [
-      [
-        "marketplace.importProducts",
-        () =>
-          api.marketplace.importProducts({
-            source: "amazon",
-            productUrl: "https://example.com/item",
-            quantity: 1,
-            margin: 50,
-          }),
-      ],
-      [
-        "marketplace.getImportedProducts",
-        () => api.marketplace.getImportedProducts({}),
-      ],
-      [
-        "marketplace.createFulfillmentOrder",
-        () =>
-          api.marketplace.createFulfillmentOrder({
-            importedProductId: 1,
-            quantity: 1,
-            shippingAddress: "123 Main St",
-          }),
-      ],
-      [
-        "marketplace.getFulfillmentOrders",
-        () => api.marketplace.getFulfillmentOrders({}),
-      ],
-      [
-        "marketplace.updateFulfillmentStatus",
-        () =>
-          api.marketplace.updateFulfillmentStatus({
-            orderId: 1,
-            status: "shipped",
-          }),
-      ],
-      [
-        "marketplace.getMarketplaceAnalytics",
-        () => api.marketplace.getMarketplaceAnalytics(),
-      ],
-      [
-        "design.generateDesign",
-        () => api.design.generateDesign({ prompt: "crown" }),
-      ],
-      [
-        "design.saveDesign",
-        () =>
-          api.design.saveDesign({
-            designId: "1",
-            name: "Crown",
-            imageUrl: "https://example.com/design.png",
-          }),
-      ],
-      ["design.getSavedDesigns", () => api.design.getSavedDesigns()],
-      ["design.deleteDesign", () => api.design.deleteDesign({ designId: "1" })],
-      [
-        "marketing.createCampaign",
-        () =>
-          api.marketing.createCampaign({
-            name: "Launch",
-            description: "Launch",
-            budget: 100,
-            platforms: ["facebook"],
-            targetAudience: "Mobile",
-          }),
-      ],
-      ["marketing.listCampaigns", () => api.marketing.listCampaigns({})],
-      [
-        "marketing.approveCampaign",
-        () => api.marketing.approveCampaign({ campaignId: 1 }),
-      ],
-      [
-        "marketing.monitorKeywords",
-        () =>
-          api.marketing.monitorKeywords({
-            keywords: ["legz"],
-            platforms: ["facebook"],
-          }),
-      ],
-      [
-        "marketing.getCampaignMetrics",
-        () => api.marketing.getCampaignMetrics({ campaignId: 1 }),
-      ],
-      ["spinner.getActiveWheel", () => api.spinner.getActiveWheel()],
-      ["spinner.spin", () => api.spinner.spin({ wheelId: 1 })],
-      [
-        "referral.generateReferralCode",
-        () => api.referral.generateReferralCode(),
-      ],
-      ["referral.getReferralStats", () => api.referral.getReferralStats()],
-      [
-        "referral.validateReferralCode",
-        () => api.referral.validateReferralCode({ code: "PRESS-ABCD1234" }),
-      ],
-    ];
-
-    for (const [, call] of calls) {
-      await expectMockGated(call());
-    }
+    await expectMockGated(api.referrals.generateCode());
+    await expectMockGated(api.referrals.list());
+    await expectMockGated(api.loyalty.getAccount());
+    await expectMockGated(api.loyalty.addPoints({ customerId: 1, points: 10 }));
   });
 
   it("keeps production gated even if the demo flag is set", async () => {
@@ -159,50 +68,31 @@ describe("mock/demo router gating", () => {
     process.env.ENABLE_MOCK_DEMO_ROUTES = "1";
     const api = caller();
 
-    await expectMockGated(api.marketplace.getMarketplaceAnalytics());
-    await expectMockGated(api.spinner.spin({ wheelId: 1 }));
+    await expectMockGated(api.referrals.generateCode());
+    await expectMockGated(api.loyalty.getAccount());
   });
 
   it("keeps non-production gated until the demo flag is explicit", async () => {
     process.env.NODE_ENV = "development";
     delete process.env.ENABLE_MOCK_DEMO_ROUTES;
 
-    await expectMockGated(
-      caller().marketing.getCampaignMetrics({ campaignId: 1 })
-    );
+    await expectMockGated(caller().referrals.list());
   });
 
-  it("preserves mock behavior only for explicit non-production demo mode", async () => {
+  it("still reports not-configured in explicit non-production demo mode", async () => {
     process.env.NODE_ENV = "development";
     process.env.ENABLE_MOCK_DEMO_ROUTES = "1";
     const api = caller();
 
-    await expect(
-      api.marketplace.getMarketplaceAnalytics()
-    ).resolves.toMatchObject({
-      totalRevenue: 1249.75,
-      topSource: "amazon",
+    // No fabricated codes/points even in demo mode: the gate opens, then
+    // the procedure itself reports the program is not configured.
+    await expect(api.referrals.generateCode()).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+      message: "Referral program is not configured.",
     });
-    await expect(
-      api.design.generateDesign({ prompt: "crown" })
-    ).resolves.toMatchObject({
-      imageUrl: expect.stringContaining("via.placeholder.com"),
-    });
-    await expect(
-      api.marketing.getCampaignMetrics({ campaignId: 7 })
-    ).resolves.toMatchObject({
-      campaignId: 7,
-      impressions: 50000,
-    });
-    await expect(api.spinner.getActiveWheel()).resolves.toMatchObject({
-      name: "Lucky Spin",
-    });
-    await expect(api.spinner.spin({ wheelId: 1 })).resolves.toMatchObject({
-      success: true,
-    });
-    await expect(api.referral.getReferralStats()).resolves.toMatchObject({
-      totalReferrals: 5,
-      totalEarnings: 75,
+    await expect(api.loyalty.getAccount()).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+      message: "Loyalty program is not configured.",
     });
   });
 

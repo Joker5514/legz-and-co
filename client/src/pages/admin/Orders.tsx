@@ -16,6 +16,7 @@ import { decimalToCents, formatCents } from "@/components/legz/money";
 import { cancelOrderConfirmBody, canCancelOrder, ORDER_TABS, rowAction, tabCount } from "@/components/legz/orderTabs";
 import { centsToInput, parseRefundAmount, pendingRefundCents } from "@/components/legz/refund";
 import type { ConfirmCopy } from "@/components/legz/killSwitchCopy";
+import { customizationSummary } from "../storefront";
 
 const STATUSES = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "refunded"] as const;
 type Status = (typeof STATUSES)[number];
@@ -192,6 +193,8 @@ function OrderSheet({ id, onClose, onChanged }: { id: number | null; onClose: ()
               <h3 className="legz-eyebrow mb-2">Customer</h3>
               <p>{d.customer?.name ?? "—"}</p>
               <p className="break-all legz-muted">{d.order.contactEmail ?? d.customer?.email ?? "No email on file"}</p>
+              <p className="legz-muted">{d.shippingAddress?.phone ?? d.customer?.phone ?? "No phone on file"}</p>
+              <Link href={"/owner/orders/" + d.order.id} className="legz-btn legz-btn--secondary legz-btn--sm mt-2">Open make sheet</Link>
             </section>
             <section>
               <h3 className="legz-eyebrow mb-2">Ship to</h3>
@@ -207,7 +210,11 @@ function OrderSheet({ id, onClose, onChanged }: { id: number | null; onClose: ()
               <h3 className="legz-eyebrow mb-2">Items</h3>
               <ul className="space-y-1">
                 {d.items.map((i) => (
-                  <li key={i.id} className="flex justify-between gap-2"><span>{i.quantity} × {i.productName ?? "Product " + i.productId}{i.variantName ? " (" + i.variantName + ")" : ""}</span><span className="legz-num">{money(i.totalPrice)}</span></li>
+                  <li key={i.id} className="flex justify-between gap-2"><span>{i.quantity} × {i.productName ?? "Product " + i.productId}{i.variantName ? " (" + i.variantName + ")" : ""}
+                    {customizationSummary(i.customizationData).length > 0
+                      ? <span className="block text-xs legz-muted">{customizationSummary(i.customizationData).join(" · ")}</span>
+                      : <span className="block text-xs legz-muted">No size/color/name saved on this line</span>}
+                  </span><span className="legz-num">{money(i.totalPrice)}</span></li>
                 ))}
               </ul>
               <div className="mt-2 border-t pt-2 space-y-0.5" style={{ borderColor: "var(--line-700)" }}>

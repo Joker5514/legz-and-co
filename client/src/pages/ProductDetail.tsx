@@ -1,159 +1,251 @@
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { trpc } from "@/lib/trpc";
-import { useRoute, useLocation } from "wouter";
-import { Loader2, Heart } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Link, useLocation, useRoute } from "wouter";
+import { Heart, Loader2, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
+import { trpc } from "@/lib/trpc";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { CutoffBanner } from "@/components/legz/CutoffBanner";
+import { StoreHeader } from "@/components/legz/StoreHeader";
+import { EmptyState } from "@/components/legz/EmptyState";
+import { ErrorState } from "@/components/legz/ErrorState";
+import { MoneyText } from "@/components/legz/MoneyText";
+import { SignInCta } from "@/components/legz/SignInCta";
+import { decimalToCents } from "@/components/legz/money";
+import { fulfillmentOptions, nameRequired, validatePersonalization } from "./storefront";
 
+/**
+ * Product page: size/color/material come from real variants and the chosen
+ * variantId + personalization ride into cart.addItem customizationData, so
+ * they survive cart → checkout → owner make-sheet (conew reset failure).
+ * A paid name add-on cannot be added without the name.
+ */
 export default function ProductDetail() {
-  const [match, params] = useRoute("/products/:id");
+  const [, params] = useRoute("/products/:productId");
   const [, navigate] = useLocation();
-  const productId = params?.id ? parseInt(params.id) : 0;
+  const productId = params?.productId ? parseInt(params.productId, 10) : 0;
+  const { isAuthenticated, loading: authLoading } = useAuth();
+  const productQ = trpc.products.getById.useQuery({ id: productId }, { enabled: productId > 0, retry: false });
+  const variantsQ = trpc.products.getVariants.useQuery({ productId }, { enabled: productId > 0, retry: false });
+  const status = trpc.owner.storeStatus.useQuery(undefined, { retry: false, staleTime: 60_000 });
+  const addToCart = trpc.cart.addItem.useMutation();
+  const addToWishlist = trpc.wishlist.add.useMutation();
+  const utils = trpc.useUtils();
+
+  const [variantId, setVariantId] = useState<number | null>(null);
   const [quantity, setQuantity] = useState(1);
+  const [addName, setAddName] = useState(false);
+  const [name, setName] = useState("");
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [variantError, setVariantError] = useState<string | null>(null);
 
-  const { data: product, isLoading: productLoading } = trpc.products.getById.useQuery(
-    { id: productId },
-    { enabled: !!productId }
-  );
+  const product = productQ.data;
+  const variants = useMemo(() => variantsQ.data ?? [], [variantsQ.data]);
+  const variant = variants.find((v: any) => v.id === variantId) ?? null;
+  const mustName = nameRequired({ isCustomizable: product?.isCustomizable, variantName: variant?.name, addName });
+  const baseCents = product ? decimalToCents(product.basePrice) : null;
+  const modCents = variant ? decimalToCents(variant.priceModifier) ?? 0 : 0;
+  const options = fulfillmentOptions(status.data as any);
 
-  const { data: variants } = trpc.products.getVariants.useQuery(
-    { productId },
-    { enabled: !!productId }
-  );
-
-  const addToCartMutation = trpc.cart.addItem.useMutation();
-  const addToWishlistMutation = trpc.wishlist.add.useMutation();
-
-  const handleAddToCart = async () => {
+  const onAdd = async () => {
     if (!product) return;
+    if (variants.length > 0 && !variant) {
+      setVariantError("Pick a size/color option first — that's what we'll make for you.");
+      document.getElementById("variant-group")?.focus();
+      return;
+    }
+    const err = validatePersonalization({
+      isCustomizable: product.isCustomizable, variantName: variant?.name,
+      addName, personalizationName: name,
+    });
+    setNameError(err);
+    if (err) { document.getElementById("pers-name")?.focus(); return; }
     try {
-      await addToCartMutation.mutateAsync({
+      await addToCart.mutateAsync({
         productId: product.id,
         quantity,
+        variantId: variant?.id,
+        // Backend personalization contract: priced/validated server-side.
+        personalization: (addName || mustName || name.trim())
+          ? { text: name.trim() || undefined, nameAddOn: addName, selected: true }
+          : undefined,
+        customizationData: {
+          size: variant?.size ?? undefined,
+          color: variant?.color ?? undefined,
+          material: variant?.material ?? undefined,
+          variantName: variant?.name ?? undefined,
+          personalizationName: name.trim() || undefined,
+        },
       });
-      toast.success("Added to cart!");
-    } catch (error) {
-      toast.error("Failed to add to cart");
+      await Promise.all([utils.cart.quote.invalidate(), utils.cart.getItems.invalidate()]);
+      toast.success("Added to cart — your size, color" + (name.trim() ? " and name" : "") + " are saved on it.");
+      navigate("/cart");
+    } catch (e: any) {
+      toast.error(e?.data?.code === "UNAUTHORIZED"
+        ? "Sign in first so we can save your cart."
+        : (e?.data?.code === "BAD_REQUEST" || e?.data?.code === "PRECONDITION_FAILED") && e?.message
+          ? e.message
+          : "Couldn't add that to your cart. Your choices are still here — try again.");
     }
   };
 
-  const handleAddToWishlist = async () => {
-    if (!product) return;
-    try {
-      await addToWishlistMutation.mutateAsync({
-        productId: product.id,
-      });
-      toast.success("Added to wishlist!");
-    } catch (error) {
-      toast.error("Failed to add to wishlist");
-    }
-  };
+  let body: React.ReactNode;
+  if (productId <= 0) {
+    body = <div className="legz-card mt-8"><EmptyState headingLevel={1} title="Product not found"
+      body="That link doesn't point at a product." action={<Link href="/products" className="legz-btn legz-btn--primary">Shop all products</Link>} /></div>;
+  } else if (productQ.isLoading) {
+    body = <div className="flex min-h-[40vh] items-center justify-center" role="status">
+      <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      <span className="sr-only">Loading product…</span></div>;
+  } else if (productQ.error && !product) {
+    body = <div className="legz-card mt-8"><ErrorState title="We couldn't load this product"
+      body="Check your connection and try again." onRetry={() => void productQ.refetch()} retrying={productQ.isFetching} /></div>;
+  } else if (!product) {
+    body = <div className="legz-card mt-8"><EmptyState headingLevel={1} title="Product not found"
+      body="It may have sold out or been taken down." action={<Link href="/products" className="legz-btn legz-btn--primary">Shop all products</Link>} /></div>;
+  } else {
+    body = (
+      <div className="grid gap-8 mt-6 md:grid-cols-2">
+        <div>
+          {product.imageUrl ? (
+            <img src={product.imageUrl} alt={product.name} className="w-full max-h-[560px] object-cover rounded-2xl" />
+          ) : (
+            <div className="w-full h-96 rounded-2xl flex items-center justify-center legz-muted"
+              style={{ background: "var(--ink-800)" }} aria-hidden="true">Legz &amp; Co.</div>
+          )}
+        </div>
+        <div className="flex flex-col gap-5">
+          <div>
+            <h1 className="legz-h1" style={{ fontSize: "2.25rem" }}>{product.name}</h1>
+            <p className="text-3xl font-bold mt-2">
+              <MoneyText cents={baseCents !== null ? baseCents + modCents : null} fallback="Price at checkout" />
+              {variant && modCents !== 0 && <span className="text-sm legz-muted font-normal"> (includes your option)</span>}
+            </p>
+            {product.description && <p className="legz-muted mt-3 whitespace-pre-wrap">{product.description}</p>}
+            <p className="text-sm legz-muted mt-3">
+              {product.category ? product.category + " · " : ""}
+              {product.isCustomizable ? "Can be personalized with a name." : "Ready-made design."}
+              {status.data?.turnaround ? " Turnaround: " + status.data.turnaround + "." : ""}
+            </p>
+            {options.length > 0 && (
+              <p className="text-sm legz-muted">
+                Get it by: {options.map((o) => o.label.toLowerCase()).join(", ")} — you choose at checkout, before you pay.
+              </p>
+            )}
+          </div>
 
-  if (productLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="animate-spin w-8 h-8" />
-      </div>
-    );
-  }
+          {variants.length > 0 && (
+            <fieldset>
+              <legend className="font-semibold mb-2">Size / color / material</legend>
+              <div id="variant-group" tabIndex={-1} className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                role="radiogroup" aria-label="Size, color and material options"
+                aria-invalid={variantError ? true : undefined} aria-describedby={variantError ? "variant-err" : undefined}>
+                {variants.map((v: any) => {
+                  const selected = v.id === variantId;
+                  const out = typeof v.stock === "number" && v.stock <= 0;
+                  return (
+                    <button key={v.id} type="button" role="radio" aria-checked={selected} disabled={out}
+                      className={"legz-option text-left min-h-11" + (selected ? " legz-option--selected" : "")}
+                      onClick={() => { setVariantId(v.id); setVariantError(null); }}>
+                      <span>
+                        <strong>{v.name}</strong>
+                        <span className="block text-sm legz-muted">
+                          {[v.size && "Size " + v.size, v.color, v.material].filter(Boolean).join(" · ") || "Standard"}
+                          {out ? " · Sold out" : ""}
+                        </span>
+                      </span>
+                      {decimalToCents(v.priceModifier) ? <MoneyText cents={decimalToCents(v.priceModifier)} /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+              {variantError && <p id="variant-err" className="legz-err mt-2" role="alert">{variantError}</p>}
+              <p className="text-sm legz-muted mt-2">
+                Not sure on size? {status.data?.contactPhone || status.data?.contactEmail
+                  ? <>Ask us before you order — <Link href="/support" className="legz-link">contact the store</Link> with the size you usually wear and we'll help you pick.</>
+                  : "Sizes are listed on each option above; if yours isn't there, ask about a custom piece."}
+              </p>
+            </fieldset>
+          )}
 
-  if (!product) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold mb-4">Product not found</h1>
-          <Button onClick={() => navigate("/products")}>Back to Products</Button>
+          {product.isCustomizable && (
+            <div className="flex flex-col gap-3">
+              <label className="flex items-center gap-3 min-h-11 font-semibold">
+                <input type="checkbox" className="h-5 w-5" checked={addName || mustName}
+                  disabled={mustName && !addName}
+                  onChange={(e) => setAddName(e.target.checked)} />
+                Add a name to it{mustName && !addName ? " (included with your option)"
+                  : (status.data as any)?.personalization?.nameAddOnFeeCents != null
+                    ? <> (+<MoneyText cents={(status.data as any).personalization.nameAddOnFeeCents} /> per item)</>
+                    : " (paid add-on — the store hasn't set its price yet, so it can't be added until they do)"}
+              </label>
+              {(addName || mustName) && (
+                <div className="legz-input">
+                  <label htmlFor="pers-name">Name to put on it (required)</label>
+                  <input id="pers-name" className="legz-field" value={name} maxLength={60}
+                    autoComplete="off" placeholder="Exactly how it should read"
+                    aria-invalid={nameError ? true : undefined}
+                    aria-describedby={nameError ? "pers-err" : "pers-help"}
+                    onChange={(e) => { setName(e.target.value); if (nameError) setNameError(null); }} />
+                  {nameError
+                    ? <span id="pers-err" className="legz-err" role="alert">{nameError}</span>
+                    : <span id="pers-help" className="text-sm legz-faint">Check the spelling — we make it exactly like this.</span>}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div>
+            <span id="qty-label" className="font-semibold block mb-2">Quantity</span>
+            <div className="legz-qty" role="group" aria-labelledby="qty-label">
+              <button type="button" className="legz-btn legz-btn--ghost legz-btn--icon" aria-label="Decrease quantity"
+                disabled={quantity <= 1} onClick={() => setQuantity(quantity - 1)}>
+                <Minus className="h-4 w-4" aria-hidden="true" /></button>
+              <span className="legz-qty__v legz-num" aria-live="polite">{quantity}</span>
+              <button type="button" className="legz-btn legz-btn--ghost legz-btn--icon" aria-label="Increase quantity"
+                disabled={quantity >= 999} onClick={() => setQuantity(quantity + 1)}>
+                <Plus className="h-4 w-4" aria-hidden="true" /></button>
+            </div>
+          </div>
+
+          {!authLoading && !isAuthenticated ? (
+            <div className="legz-option flex-wrap">
+              <span>Sign in so your cart and choices are saved.</span>
+              <SignInCta label="Sign in to add to cart" />
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="legz-btn legz-btn--primary legz-btn--lg flex-1"
+                disabled={addToCart.isPending} aria-busy={addToCart.isPending || undefined}
+                onClick={() => void onAdd()}>
+                {addToCart.isPending ? "Adding…" : "Add to cart"}
+              </button>
+              <button type="button" className="legz-btn legz-btn--secondary legz-btn--lg" aria-label={"Save " + product.name + " to wishlist"}
+                disabled={addToWishlist.isPending}
+                onClick={() => void (async () => {
+                  try { await addToWishlist.mutateAsync({ productId: product.id, variantId: variant?.id }); toast.success("Saved to your wishlist."); }
+                  catch { toast.error("Couldn't save that. Try again."); }
+                })()}>
+                <Heart className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          <p className="text-sm legz-faint">
+            Price, tax and any delivery/shipping fee are shown in full at checkout before you pay on Square.
+            Card details never touch this site.
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-12">
-        <Button variant="ghost" onClick={() => navigate("/products")} className="mb-6">
-          ← Back to Products
-        </Button>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
-          {/* Product Image */}
-          <div className="bg-muted h-96 rounded-lg flex items-center justify-center">
-            <span className="text-muted-foreground">Product Image</span>
-          </div>
-
-          {/* Product Details */}
-          <div>
-            <h1 className="text-4xl font-bold mb-2">{product.name}</h1>
-            <p className="text-2xl font-bold text-primary mb-6">${product.basePrice}</p>
-
-            <p className="text-muted-foreground mb-6">{product.description}</p>
-
-            {/* Variants */}
-            {variants && variants.length > 0 && (
-              <div className="mb-6">
-                <h3 className="font-semibold mb-3">Options</h3>
-                <div className="grid grid-cols-2 gap-3">
-                  {variants.map((variant) => (
-                    <Card key={variant.id} className="p-3 cursor-pointer hover:border-primary">
-                      <p className="font-medium">{variant.name}</p>
-                      {variant.color && <p className="text-sm text-muted-foreground">{variant.color}</p>}
-                      {variant.size && <p className="text-sm text-muted-foreground">{variant.size}</p>}
-                    </Card>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Quantity */}
-            <div className="mb-6">
-              <label className="block font-semibold mb-2">Quantity</label>
-              <div className="flex items-center gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                >
-                  −
-                </Button>
-                <span className="w-12 text-center font-semibold">{quantity}</span>
-                <Button variant="outline" onClick={() => setQuantity(quantity + 1)}>
-                  +
-                </Button>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div className="flex gap-3">
-              <Button
-                size="lg"
-                className="flex-1"
-                onClick={handleAddToCart}
-                disabled={addToCartMutation.isPending}
-              >
-                {addToCartMutation.isPending ? "Adding..." : "Add to Cart"}
-              </Button>
-              <Button
-                size="lg"
-                variant="outline"
-                onClick={handleAddToWishlist}
-                disabled={addToWishlistMutation.isPending}
-              >
-                <Heart className="w-5 h-5" />
-              </Button>
-            </div>
-
-            {/* Product Info */}
-            <div className="mt-8 pt-8 border-t">
-              <h3 className="font-semibold mb-4">Product Details</h3>
-              <ul className="space-y-2 text-sm">
-                <li><span className="font-medium">Category:</span> {product.category}</li>
-                <li><span className="font-medium">Customizable:</span> {product.isCustomizable ? "Yes" : "No"}</li>
-                <li><span className="font-medium">SKU:</span> {product.sku}</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="legz-scope legz-backdrop min-h-screen">
+      <CutoffBanner />
+      <StoreHeader />
+      <main className="mx-auto max-w-[1280px] px-4 pb-16 pt-6 sm:px-10">
+        <Link href="/products" className="legz-btn legz-btn--ghost legz-btn--sm">← Back to shop</Link>
+        {body}
+      </main>
     </div>
   );
 }

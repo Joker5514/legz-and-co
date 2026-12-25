@@ -9,7 +9,8 @@ import { registerOpsWebhooks } from "../opsWebhooks";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
-import { csrfGuard, securityHeaders, validateServerSecrets } from "./security";
+import { csrfGuard, securityHeaders } from "./security";
+import { validateProductionEnv } from "../envValidation";
 import { validateSquareConfig } from "../pricing";
 
 function isPortAvailable(port: number): Promise<boolean> {
@@ -36,7 +37,7 @@ async function startServer() {
   // demo mode with no SQUARE_* values remains valid and never charges.
   const problems = [
     ...validateSquareConfig(),
-    ...(process.env.NODE_ENV === "production" ? validateServerSecrets() : []),
+    ...(process.env.NODE_ENV === "production" ? validateProductionEnv() : []),
   ];
   if (problems.length) {
     throw new Error("Refusing to start: " + problems.join("; "));

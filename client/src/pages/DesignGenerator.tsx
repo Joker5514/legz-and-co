@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2, Sparkles, ShoppingCart, Download } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { useLocation } from "wouter";
 import { toast } from "sonner";
 
 interface GeneratedDesign {
@@ -20,6 +21,7 @@ interface GeneratedDesign {
  * Allows customers to generate custom t-shirt designs using AI
  */
 export default function DesignGenerator() {
+  const [, navigate] = useLocation();
   const [prompt, setPrompt] = useState("");
   const [style, setStyle] = useState("modern");
   const [colorScheme, setColorScheme] = useState("vibrant");
@@ -130,14 +132,16 @@ export default function DesignGenerator() {
     link.click();
   };
 
-  const handleAddToCart = async () => {
+  // This generator produces artwork only; it cannot put a design on a real
+  // product. Never fake an add-to-cart: route to the design studio, which
+  // saves to cart only after spelling QA against a real product.
+  const handleAddToCart = () => {
     if (!selectedDesign) {
       toast.error("Please select a design first");
       return;
     }
-
-    toast.success("Added to cart! Redirecting to checkout...");
-    // TODO: Implement add to cart functionality
+    toast.info("This preview isn't in your cart yet — finish it in the design studio so it's saved on a real product.");
+    navigate("/design-studio");
   };
 
   return (
@@ -415,7 +419,7 @@ export default function DesignGenerator() {
 
                   <Button onClick={handleAddToCart} className="w-full">
                     <ShoppingCart className="w-4 h-4 mr-2" />
-                    Add to Cart
+                    Finish in design studio
                   </Button>
                 </div>
               )}

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, validateSavedSettings, upgradeSettings } from "./opsStore";
 import { chatRateLimited, resetRateLimitsForTests } from "./routers/ops";
 import { parseDailyLimit } from "./routers/designGeneration";
-import { computeTotals, shippingPolicyText, FREE_SHIPPING_THRESHOLD_CENTS } from "./pricing";
+import { computeTotals, shippingPolicyText } from "./pricing";
+import { confirmedSettings } from "./test/testSettings";
 import { DEFAULT_KB } from "./customerService";
 
 describe("AI safety defaults (H5)", () => {
@@ -37,14 +38,22 @@ describe("AI design quota (M2)", () => {
   });
 });
 
-describe("shipping policy text matches pricing (M7)", () => {
-  it("says free shipping only above the threshold, like computeTotals", () => {
-    const at = computeTotals([{ productId: 1, quantity: 1, unitCents: FREE_SHIPPING_THRESHOLD_CENTS, totalCents: FREE_SHIPPING_THRESHOLD_CENTS, name: "x" }]);
-    expect(at.shippingCents).toBeGreaterThan(0); // exactly $100 is NOT free
-    expect(shippingPolicyText()).toContain("free on orders over $100");
+describe("fulfillment policy text matches settings pricing (M7)", () => {
+  it("quotes the owner fee/threshold/tax that computeTotals charges", () => {
+    const settings = confirmedSettings();
+    const at = computeTotals(
+      [{ productId: 1, quantity: 1, unitCents: 7500, totalCents: 7500, name: "x" }],
+      settings, "shipping",
+    );
+    expect(at.fulfillmentCents).toBe(0); // free at the owner threshold
+    const text = shippingPolicyText(settings);
+    expect(text).toContain("Shipping is $7, free on orders of $75 or more");
+    expect(text).toContain("Local delivery is $5 in Mobile and Saraland");
+    expect(text).toContain("Pickup is free at Mobile pickup counter");
+    expect(text).toContain("9.25%");
     const kb = DEFAULT_KB.find((e) => e.slug === "shipping")!;
-    expect(kb.body).toContain(shippingPolicyText());
-    expect(kb.body).not.toContain("$100 or more");
+    // Static KB invents no fees; opsStore.getKb injects this settings text.
+    expect(kb.body).not.toMatch(/\$\d/);
   });
 });
 

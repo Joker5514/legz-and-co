@@ -11,6 +11,8 @@ import { StoreHeader } from "@/components/legz/StoreHeader";
 import { TeeStage } from "@/components/legz/TeeStage";
 import { Tilt } from "@/components/legz/Tilt";
 import { TrustBar } from "@/components/legz/TrustBar";
+import { customizationSummary } from "./storefront";
+import { SignInCta } from "@/components/legz/SignInCta";
 
 /**
  * Cart (mockup c05). Every amount is integer cents from cart.quote, which
@@ -19,6 +21,9 @@ import { TrustBar } from "@/components/legz/TrustBar";
 export default function Cart() {
   const [, navigate] = useLocation();
   const quote = trpc.cart.quote.useQuery(undefined, { retry: false });
+  const items = trpc.cart.getItems.useQuery(undefined, { retry: false });
+  const status = trpc.owner.storeStatus.useQuery(undefined, { retry: false, staleTime: 60_000 });
+  const customById = new Map((items.data ?? []).map((i: any) => [i.id, customizationSummary(i.customizationData)]));
   const utils = trpc.useUtils();
   const removeItem = trpc.cart.removeItem.useMutation();
   const updateQuantity = trpc.cart.updateQuantity.useMutation();
@@ -60,14 +65,21 @@ export default function Cart() {
       </div>
     );
   } else if (quote.error && !q) {
+    const unauth = (quote.error as any)?.data?.code === "UNAUTHORIZED";
     body = (
       <div className="legz-card mt-8">
-        <ErrorState
-          title="We couldn't load your cart"
-          body="Check your connection and try again. Nothing in your cart has changed."
-          onRetry={() => void quote.refetch()}
-          retrying={quote.isFetching}
-        />
+        {unauth ? (
+          <EmptyState title="Sign in to see your cart"
+            body="Your cart is saved to your account so your size, color and name choices stay put."
+            action={<SignInCta label="Sign in" />} />
+        ) : (
+          <ErrorState
+            title="We couldn't load your cart"
+            body="Check your connection and try again. Nothing in your cart has changed."
+            onRetry={() => void quote.refetch()}
+            retrying={quote.isFetching}
+          />
+        )}
       </div>
     );
   } else if (lines.length === 0) {
@@ -101,6 +113,9 @@ export default function Cart() {
                     <p className="text-sm legz-muted">
                       <MoneyText cents={l.unitCents} /> each
                     </p>
+                    {(customById.get(l.cartItemId) ?? []).length > 0 && (
+                      <p className="text-sm legz-muted">{(customById.get(l.cartItemId) ?? []).join(" · ")}</p>
+                    )}
                     <div className="mt-2 flex items-center gap-2">
                       <div className="legz-qty" role="group" aria-label={"Quantity for " + name}>
                         <button type="button" className="legz-btn legz-btn--ghost legz-btn--icon" aria-label="Decrease quantity" disabled={busy || l.quantity <= 1} onClick={() => void onQuantity(l.cartItemId, l.quantity - 1)}>
@@ -129,10 +144,16 @@ export default function Cart() {
             </p>
           )}
           {/* Shipping/tax wording comes only from server/pricing.ts shippingPolicyText() via cart.quote. */}
-          {q?.shippingPolicy && (
+          {(q?.fulfillmentPolicy ?? q?.shippingPolicy) && (
             <p className="mt-3 rounded-xl px-4 py-3 text-sm text-center" style={{ border: "1px solid var(--gold-700)", background: "oklch(0.755 0.133 86.6 / 7%)", color: "var(--gold-300)" }}>
-              {q.shippingPolicy}
+              {q.fulfillmentPolicy ?? q.shippingPolicy}
             </p>
+          )}
+          {((q as any)?.checkoutBlockers?.length ?? 0) > 0 && (
+            <div className="mt-3 text-sm" role="alert">
+              <p className="font-semibold">Checkout is paused:</p>
+              <ul className="list-disc pl-5">{(q as any).checkoutBlockers.map((b: string) => <li key={b}>{b}</li>)}</ul>
+            </div>
           )}
         </Reveal>
 
@@ -141,7 +162,7 @@ export default function Cart() {
           <Tilt max={4} className="legz-card legz-card--raised flex flex-col gap-3">
           <h2 className="legz-h3 legz-z">Order summary</h2>
           <SummaryRow label={"Subtotal (" + itemCount + (itemCount === 1 ? " item)" : " items)")}><MoneyText cents={totals?.subtotalCents} /></SummaryRow>
-          <SummaryRow label="Shipping"><MoneyText cents={totals?.shippingCents} /></SummaryRow>
+          <SummaryRow label="Pickup / delivery / shipping"><MoneyText cents={(totals as any)?.fulfillmentCents ?? totals?.shippingCents} /></SummaryRow>
           <SummaryRow label="Tax"><MoneyText cents={totals?.taxCents} /></SummaryRow>
           <hr className="legz-rule" />
           <div className="flex items-baseline justify-between">
@@ -149,6 +170,7 @@ export default function Cart() {
             <MoneyText cents={totals?.totalCents} className="text-[22px] font-bold" />
           </div>
           <p className="text-xs legz-faint">Totals are priced on the server; the order is charged exactly this on Square.</p>
+          {status.data?.turnaround && <p className="text-sm legz-muted">Turnaround: {status.data.turnaround}. Pickup / delivery / shipping is chosen at checkout, before you pay.</p>}
           <button type="button" className="legz-btn legz-btn--primary legz-btn--lg legz-btn--block legz-desktop-only" disabled={!totals} onClick={() => navigate("/checkout")}>
             Checkout
           </button>

@@ -8,7 +8,7 @@ import { getLoginUrl } from "@/const";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Loader2, Sparkles, RefreshCw, Shirt, X } from "lucide-react";
 
-type Design = { designUrl: string; style: string; prompt: string };
+type Design = { designUrl: string; style: string; prompt: string; demo?: boolean };
 type Msg =
   | { from: "you" | "ai"; text: string }
   | { from: "ai"; text: string; designs: Design[] };
@@ -54,6 +54,7 @@ export default function DesignChat() {
       ),
     style,
     prompt,
+    demo: true,
   });
 
   const run = async (prompt: string, mode: "one" | "variations") => {
@@ -128,7 +129,7 @@ export default function DesignChat() {
     return (
       <Button
         data-legz-float
-        className="fixed bottom-4 left-4 z-50 rounded-full shadow-[0_8px_30px_rgba(212,175,55,0.35)]"
+        className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-4 z-50 min-h-11 rounded-full shadow-[0_8px_30px_rgba(212,175,55,0.35)]"
         onClick={() => setOpen(true)}
         aria-label="Design with AI chat"
       >
@@ -137,7 +138,7 @@ export default function DesignChat() {
     );
 
   return (
-    <div data-legz-float className="fixed bottom-4 left-4 z-50 w-[94vw] max-w-md rounded-2xl border border-gold/30 bg-background shadow-[0_20px_60px_rgba(0,0,0,0.7)] flex flex-col overflow-hidden">
+    <div data-legz-float className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-4 z-50 w-[94vw] max-w-md rounded-2xl border border-gold/30 bg-background shadow-[0_20px_60px_rgba(0,0,0,0.7)] flex flex-col overflow-hidden">
       <div className="flex items-center justify-between px-4 py-3 border-b premium-hero sparkle-field">
         <div className="flex items-center gap-2">
           <img src={BRAND.logoDark} alt="" className="h-9 w-auto" />
@@ -150,6 +151,15 @@ export default function DesignChat() {
           <X className="w-4 h-4" />
         </Button>
       </div>
+
+      {status.data && !status.data.configured && (
+        <div
+          role="note"
+          className="px-4 py-2 text-sm font-semibold text-center bg-gold/15 text-gold-bright border-b border-gold/30"
+        >
+          Demo preview only — AI image generation is not connected yet. Nothing here is a real generated design.
+        </div>
+      )}
 
       <div className="h-96 overflow-y-auto p-3 space-y-3">
         {msgs.map((m, i) => (
@@ -165,7 +175,7 @@ export default function DesignChat() {
               <div className="grid grid-cols-1 gap-3 mt-2">
                 {m.designs.map((d, j) => (
                   <div key={j} className="rounded-xl overflow-hidden border border-gold/25 bg-black">
-                    <img src={d.designUrl} alt={`Generated design: ${d.prompt}`} className="w-full aspect-square object-cover" />
+                    <img src={d.designUrl} alt={d.demo ? `Demo preview (not AI-generated): ${d.prompt}` : `Generated design: ${d.prompt}`} className="w-full aspect-square object-cover" />
                     <div className="flex gap-2 p-2">
                       <Button size="sm" className="flex-1" onClick={() => applyToGarment(d)}>
                         <Shirt className="w-4 h-4" /> Put on a garment

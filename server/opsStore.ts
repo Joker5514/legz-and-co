@@ -3,7 +3,7 @@
  * place, in-memory demo otherwise (clearly labeled via `persistence`).
  * In-memory data resets on restart — never presented as durable.
  */
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import {
   csConversations, inboxMessages, callLogs, ownerNotifications, kbEntries,
   socialPosts, supportTickets, systemSettings, orders, users, customers,
@@ -12,6 +12,12 @@ import {
 } from "../drizzle/schema";
 import { getDb } from "./db";
 import { DEFAULT_KB, type KbEntry } from "./customerService";
+import {
+  DEFAULT_STORE_SETTINGS,
+  OWNER_STORE_SETTINGS_KEY,
+  parseStoreSettings,
+  type StoreSettings,
+} from "./storeSettings";
 
 export type Channel = "website" | "email" | "messenger" | "instagram" | "whatsapp" | "sms" | "tiktok" | "x" | "phone";
 export type Mode = "off" | "draft" | "auto";
@@ -23,6 +29,18 @@ export interface OpsSettings {
   digestEnabled: boolean;
   /** Phase 4: owner payments kill switch (env PAYMENTS_KILL_SWITCH also forces). */
   paymentsKillSwitch: boolean;
+  /**
+   * Owner Simple Mode store rules, merged read-only from
+   * systemSettings.owner_store_settings. The top-level aliases are the exact
+   * shape Lane D switch-readiness reads; saveSettings strips them before
+   * persisting ops_settings so the owner row stays the single source.
+   */
+  storeSettings?: StoreSettings;
+  pickup?: StoreSettings["pickup"];
+  delivery?: StoreSettings["delivery"];
+  shipping?: StoreSettings["shipping"];
+  turnaround?: StoreSettings["turnaround"];
+  storeRulesConfirmed?: boolean;
 }
 export const DEFAULT_SETTINGS: OpsSettings = {
   aiEnabled: true,
@@ -55,24 +73,52 @@ export async function persistence(): Promise<"database" | "memory-demo"> {
 }
 async function db() { return (await persistence()) === "database" ? getDb() : null; }
 
+function withStoreAliases(base: OpsSettings, store: StoreSettings): OpsSettings {
+  return {
+    ...base,
+    storeSettings: store,
+    pickup: store.pickup,
+    delivery: store.delivery,
+    shipping: store.shipping,
+    turnaround: store.turnaround,
+    storeRulesConfirmed: store.storeRulesConfirmed,
+    ownerNotifyEmail: base.ownerNotifyEmail || store.ownerAlerts.email || "",
+  };
+}
+
 export async function getSettings(): Promise<OpsSettings> {
   const d = await db();
   if (d) {
+    let base = DEFAULT_SETTINGS;
     const rows = await d.select().from(systemSettings).where(eq(systemSettings.key, "ops_settings")).limit(1);
     if (rows[0]) {
       try {
         // A present but empty/null value is unreadable, not "use defaults".
         if (!rows[0].value || !rows[0].value.trim()) throw new Error("ops_settings row is empty");
-        return upgradeSettings(validateSavedSettings(JSON.parse(rows[0].value)));
+        base = upgradeSettings(validateSavedSettings(JSON.parse(rows[0].value)));
       } catch (err) {
         // H9: corrupt settings must not silently resume payments or AUTO replies.
         console.error("[ops] ops_settings is unreadable - failing closed (payments paused, AI off)", err);
-        return { ...DEFAULT_SETTINGS, aiEnabled: false, paymentsKillSwitch: true };
+        base = { ...DEFAULT_SETTINGS, aiEnabled: false, paymentsKillSwitch: true };
       }
     }
-    return DEFAULT_SETTINGS;
+    try {
+      const storeRows = await d.select().from(systemSettings)
+        .where(eq(systemSettings.key, OWNER_STORE_SETTINGS_KEY)).limit(1);
+      if (!storeRows[0]) return withStoreAliases(base, DEFAULT_STORE_SETTINGS);
+      if (!storeRows[0].value || !storeRows[0].value.trim()) {
+        throw new Error("owner_store_settings row is empty");
+      }
+      return withStoreAliases(base, parseStoreSettings(JSON.parse(storeRows[0].value)));
+    } catch (err) {
+      console.error("[ops] owner_store_settings is unreadable - failing closed (payments paused, AI off)", err);
+      return withStoreAliases(
+        { ...base, aiEnabled: false, paymentsKillSwitch: true },
+        DEFAULT_STORE_SETTINGS,
+      );
+    }
   }
-  return mem.settings ?? DEFAULT_SETTINGS;
+  return withStoreAliases(mem.settings ?? DEFAULT_SETTINGS, DEFAULT_STORE_SETTINGS);
 }
 /**
  * Settings saved before settingsVersion 2 may carry the old AUTO defaults for
@@ -107,20 +153,37 @@ export function upgradeSettings(saved: any): OpsSettings {
   }
   return { ...DEFAULT_SETTINGS, ...saved, modes };
 }
-export async function saveSettings(s: OpsSettings) {
-  s = { ...s, settingsVersion: SETTINGS_VERSION } as OpsSettings;
+export async function saveSettings(input: OpsSettings) {
+  // Store-rule aliases are merged on read from owner_store_settings; never
+  // persist a second copy inside ops_settings where it could go stale.
+  const {
+    storeSettings: _storeSettings,
+    pickup: _pickup,
+    delivery: _delivery,
+    shipping: _shipping,
+    turnaround: _turnaround,
+    storeRulesConfirmed: _storeRulesConfirmed,
+    ...rest
+  } = input;
+  const s = { ...rest, settingsVersion: SETTINGS_VERSION } as OpsSettings;
   const d = await db();
   if (d) {
     const existing = await d.select().from(systemSettings).where(eq(systemSettings.key, "ops_settings")).limit(1);
     if (existing.length) await d.update(systemSettings).set({ value: JSON.stringify(s) }).where(eq(systemSettings.key, "ops_settings"));
     else await d.insert(systemSettings).values({ key: "ops_settings", value: JSON.stringify(s), type: "json" });
   } else mem.settings = s;
-  return s;
+  return input.storeSettings ? withStoreAliases(s, input.storeSettings) : s;
 }
 
-function withCurrentShipping(entries: KbEntry[]): KbEntry[] {
-  const shipping = DEFAULT_KB.find((k) => k.slug === "shipping");
-  return entries.map((r) => (r.slug === "shipping" && shipping ? { ...r, body: shipping.body } : r));
+async function withCurrentShipping(entries: KbEntry[]): Promise<KbEntry[]> {
+  // Shipping wording always comes from owner-confirmed store settings so a
+  // stored KB row can never quote stale or invented fees/tax.
+  const { fulfillmentPolicyText } = await import("./pricing");
+  const settings = (await getSettings()).storeSettings ?? DEFAULT_STORE_SETTINGS;
+  const body =
+    fulfillmentPolicyText(settings) +
+    " You will get an order confirmation after checkout; tracking is shared once your order ships.";
+  return entries.map((r) => (r.slug === "shipping" ? { ...r, body } : r));
 }
 export async function getKb(): Promise<KbEntry[]> {
   const d = await db();
@@ -129,9 +192,9 @@ export async function getKb(): Promise<KbEntry[]> {
     // Shipping wording always comes from server/pricing.ts so a stored row can
     // never quote stale thresholds.
     if (rows.length) return withCurrentShipping(rows as KbEntry[]);
-    return DEFAULT_KB;
+    return withCurrentShipping(DEFAULT_KB);
   }
-  return mem.kb.length ? withCurrentShipping(mem.kb) : DEFAULT_KB;
+  return withCurrentShipping(mem.kb.length ? mem.kb : DEFAULT_KB);
 }
 export async function upsertKb(entry: KbEntry) {
   const d = await db();
@@ -281,21 +344,36 @@ export async function updatePost(id: number, patch: Row) {
   else { const p = mem.posts.find((x) => x.id === id); if (p) Object.assign(p, patch, { updatedAt: new Date() }); }
 }
 
-/** Order lookup with email verification (order id or orderNumber + checkout email). */
+/**
+ * Order lookup with contact verification for the AI assistant. Exact
+ * order number (or a bare numeric id) plus the checkout/account email.
+ * A mismatch and a missing order both return found:false.
+ */
 export async function lookupOrder(orderRef: string, email: string) {
   const d = await db();
   if (!d) return { found: false as const };
-  const idNum = Number(orderRef.replace(/\D/g, ""));
-  const rows = idNum
-    ? await d.select().from(orders).where(eq(orders.id, idNum)).limit(1)
-    : await d.select().from(orders).where(eq(orders.orderNumber, orderRef)).limit(1);
+  const ref = orderRef.trim();
+  const rows = /^#?\d+$/.test(ref)
+    ? await d.select().from(orders).where(eq(orders.id, Number(ref.replace("#", "")))).limit(1)
+    : await d.select().from(orders).where(sql`lower(${orders.orderNumber}) = ${ref.toLowerCase()}`).limit(1);
   if (!rows.length) return { found: false as const };
   const order = rows[0];
+  const wanted = email.trim().toLowerCase();
+  const known = [order.contactEmail];
   const cust = await d.select().from(customers).where(eq(customers.id, order.customerId)).limit(1);
-  if (!cust.length) return { found: false as const };
-  const user = await d.select().from(users).where(eq(users.id, cust[0].userId)).limit(1);
-  if (!user.length || (user[0].email ?? "").toLowerCase() !== email.trim().toLowerCase()) return { found: false as const };
-  return { found: true as const, status: order.status ?? "pending", paymentStatus: order.paymentStatus ?? "unpaid", total: String(order.total) };
+  if (cust.length) {
+    const user = await d.select().from(users).where(eq(users.id, cust[0].userId)).limit(1);
+    known.push(user[0]?.email);
+  }
+  if (!known.some((k) => k && k.toLowerCase() === wanted)) return { found: false as const };
+  return {
+    found: true as const,
+    status: order.status ?? "pending",
+    paymentStatus: order.paymentStatus ?? "unpaid",
+    total: String(order.total),
+    orderNumber: order.orderNumber,
+    fulfillmentMethod: order.fulfillmentMethod ?? "shipping",
+  };
 }
 
 export async function todayStats() {

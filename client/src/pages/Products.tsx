@@ -1,150 +1,130 @@
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { useMemo, useState } from "react";
+import { Link } from "wouter";
+import { Loader2, Search, ShoppingBag } from "lucide-react";
 import { trpc } from "@/lib/trpc";
-import { Link, useLocation } from "wouter";
-import { Loader2, Search, Heart } from "lucide-react";
+import { CutoffBanner } from "@/components/legz/CutoffBanner";
+import { StoreHeader } from "@/components/legz/StoreHeader";
+import { EmptyState } from "@/components/legz/EmptyState";
+import { ErrorState } from "@/components/legz/ErrorState";
+import { MoneyText } from "@/components/legz/MoneyText";
+import { decimalToCents } from "@/components/legz/money";
+import { filterSortProducts, productCategories, type SortKey } from "./storefront";
 
+/** Shop: search + category/customizable filter + sort over the real catalog. */
 export default function Products() {
-  const [, navigate] = useLocation();
-  const [searchTerm, setSearchTerm] = useState("");
-  const [sortBy, setSortBy] = useState("newest");
-  const { data: products, isLoading } = trpc.products.list.useQuery({ limit: 50 });
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="animate-spin w-8 h-8" />
-      </div>
-    );
-  }
-
-  let filteredProducts = (products || []).filter(product =>
-    product.name.toLowerCase().includes(searchTerm.toLowerCase())
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("q") ?? "");
+  const [category, setCategory] = useState("");
+  const [customOnly, setCustomOnly] = useState(false);
+  const [sort, setSort] = useState<SortKey>("newest");
+  const query = trpc.products.list.useQuery({ limit: 100, offset: 0 }, { retry: false });
+  const status = trpc.owner.storeStatus.useQuery(undefined, { retry: false, staleTime: 60_000 });
+  const products = useMemo(() => query.data ?? [], [query.data]);
+  const shown = useMemo(
+    () => filterSortProducts(products as any, { search, category, customizableOnly: customOnly, sort }),
+    [products, search, category, customOnly, sort],
   );
-
-  if (sortBy === "price-low") {
-    filteredProducts.sort((a: any, b: any) => a.basePrice - b.basePrice);
-  } else if (sortBy === "price-high") {
-    filteredProducts.sort((a: any, b: any) => b.basePrice - a.basePrice);
-  }
+  const categories = useMemo(() => productCategories(products as any), [products]);
+  const clear = () => { setSearch(""); setCategory(""); setCustomOnly(false); setSort("newest"); };
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-primary to-primary/80 text-primary-foreground py-12">
-        <div className="container mx-auto px-4">
-          <h1 className="text-4xl font-bold mb-2">Shop Our Collection</h1>
-          <p className="text-lg opacity-90">Discover premium custom apparel for every occasion</p>
-        </div>
-      </div>
+    <div className="legz-scope legz-backdrop min-h-screen">
+      <CutoffBanner />
+      <StoreHeader />
+      <main className="mx-auto max-w-[1280px] px-4 pb-16 pt-8 sm:px-10">
+        <header>
+          <h1 className="legz-h1 legz-gradient-text">Shop</h1>
+          <p className="legz-muted mt-2">
+            Custom apparel, made to order.
+            {status.data?.turnaround ? " Turnaround: " + status.data.turnaround + "." : ""}
+          </p>
+        </header>
 
-      <div className="container mx-auto px-4 py-8">
-        <div className="flex flex-col lg:flex-row gap-8">
-          {/* Sidebar */}
-          <aside className="lg:w-64 space-y-6">
-            {/* Search */}
-            <div>
-              <h3 className="font-semibold mb-3">Search</h3>
-              <div className="relative">
-                <Input
-                  placeholder="Search products..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-10"
-                />
-                <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
-              </div>
+        <form className="legz-card mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4" role="search"
+          aria-label="Search and filter products" onSubmit={(e) => e.preventDefault()}>
+          <div className="legz-input">
+            <label htmlFor="shop-search">Search</label>
+            <div className="relative">
+              <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 legz-faint" aria-hidden="true" />
+              <input id="shop-search" className="legz-field w-full" style={{ paddingLeft: 36 }}
+                type="search" placeholder="Hoodie, faith, crewneck…" value={search}
+                onChange={(e) => setSearch(e.target.value)} autoComplete="off" />
             </div>
-
-            {/* Sort */}
-            <div>
-              <h3 className="font-semibold mb-3">Sort By</h3>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                className="w-full border rounded-lg px-3 py-2 bg-background"
-              >
-                <option value="newest">Newest</option>
-                <option value="price-low">Price: Low to High</option>
-                <option value="price-high">Price: High to Low</option>
-              </select>
-            </div>
-          </aside>
-
-          {/* Main Content */}
-          <div className="flex-1">
-            {/* Results Header */}
-            <div className="flex items-center justify-between mb-6">
-              <p className="text-muted-foreground">
-                Showing {filteredProducts.length} product{filteredProducts.length !== 1 ? "s" : ""}
-              </p>
-            </div>
-
-            {/* Products Grid */}
-            {filteredProducts.length === 0 ? (
-              <Card>
-                <CardContent className="pt-12 text-center">
-                  <p className="text-muted-foreground mb-4">No products found matching your criteria</p>
-                  <Button onClick={() => setSearchTerm("")}>Clear Filters</Button>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filteredProducts.map((product: any) => (
-                  <Card
-                    key={product.id}
-                    className="hover:shadow-lg transition-shadow cursor-pointer"
-                    onClick={() => navigate(`/products/${product.id}`)}
-                  >
-                    <CardContent className="pt-6">
-                      <div className="mb-4">
-                        <div className="bg-muted h-48 rounded-lg mb-4 flex items-center justify-center">
-                          <span className="text-muted-foreground">Product Image</span>
-                        </div>
-                        <div className="flex items-center justify-between mb-2">
-                          <h3 className="font-semibold text-lg">{product.name}</h3>
-                          <button
-                            className="text-muted-foreground hover:text-primary transition-colors"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <Heart className="w-5 h-5" />
-                          </button>
-                        </div>
-                        <p className="text-muted-foreground text-sm mb-3 line-clamp-2">
-                          {product.description}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center justify-between mb-4">
-                        <span className="text-2xl font-bold text-primary">${product.basePrice}</span>
-                      </div>
-
-                      <div className="space-y-2">
-                        <Button
-                          className="w-full"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigate(`/products/${product.id}`);
-                          }}
-                        >
-                          View Details
-                        </Button>
-                        <Link href={`/customize/${product.id}`}>
-                          <Button variant="outline" className="w-full">
-                            Customize
-                          </Button>
-                        </Link>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            )}
           </div>
-        </div>
-      </div>
+          <div className="legz-input">
+            <label htmlFor="shop-category">Category</label>
+            <select id="shop-category" className="legz-field" value={category}
+              onChange={(e) => setCategory(e.target.value)}>
+              <option value="">All categories</option>
+              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          <div className="legz-input">
+            <label htmlFor="shop-sort">Sort by</label>
+            <select id="shop-sort" className="legz-field" value={sort}
+              onChange={(e) => setSort(e.target.value as SortKey)}>
+              <option value="newest">Newest</option>
+              <option value="price-low">Price: low to high</option>
+              <option value="price-high">Price: high to low</option>
+              <option value="name">Name A–Z</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-3 min-h-11 self-end font-semibold">
+            <input type="checkbox" className="h-5 w-5" checked={customOnly}
+              onChange={(e) => setCustomOnly(e.target.checked)} />
+            Can add a name
+          </label>
+        </form>
+
+        {query.isLoading ? (
+          <div className="flex min-h-[30vh] items-center justify-center" role="status">
+            <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <span className="sr-only">Loading products…</span>
+          </div>
+        ) : query.error && !query.data ? (
+          <div className="legz-card mt-6">
+            <ErrorState title="We couldn't load the shop" body="Check your connection and try again."
+              onRetry={() => void query.refetch()} retrying={query.isFetching} />
+          </div>
+        ) : shown.length === 0 ? (
+          <div className="legz-card mt-6">
+            <EmptyState icon={ShoppingBag}
+              title={products.length === 0 ? "No products are showing yet" : "Nothing matches that search"}
+              body={products.length === 0
+                ? "The owner hasn't put products up yet. Check back soon, or ask us about a custom piece."
+                : "Try a different word or clear the filters."}
+              action={products.length > 0
+                ? <button type="button" className="legz-btn legz-btn--primary" onClick={clear}>Clear search &amp; filters</button>
+                : <Link href="/support" className="legz-btn legz-btn--primary">Ask about a custom piece</Link>} />
+          </div>
+        ) : (
+          <>
+            <p className="legz-muted mt-6" role="status">
+              Showing {shown.length} of {products.length} product{products.length === 1 ? "" : "s"}
+            </p>
+            <ul className="grid grid-cols-1 gap-5 mt-4 sm:grid-cols-2 lg:grid-cols-3">
+              {shown.map((p: any) => (
+                <li key={p.id} className="legz-card flex flex-col gap-3">
+                  {p.imageUrl ? (
+                    <img src={p.imageUrl} alt={p.name} className="w-full h-52 object-cover rounded-xl" loading="lazy" />
+                  ) : (
+                    <div className="w-full h-52 rounded-xl flex items-center justify-center legz-muted"
+                      style={{ background: "var(--ink-800)" }} aria-hidden="true">Legz &amp; Co.</div>
+                  )}
+                  <h2 className="legz-h3" style={{ fontSize: "1.25rem" }}>{p.name}</h2>
+                  {p.description && <p className="legz-muted text-sm line-clamp-2">{p.description}</p>}
+                  <p className="text-sm legz-muted">
+                    {p.category ? p.category + " · " : ""}{p.isCustomizable ? "Can add a name" : "Ready-made design"}
+                  </p>
+                  <p className="text-2xl font-bold"><MoneyText cents={decimalToCents(p.basePrice)} fallback="Price at checkout" /></p>
+                  <Link href={"/products/" + p.id} className="legz-btn legz-btn--primary legz-btn--block mt-auto">
+                    Choose size &amp; options<span className="sr-only"> for {p.name}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </main>
     </div>
   );
 }

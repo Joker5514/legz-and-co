@@ -8,6 +8,27 @@
       "when": 1797299937883,
       "tag": "0000_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1798041928751,
+      "tag": "0001_owner_simple_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1798045511696,
+      "tag": "0002_square_connect_import",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1798045835778,
+      "tag": "0003_backend_integration",
+      "breakpoints": true
     }
   ]
 }
