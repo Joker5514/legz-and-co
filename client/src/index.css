@@ -217,26 +217,28 @@
     background-clip: text;
     color: transparent;
   }
-  /* Every visible "Legz" like the logo (Randy, Dec 25 2026): bold brush
-     script, uppercase, slanted, gold-glitter gradient — matching the
-     LEGZ lettering under the crown in legz-co-logo-dark.png. DOM text
-     stays "Legz" for screen readers; uppercase is visual only. */
+  /* Every visible "Legz" like Randy's embellished logo (Dec 25 2026):
+     bold brush script, uppercase, slanted, bright glitter-gold with a
+     soft gold glow — matching the LEGZ lettering under the crown in
+     legz-co-logo-dark.png. DOM text stays "Legz" for screen readers;
+     uppercase is visual only. */
   .legz-gold-word {
     font-family: "Yellowtail", "Playfair Display", cursive;
     text-transform: uppercase;
-    font-size: 1.38em;
+    font-size: 1.42em;
     font-weight: 400;
     letter-spacing: 0.01em;
     line-height: 0.9;
     display: inline-block;
-    transform: skewX(-6deg);
+    transform: skewX(-8deg);
     padding: 0 0.06em 0.08em 0;
     margin: 0 -0.02em;
     vertical-align: baseline;
-    background: linear-gradient(100deg, #8a6420 0%, #d4af37 28%, #f6e27a 52%, #d4af37 76%, #8a6420 100%);
+    background: linear-gradient(100deg, #9a6b14 0%, #e8b93c 22%, #fff3b0 48%, #f6d365 62%, #c9920e 82%, #8a5a0a 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
+    filter: drop-shadow(0 1px 6px rgb(212 175 55 / 45%));
   }
   .gold-rule {
     height: 1px;
