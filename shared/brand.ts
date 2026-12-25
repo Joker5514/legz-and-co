@@ -3,7 +3,9 @@ export const BRAND = {
   shortName: "Legz",
   tagline: "Wear Your Identity",
   description:
-    "Legz and Co — custom apparel & design, Mobile, Alabama. Wear Your Identity.",
+    // TODO(owner): public shop page says Theodore, Alabama; confirm public
+    // location wording before adding a city claim back.
+    "Legz and Co — custom apparel & design, made to order. Wear Your Identity.",
   // Diamond-crown logo (transparent PNGs in client/public)
   logoDark: "/legz-co-logo-dark.png", // for dark backgrounds
   logoLight: "/legz-co-logo-light.png", // for light backgrounds

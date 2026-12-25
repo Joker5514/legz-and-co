@@ -67,7 +67,7 @@ export default function Home() {
             {BRAND.tagline}
           </h1>
           <p className="text-lg md:text-xl text-muted-foreground mb-10 max-w-2xl mx-auto">
-            Custom apparel &amp; design from Mobile, Alabama. Describe it, generate it, wear it — pressed for the few.
+            Custom apparel &amp; design, made to order. Describe it, generate it, wear it — pressed for the few.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Button size="lg" onClick={() => navigate("/products")}>

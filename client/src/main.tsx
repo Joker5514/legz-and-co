@@ -54,6 +54,19 @@ const trpcClient = trpc.createClient({
   ],
 });
 
+// Optional Umami analytics: only load when fully configured. Unset env
+// must emit no script tag (a literal %VITE_...% placeholder caused a
+// browser request + server URIError noise on every page).
+const analyticsEndpoint = import.meta.env.VITE_ANALYTICS_ENDPOINT as string | undefined;
+const analyticsWebsiteId = import.meta.env.VITE_ANALYTICS_WEBSITE_ID as string | undefined;
+if (analyticsEndpoint?.trim() && analyticsWebsiteId?.trim()) {
+  const script = document.createElement("script");
+  script.defer = true;
+  script.src = `${analyticsEndpoint.replace(/\/$/, "")}/umami`;
+  script.dataset.websiteId = analyticsWebsiteId;
+  document.body.appendChild(script);
+}
+
 createRoot(document.getElementById("root")!).render(
   <trpc.Provider client={trpcClient} queryClient={queryClient}>
     <QueryClientProvider client={queryClient}>

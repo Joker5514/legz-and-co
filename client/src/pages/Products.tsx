@@ -34,7 +34,7 @@ export default function Products() {
         <header>
           <h1 className="legz-h1 legz-gradient-text">Shop</h1>
           <p className="legz-muted mt-2">
-            Custom apparel from Mobile, Alabama.
+            Custom apparel, made to order.
             {status.data?.turnaround ? " Turnaround: " + status.data.turnaround + "." : ""}
           </p>
         </header>
