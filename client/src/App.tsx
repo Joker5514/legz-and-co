@@ -18,6 +18,7 @@ const AIAssistant = lazy(() => import("./pages/AIAssistant"));
 const ProductCustomizer = lazy(() => import("./pages/ProductCustomizer"));
 const DesignGenerator = lazy(() => import("./pages/DesignGenerator"));
 const DesignStudio = lazy(() => import("./pages/DesignStudio"));
+const CustomShirts = lazy(() => import("./pages/CustomShirts"));
 const LoyaltyDashboard = lazy(() => import("./pages/LoyaltyDashboard"));
 const ProductDetail = lazy(() => import("./pages/ProductDetail"));
 const OrderConfirmation = lazy(() => import("./pages/OrderConfirmation"));
@@ -29,6 +30,10 @@ const ReferralPage = lazy(() => import("./pages/ReferralPage"));
 const ReferralDashboard = lazy(() => import("./pages/ReferralDashboard"));
 const SpinnerWheelPage = lazy(() => import("./pages/SpinnerWheelPage"));
 const SupportCenter = lazy(() => import("./pages/SupportCenter"));
+const Help = lazy(() => import("./pages/Help"));
+const Faq = lazy(() => import("./pages/Faq"));
+const Contact = lazy(() => import("./pages/Contact"));
+const Policies = lazy(() => import("./pages/Policies"));
 const CustomerDashboard = lazy(() => import("./pages/CustomerDashboard"));
 const TrackOrder = lazy(() => import("./pages/TrackOrder"));
 
@@ -45,6 +50,8 @@ const BlogList = lazy(() => import("./pages/Blog").then((m) => ({ default: m.Blo
 const BlogPostPage = lazy(() => import("./pages/Blog").then((m) => ({ default: m.BlogPostPage })));
 const Reviews = lazy(() => import("./pages/Reviews"));
 const About = lazy(() => import("./pages/About"));
+const Shop = lazy(() => import("./pages/Shop"));
+const Sourcing = lazy(() => import("./pages/Sourcing"));
 const OwnerHome = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerHome })));
 const OwnerProducts = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerProducts })));
 const OwnerSwitch = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerSwitch })));
@@ -60,6 +67,8 @@ function Router() {
       <Switch>
         {/* Core storefront */}
         <Route path={"/"} component={Home} />
+        <Route path={"/shop"} component={Shop} />
+        <Route path={"/sourcing"} component={Sourcing} />
         <Route path={"/products"} component={Products} />
         <Route path={"/products/:productId"} component={ProductDetail} />
         <Route path={"/cart"} component={Cart} />
@@ -75,8 +84,10 @@ function Router() {
         <Route path={"/dashboard"} component={CustomerDashboard} />
         <Route path={"/wishlist"} component={Wishlist} />
         <Route path={"/support"} component={SupportCenter} />
-        <Route path={"/help"} component={SupportCenter} />
-        <Route path={"/contact"} component={SupportCenter} />
+        <Route path={"/help"} component={Help} />
+        <Route path={"/faq"} component={Faq} />
+        <Route path={"/contact"} component={Contact} />
+        <Route path={"/policies"} component={Policies} />
         <Route path={"/reviews"} component={Reviews} />
         <Route path={"/blog/:slug"} component={BlogPostPage} />
         <Route path={"/blog"} component={BlogList} />
@@ -87,6 +98,7 @@ function Router() {
         <Route path={"/customize"} component={ProductCustomizer} />
         <Route path={"/design-generator"} component={DesignGenerator} />
         <Route path={"/design-studio"} component={DesignStudio} />
+        <Route path={"/custom-shirts"} component={CustomShirts} />
         <Route path={"/ai-assistant"} component={AIAssistant} />
 
         {/* Loyalty & Rewards */}

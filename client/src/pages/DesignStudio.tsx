@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { Link } from "wouter";
+import { StoreHeader } from "@/components/legz/StoreHeader";
+import { StoreFooter } from "@/components/legz/StoreFooter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -19,6 +22,9 @@ const STYLES = ["bold-slogan", "vintage", "minimal", "retro", "streetwear"] as c
 const SIZES = ["S", "M", "L", "XL", "2XL"] as const;
 const PLACEMENTS = ["front-center", "front-left-chest", "back-center"] as const;
 const SHIRT_COLORS = ["black", "white", "navy", "red", "gray", "pink"] as const;
+
+// Local gold span for the Legz word in headings (BrandName is another lane).
+const Legz = () => <span style={{ color: "#d4af37" }}>Legz</span>;
 
 type Preview = {
   imageUrl: string;
@@ -96,24 +102,62 @@ export default function DesignStudio() {
     "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm";
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
-      <Card>
+    <div className="legz-scope legz-backdrop min-h-screen">
+      <StoreHeader />
+      <main className="mx-auto max-w-3xl px-4 pb-16">
+        {/* Landing header / intro — honest about what works today. */}
+        <section className="py-10 text-center sm:py-12">
+          <p className="legz-eyebrow">Custom Apparel &amp; Design</p>
+          <h1 className="legz-h1 legz-gradient-text mt-3">
+            The <Legz /> Design Studio
+          </h1>
+          <p className="legz-muted mx-auto mt-4 max-w-2xl leading-relaxed">
+            Plan a shirt that's unmistakably yours: describe the design, set the
+            exact words, and choose the style, size, color, and placement.
+            Details are confirmed detail by detail before production — every
+            name spelled right, every detail checked.
+          </p>
+          <p className="legz-muted mx-auto mt-3 max-w-2xl text-sm leading-relaxed">
+            {generationAvailable
+              ? "When you generate a preview, we read the words back and check the spelling before anything can be saved to your cart."
+              : "Heads up, honestly: preview generation isn't switched on yet, so this page is for planning your design today — no fake previews, and nothing is charged. The rest of the shop works as normal."}
+          </p>
+          <div className="mt-6 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
+            <Link href="/products" className="legz-btn legz-btn--primary legz-btn--lg">
+              Shop custom apparel
+            </Link>
+            <Link href="/custom-shirts" className="legz-btn legz-btn--secondary legz-btn--lg">
+              How custom shirts work
+            </Link>
+          </div>
+        </section>
+
+        <Card>
         <CardHeader>
           <CardTitle>Design your shirt</CardTitle>
           <CardDescription>
-            Type what you want, set the exact words, style, size, color and placement — then
-            generate a preview. We read the words back and check the spelling before anything
-            can be saved to your cart.
+            Type what you want, set the exact words, style, size, color and placement
+            {generationAvailable
+              ? " — then generate a preview. We read the words back and check the spelling before anything can be saved to your cart."
+              : ". Preview generation is not switched on yet, so plan it here and shop ready designs in the meantime."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           {!generationAvailable && (
             <div role="status" className="rounded-md border border-dashed border-gold/40 bg-gold/10 p-4 text-sm">
-              <p className="font-medium">Design generation isn't switched on yet.</p>
-              <p className="mt-1 text-muted-foreground">
+              <p className="font-medium">
                 {studioStatus.isLoading
                   ? "Checking whether generation is available…"
-                  : "You can plan your words, style and placement here, but no preview can be generated until the owner switches generation on. Nothing will be charged."}
+                  : studioStatus.isError
+                    ? "We couldn't check whether generation is available."
+                    : (studioStatus.data?.reason ?? "Design generation isn't switched on yet.")}
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                {studioStatus.isLoading
+                  ? "One moment — the planner below works either way."
+                  : studioStatus.isError
+                    ? "Generation is treated as off until we can confirm otherwise. You can still plan your words, style and placement here; no preview will be generated and nothing will be charged."
+                    : "You can plan your words, style and placement here, but no preview can be generated until the owner switches generation on. No fake preview will be shown, and nothing will be charged."}
               </p>
             </div>
           )}
@@ -137,7 +181,7 @@ export default function DesignStudio() {
               maxLength={120}
             />
           </div>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-4">
             <div className="space-y-2">
               <Label htmlFor="design-style">Style</Label>
               <select
@@ -195,13 +239,13 @@ export default function DesignStudio() {
           <Button
             onClick={onGenerate}
             disabled={generate.isPending || !generationAvailable}
-            className="w-full min-h-11"
+            className="h-auto w-full min-h-11 whitespace-normal py-3 text-center"
           >
             {generate.isPending
               ? "Generating…"
               : generationAvailable
                 ? "Generate preview"
-                : "Generate preview — not switched on yet"}
+                : "Generate preview (not switched on yet)"}
           </Button>
 
           {notConfigured && (
@@ -250,7 +294,9 @@ export default function DesignStudio() {
             </div>
           )}
         </CardContent>
-      </Card>
-    </main>
+        </Card>
+      </main>
+      <StoreFooter />
+    </div>
   );
 }

@@ -194,16 +194,16 @@ export default function Home() {
               <h4 className="font-semibold mb-4">Shop</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
                 <li><a href="/products" className="hover:text-foreground">Products</a></li>
-                <li><a href="/products" className="hover:text-foreground">Shop all</a></li>
+                <li><a href="/shop" className="hover:text-foreground">Shop all</a></li>
                 <li><a href="/reviews" className="hover:text-foreground">Reviews</a></li>
               </ul>
             </div>
             <div>
               <h4 className="font-semibold mb-4">Support</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="/support" className="hover:text-foreground">Help Center</a></li>
-                <li><a href="/support" className="hover:text-foreground">Contact</a></li>
-                <li><a href="/support" className="hover:text-foreground">Pickup, delivery &amp; shipping</a></li>
+                <li><a href="/help" className="hover:text-foreground">Help Center</a></li>
+                <li><a href="/contact" className="hover:text-foreground">Contact</a></li>
+                <li><a href="/policies" className="hover:text-foreground">Pickup, delivery &amp; shipping</a></li>
               </ul>
             </div>
             <div>
@@ -219,7 +219,7 @@ export default function Home() {
               <ul className="space-y-2 text-sm text-muted-foreground">
                 <li><a href="/support" className="hover:text-foreground">Privacy</a></li>
                 <li><a href="/support" className="hover:text-foreground">Terms</a></li>
-                <li><a href="/support" className="hover:text-foreground">Policies</a></li>
+                <li><a href="/policies" className="hover:text-foreground">Policies</a></li>
               </ul>
             </div>
           </div>
