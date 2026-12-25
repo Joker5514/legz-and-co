@@ -3,12 +3,8 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router, protectedProcedure, adminProcedure } from "./_core/trpc";
 import { paymentRouter } from "./routers/payment";
-import { spinnerRouter } from "./routers/spinner";
-import { referralRouter } from "./routers/referral";
 import { adminRouter } from "./routers/admin";
 import { supportRouter } from "./routers/support";
-import { designRouter } from "./routers/design";
-import { marketingRouter } from "./routers/marketing";
 import { assistantRouter } from "./routers/assistant";
 import { designGenerationRouter } from "./routers/designGeneration";
 import { marketplaceRouter } from "./routers/marketplace";
@@ -529,8 +525,7 @@ export const appRouter = router({
   // ============================================================================
   // Referral/loyalty programs have no owner-configured earning or
   // redemption rules, so they are gated not-configured in production
-  // instead of presenting points/codes as a real program. The mock/demo
-  // referral stats router (referral.*) is gated the same way.
+  // instead of presenting points/codes as a real program.
   referrals: router({
     generateCode: protectedProcedure.mutation(async (): Promise<{ code: string }> => {
       assertMockDemoEnabled("Referral program");
@@ -616,10 +611,6 @@ export const appRouter = router({
   ops: opsRouter,
   squareConnect: squareConnectRouter,
   payment: paymentRouter,
-  spinner: spinnerRouter,
-  referral: referralRouter,
-  design: designRouter,
-  marketing: marketingRouter,
   // Modular plugins (OFF by default; core above never depends on these).
   plugins: pluginsRouter,
 });

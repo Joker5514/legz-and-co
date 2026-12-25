@@ -10,8 +10,10 @@ const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
  *   NODE_ENV=development ENABLE_MOCK_DEMO_ROUTES=1
  *
  * The flag is deliberately ignored in production, so copying a demo env
- * into a live deployment cannot re-enable fabricated marketplace, design,
- * marketing, spinner, or referral behavior.
+ * into a live deployment cannot re-enable fabricated behavior. The gated
+ * mock routers (marketplace/spinner/referral/design/marketing) were
+ * deleted Dec 24, 2026; this gate now guards only the inline
+ * referrals/loyalty not-configured surfaces in server/routers.ts.
  */
 export function isMockDemoEnabled(
   env: NodeJS.ProcessEnv = process.env
