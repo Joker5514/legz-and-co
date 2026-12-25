@@ -76,6 +76,9 @@ export default function Home() {
             <Button size="lg" variant="outline" className="border-gold/50 text-gold-bright" onClick={() => navigate("/design-generator")}>
               <Sparkles className="w-4 h-4" /> Design with AI
             </Button>
+            <Button size="lg" variant="outline" className="border-gold/50 text-gold-bright" onClick={() => navigate("/about")}>
+              Meet the Owner
+            </Button>
           </div>
           <div className="gold-rule max-w-md mx-auto mt-14" aria-hidden="true" />
           <p className="mt-6 text-xs tracking-[0.25em] uppercase text-muted-foreground">01 The blank · 02 The ink · 03 The crown · 04 Pressed for the few</p>
@@ -205,7 +208,7 @@ export default function Home() {
             <div>
               <h4 className="font-semibold mb-4">Company</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="/support" className="hover:text-foreground">About / contact</a></li>
+                <li><a href="/about" className="hover:text-foreground">Meet the Owner</a></li>
                 <li><a href="/orders" className="hover:text-foreground">My orders</a></li>
                 <li><a href="/cart" className="hover:text-foreground">Cart</a></li>
               </ul>
