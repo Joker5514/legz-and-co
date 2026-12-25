@@ -3,7 +3,7 @@
  * owner roles only. Grok frontend renders plain-English screens from these
  * contracts; no token/secret value is ever returned.
  */
-import { adminProcedure, router } from "../_core/trpc";
+import { adminProcedure, developerProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import {
@@ -63,7 +63,7 @@ export const squareConnectRouter = router({
     .input(z.object({ locationId: z.string().trim().min(1).max(255) }))
     .mutation(async ({ input, ctx }) => guard(() => selectSquareLocation(input.locationId, ctx.user.id))),
 
-  disconnect: adminProcedure
+  disconnect: developerProcedure
     .input(z.object({ confirm: z.literal(true) }))
     .mutation(async ({ ctx }) => guard(() => disconnectSquare(ctx.user.id))),
 

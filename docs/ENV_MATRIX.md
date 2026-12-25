@@ -16,7 +16,9 @@ boot with blanks exactly as before. Startup errors name keys, never values.
 | `VITE_APP_ID` | Manus OAuth client id |
 | `OAUTH_SERVER_URL` | Manus OAuth server (https) |
 | `VITE_OAUTH_PORTAL_URL` | Manus sign-in portal (https) |
-| `OWNER_OPEN_ID` | Identifies the owner account (role split) |
+| `OWNER_OPEN_ID` | Legacy Developer (Randy) openId — see docs/ROLES.md |
+| `DEVELOPER_OPEN_ID` | Developer login (Randy, super_admin) |
+| `STORE_OWNER_OPEN_ID` | Store Owner login (Heather, management_admin) |
 | `PUBLIC_BASE_URL` or `VITE_FRONTEND_URL` | Real site URL for redirects/links (https; one of the two) |
 | `PAYMENT_MODE` | Must be explicit: `demo` (never charges) or `square` |
 | `NODE_ENV` | Set to `production` to arm this validation |

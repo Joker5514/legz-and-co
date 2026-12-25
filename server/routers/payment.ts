@@ -1,4 +1,4 @@
-import { protectedProcedure, adminProcedure, router } from "../_core/trpc";
+import { protectedProcedure, adminProcedure, developerProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { getDb, getOrCreateCustomer, getOrderItems, priceItems } from "../db";
@@ -227,7 +227,7 @@ export const paymentRouter = router({
    * cancellation, or a superseded link. Never deletes a paid order's stored
    * link (Square would cancel the paid Square order). Idempotent.
    */
-  deactivatePaymentLink: adminProcedure
+  deactivatePaymentLink: developerProcedure
     .input(z.object({
       orderId: z.number().int().positive(),
       // Optional: retry a superseded link that is no longer the stored one.
@@ -273,10 +273,10 @@ export const paymentRouter = router({
     }),
 
   /** C1: Square events stored while the payments kill switch was ON, plus dead-letters. */
-  heldEvents: adminProcedure.query(async () => listHeldSquareEvents(200)),
+  heldEvents: developerProcedure.query(async () => listHeldSquareEvents(200)),
 
   /** C1: replay held events through the same idempotent handler (switch must be OFF). */
-  replayHeldEvents: adminProcedure
+  replayHeldEvents: developerProcedure
     .input(z.object({ confirm: z.literal(true) }))
     .mutation(async () => replayHeldSquareEvents()),
 });

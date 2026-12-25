@@ -62,8 +62,9 @@ export function validateProductionEnv(
   } else if (!isUrl(env.DATABASE_URL!, ["mysql:", "mysql2:"])) {
     problems.push("DATABASE_URL must be a valid mysql:// connection string");
   }
-  for (const name of ["VITE_APP_ID", "OWNER_OPEN_ID"] as const) {
-    if (!present(env, name)) problems.push(`${name} is required in production`);
+  if (!present(env, "VITE_APP_ID")) problems.push("VITE_APP_ID is required in production");
+  if (!present(env, "DEVELOPER_OPEN_ID") && !present(env, "OWNER_OPEN_ID")) {
+    problems.push("DEVELOPER_OPEN_ID (or legacy OWNER_OPEN_ID) is required in production — see docs/ROLES.md");
   }
   for (const name of ["OAUTH_SERVER_URL", "VITE_OAUTH_PORTAL_URL"] as const) {
     if (!present(env, name)) problems.push(`${name} is required in production`);

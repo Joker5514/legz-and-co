@@ -55,7 +55,10 @@ export const pluginsRouter = router({
 
   setMode: adminProcedure
     .input(z.object({ id: z.enum(PLUGIN_IDS), mode: z.enum(PLUGIN_MODES) }))
-    .mutation(async ({ input }) => ({ plugins: await setPluginMode(input.id, input.mode) })),
+    .mutation(async ({ ctx, input }) => {
+      if (input.mode === "AUTO" && ctx.user.role !== "super_admin") throw new Error("Only the Developer login can set a module to AUTO. Owner can use OFF or DRAFT.");
+      return { plugins: await setPluginMode(input.id, input.mode) };
+    }),
 
   customerService: router({
     /** Pure policy plan (draft / auto-FAQ / human handoff) for an inbound message. */

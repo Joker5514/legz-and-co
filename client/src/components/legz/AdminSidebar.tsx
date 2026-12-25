@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { CirclePause, CirclePlay, LogOut, MoreHorizontal, Store } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { BRAND } from "@shared/brand";
+import { roleLabel } from "@shared/roles";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { cn } from "@/lib/utils";
@@ -83,7 +84,7 @@ export function AdminSidebar({ onSignOut, userName }: { onSignOut?: () => void; 
       <aside className="legz-side" aria-label="Owner tools">
         <Link href="/owner" className="legz-side__brand">
           <img src={BRAND.logoDark} alt={BRAND.name} className="h-10 w-auto" width={80} height={40} />
-          <span className="legz-muted font-medium">Owner</span>
+          <span className="legz-badge legz-badge--ok" aria-label={"Signed in as " + (roleLabel((user as any)?.role) ?? "Admin")}>{roleLabel((user as any)?.role) ?? "Admin"}</span>
         </Link>
         <nav aria-label="Owner" className="legz-side__nav">
           {OWNER_NAV.map((i) => item(i, "side"))}
