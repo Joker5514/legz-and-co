@@ -123,7 +123,11 @@ function App() {
         <TooltipProvider>
           <Toaster />
           <SignInUnavailableNotice />
-          <Router />
+          {/* Bottom padding so fixed Design/Chat pills never cover page
+              content at the fold or page end (44px pill + offset + safe area). */}
+          <div style={{ paddingBottom: "calc(5.5rem + env(safe-area-inset-bottom, 0px))" }}>
+            <Router />
+          </div>
           <ChatWidget />
           <DesignChat />
         </TooltipProvider>

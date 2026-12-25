@@ -129,7 +129,7 @@ export default function DesignChat() {
     return (
       <Button
         data-legz-float
-        className="fixed bottom-4 left-4 z-50 rounded-full shadow-[0_8px_30px_rgba(212,175,55,0.35)]"
+        className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-4 z-50 min-h-11 rounded-full shadow-[0_8px_30px_rgba(212,175,55,0.35)]"
         onClick={() => setOpen(true)}
         aria-label="Design with AI chat"
       >
@@ -138,7 +138,7 @@ export default function DesignChat() {
     );
 
   return (
-    <div data-legz-float className="fixed bottom-4 left-4 z-50 w-[94vw] max-w-md rounded-2xl border border-gold/30 bg-background shadow-[0_20px_60px_rgba(0,0,0,0.7)] flex flex-col overflow-hidden">
+    <div data-legz-float className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-4 z-50 w-[94vw] max-w-md rounded-2xl border border-gold/30 bg-background shadow-[0_20px_60px_rgba(0,0,0,0.7)] flex flex-col overflow-hidden">
       <div className="flex items-center justify-between px-4 py-3 border-b premium-hero sparkle-field">
         <div className="flex items-center gap-2">
           <img src={BRAND.logoDark} alt="" className="h-9 w-auto" />
