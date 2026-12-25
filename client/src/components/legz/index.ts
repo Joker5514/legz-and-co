@@ -23,3 +23,4 @@ export { paymentsConfirm, aiConfirm, autoConfirm, pendingHeld, heldEventStatusLa
 export { buildDecisions, decisionCount, greeting, needsYouLine, channelLabel } from "./decisions";
 export { parseRefundAmount, pendingRefundCents, centsToInput } from "./refund";
 export { ORDER_TABS, rowAction, tabCount } from "./orderTabs";
+export { StoreFooter, FOOTER_LINK_GROUPS } from "./StoreFooter";
