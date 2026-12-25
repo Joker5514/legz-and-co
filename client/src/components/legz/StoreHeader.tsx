@@ -10,7 +10,7 @@ export function StoreHeader({ secure, cartCount }: { secure?: boolean; cartCount
     <header className="sticky top-0 z-20 border-b" style={{ borderColor: "var(--line-700)", background: "oklch(0.145 0.005 85.9 / 92%)", backdropFilter: "blur(8px)" }}>
       <div className="mx-auto flex h-16 sm:h-[72px] max-w-[1280px] items-center justify-between px-4 sm:px-10">
         <Link href="/" className="flex shrink-0 items-center gap-2 sm:gap-3 min-h-11" aria-label="Legz & Co. home">
-          <img src="/legz-co-logo-dark.png" alt="" className="h-11 sm:h-12 w-auto shrink-0" />
+          <img src="/legz-co-logo-dark.webp" alt="" className="h-11 sm:h-12 w-auto shrink-0" />
         </Link>
         {secure ? (
           <span className="flex items-center gap-2 text-sm legz-muted">

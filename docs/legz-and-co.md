@@ -97,8 +97,8 @@ connect to Square. Implemented on `legz-and-co-website` only.
 
 - Central config `shared/brand.ts`: **Legz and Co**, tagline
   "Wear Your Identity", logo paths.
-- Diamond-crown logo copied to `client/public/legz-co-logo-dark.png` +
-  `legz-co-logo-light.png` (resized to 800px), used in Home header/footer,
+- Diamond-crown logo copied to `client/public/legz-co-logo-dark.webp` +
+  `legz-co-logo-light.webp` (640px WebP), used in Home header/footer,
   favicon in `client/index.html`, title/meta/OG updated. User-visible
   "Vibe"/"Royal Press Pod" removed from client, server prompts, README.
 - Home.tsx in this repo has NO cinematic hero (that lives in the Space
