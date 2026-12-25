@@ -116,7 +116,7 @@ export default function Cart() {
                     {(customById.get(l.cartItemId) ?? []).length > 0 && (
                       <p className="text-sm legz-muted">{(customById.get(l.cartItemId) ?? []).join(" · ")}</p>
                     )}
-                    <div className="mt-2 flex items-center gap-2">
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
                       <div className="legz-qty" role="group" aria-label={"Quantity for " + name}>
                         <button type="button" className="legz-btn legz-btn--ghost legz-btn--icon" aria-label="Decrease quantity" disabled={busy || l.quantity <= 1} onClick={() => void onQuantity(l.cartItemId, l.quantity - 1)}>
                           <Minus className="h-4 w-4" aria-hidden="true" />
@@ -140,7 +140,7 @@ export default function Cart() {
           </ul>
           {q?.issue && (
             <p className="mt-2 rounded-xl border-2 p-3 text-sm" role="alert" style={{ borderColor: "var(--danger)", color: "var(--text-100)" }}>
-              <strong style={{ color: "var(--danger)" }}>Can't check out yet:</strong> {q.issue} Remove the item to continue.
+              <strong style={{ color: "var(--danger)" }}>Can't check out yet:</strong> {q.issue}{/store rules|not confirmed|not available yet/i.test(q.issue) ? "" : " Remove the item to continue."}
             </p>
           )}
           {/* Shipping/tax wording comes only from server/pricing.ts shippingPolicyText() via cart.quote. */}

@@ -39,6 +39,14 @@ describe("buildCartQuote", () => {
     expect(q.lines[1]).toMatchObject({ name: null, unitCents: 1999, lineCents: 1999 });
   });
 
+  it("keeps real product names on unpriced fallback lines when names are supplied", () => {
+    const q = buildCartQuote(items, null, {
+      settings, issue: "Choose an option",
+      names: new Map([[1, "Tee"], [2, "Hoodie"]]),
+    });
+    expect(q.lines.map((l) => l.name)).toEqual(["Tee", "Hoodie"]);
+  });
+
   it("refuses misaligned priced lines", () => {
     expect(() => buildCartQuote(items, priced.slice(0, 1), { settings })).toThrow();
   });

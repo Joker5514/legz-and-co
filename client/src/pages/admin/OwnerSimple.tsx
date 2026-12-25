@@ -432,7 +432,7 @@ function OwnerSwitchBody() {
                 window.location.href = r.authorizeUrl;
               } catch (e) { errToast(e, "Couldn't start Square sign-in. Try again."); }
             })()}>
-            {authorize.isPending ? "Opening Square…" : "Connect Square"}
+            {authorize.isPending ? "Opening Square…" : !status.data?.configured ? "Connect Square — not ready yet" : "Connect Square"}
           </button>
         </>
       ))}
