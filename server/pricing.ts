@@ -323,6 +323,9 @@ export function buildCartQuote(
     settings: StoreSettings;
     fulfillmentMethod?: FulfillmentMethod;
     issue?: string | null;
+    /** Catalog names by productId, used when a line can't be priced so the
+     * cart still shows the real product name instead of "Product #id". */
+    names?: ReadonlyMap<number, string>;
   },
 ): CartQuote {
   const method = opts.fulfillmentMethod ?? defaultFulfillmentMethod(opts.settings);
@@ -344,7 +347,7 @@ export function buildCartQuote(
       productId: it.productId,
       variantId: it.variantId ?? null,
       quantity: it.quantity,
-      name: p ? p.name : null,
+      name: p ? p.name : (opts.names?.get(it.productId) ?? null),
       unitCents,
       lineCents: unitCents * it.quantity,
       variantSnapshot: p?.variantSnapshot ?? null,
