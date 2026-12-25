@@ -2,6 +2,7 @@
  * Phase 2: public AI chat + owner/operator command center (admin-gated).
  */
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { publicProcedure, adminProcedure, developerProcedure, router } from "../_core/trpc";
 import { answerWithAi, dailyDigest } from "../customerService";
 import { gateReply, sendChannelMessage } from "../channels";
@@ -69,6 +70,27 @@ export function resetRateLimitsForTests() { hits.clear(); }
 /** Shown on the website while the website channel is in DRAFT or OFF (H5). */
 export const WEBSITE_HOLDING_REPLY =
   "Thanks for your message. The owner reviews website chats and will follow up. If you'd like a reply, include your email or phone number.";
+
+/** Channels whose OFF/DRAFT/AUTO mode governs internal CS + outreach. */
+export const CHANNEL_MODE_KEYS = [
+  "website", "email", "messenger", "instagram", "whatsapp",
+  "sms", "tiktok", "x", "phone", "social",
+] as const;
+
+/**
+ * OFF means off: a human approve tap must not send/publish on a channel
+ * that is switched OFF. DRAFT + approval is the intended send path;
+ * AUTO is Developer-only (enforced in updateSettings, docs/ROLES.md).
+ */
+async function assertChannelNotOff(channel: string): Promise<void> {
+  const settings = await getSettings();
+  if ((settings.modes[channel] ?? "draft") === "off") {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: `The ${channel} channel is OFF, so nothing was sent or published. Switch it to DRAFT first, then approve.`,
+    });
+  }
+}
 
 async function catalog() {
   try { return (await getProducts(20, 0)) as any[]; } catch { return []; }
@@ -222,6 +244,17 @@ export const opsRouter = router({
     }))
     .mutation(async ({ ctx, input }) => {
       if (input.paymentsKillSwitch !== undefined && ctx.user.role !== "super_admin") throw new Error("Only the Developer login can change the payments kill switch.");
+      // Same matrix as plugin modes (docs/ROLES.md): Owner OFF/DRAFT,
+      // Developer AUTO. Channel AUTO is automation, so it is not an
+      // Owner bypass around plugins.setMode's AUTO gate.
+      for (const [channel, mode] of Object.entries(input.modes ?? {})) {
+        if (!(CHANNEL_MODE_KEYS as readonly string[]).includes(channel)) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: `Unknown channel mode key: ${channel}` });
+        }
+        if (mode === "auto" && ctx.user.role !== "super_admin") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Only the Developer login can set a channel to AUTO. Owner can use OFF or DRAFT." });
+        }
+      }
       const current = await getSettings();
       const next: OpsSettings = { ...current, ...input, modes: { ...current.modes, ...(input.modes ?? {}) } };
       const saved = await saveSettings(next);
@@ -240,6 +273,7 @@ export const opsRouter = router({
       const inbox = await listInbox(200);
       const msg = inbox.find((m) => m.id === input.id);
       if (!msg) throw new Error("Message not found");
+      await assertChannelNotOff(msg.channel);
       const text = input.editedReply || msg.aiReply || "";
       if (!text) throw new Error("No reply to send");
       if (msg.senderId && CONSENT_CHANNELS.includes(msg.channel) && await isOptedOut(msg.channel, msg.senderId)) {
@@ -283,6 +317,7 @@ export const opsRouter = router({
     .mutation(async ({ input }) => {
       const settings = await getSettings();
       const mode = settings.modes.social ?? "draft";
+      await assertChannelNotOff("social");
       const drafts = generateDrafts(input);
       const created = [];
       for (const d of drafts) {
@@ -290,7 +325,9 @@ export const opsRouter = router({
           platform: d.platform, content: d.content, hashtags: d.hashtags,
           linkUrl: d.linkUrl, imageUrl: d.imageUrl, mode,
           scheduledFor: input.scheduledFor ? new Date(input.scheduledFor) : null,
-          status: mode === "auto" ? "approved" : "pending_approval",
+          // Draft-approval gate in every mode (docs/PLUGINS.md outreach):
+          // AUTO may schedule already-approved drafts, never approve its own.
+          status: "pending_approval",
         });
         created.push(post);
       }
@@ -300,6 +337,7 @@ export const opsRouter = router({
   socialApprove: adminProcedure
     .input(z.object({ id: z.number(), publishNow: z.boolean().default(false), editedContent: z.string().max(3000).optional() }))
     .mutation(async ({ input }) => {
+      if (input.publishNow) await assertChannelNotOff("social");
       const posts = await listPosts(200);
       const post = posts.find((p) => p.id === input.id);
       if (!post) throw new Error("Post not found");
@@ -320,6 +358,7 @@ export const opsRouter = router({
 
   /** Publish approved posts whose schedule is due (call from cron/owner tap). */
   socialPublishDue: adminProcedure.mutation(async () => {
+    await assertChannelNotOff("social");
     const posts = await listPosts(200);
     const now = Date.now();
     const due = posts.filter((p) => p.status === "approved" && (!p.scheduledFor || new Date(p.scheduledFor).getTime() <= now));
@@ -374,6 +413,7 @@ export const opsRouter = router({
           relatedType: "outreach", relatedId: input.id, detail: "KB FAQ published after owner approval" });
         return { status: "approved" };
       }
+      await assertChannelNotOff(draft.channel);
       if (!draft.contact) {
         await updateOutreach(input.id, { body, status: "queued_not_connected" });
         await addReceipt({ kind: "outreach", channel: draft.channel, status: "not_connected",

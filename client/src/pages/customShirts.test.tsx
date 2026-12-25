@@ -5,6 +5,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 vi.mock("@/components/legz/StoreHeader", () => ({
   StoreHeader: () => <header data-testid="store-header" />,
 }));
+// StoreFooter reads tRPC module visibility for the Blog link; stub OFF.
+vi.mock("@/lib/trpc", () => ({
+  trpc: {
+    plugins: {
+      publicModules: {
+        useQuery: () => ({
+          data: { modules: [{ id: "blog", customerSurface: "/blog", visible: false }] },
+        }),
+      },
+    },
+  },
+}));
 
 import { Router } from "wouter";
 import CustomShirts from "./CustomShirts";

@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { metaForPath, normalizePath, resolveMeta } from "./pageMeta";
+import {
+  PAGE_META,
+  blogPostPageMeta,
+  metaForPath,
+  normalizePath,
+  productPageMeta,
+  resolveMeta,
+  truncateMetaText,
+  unavailablePageMeta,
+} from "./pageMeta";
+import { PUBLIC_STATIC_PATHS, ROBOTS_DISALLOW_PATHS } from "@shared/seoRoutes";
 
 // Every route declared in App.tsx (dynamic segments given a sample value).
 const APP_ROUTES = [
@@ -62,5 +72,95 @@ describe("page metadata", () => {
     expect(normalizePath("/shop/")).toBe("/shop");
     expect(normalizePath("/")).toBe("/");
     expect(metaForPath("/definitely-not-a-page").title).toContain("Page Not Found");
+  });
+  it("sitemap static routes match the indexable page meta exactly", () => {
+    const indexable = Object.entries(PAGE_META)
+      .filter(([, meta]) => !meta.noindex)
+      .map(([path]) => path)
+      .sort();
+    expect([...PUBLIC_STATIC_PATHS].sort()).toEqual(indexable);
+    // Every noindex exact route is also disallowed in robots.txt
+    // (by itself or a disallowed prefix).
+    for (const [path, meta] of Object.entries(PAGE_META)) {
+      if (!meta.noindex) continue;
+      const covered = ROBOTS_DISALLOW_PATHS.some(
+        (d) => path === d || path.startsWith(d.endsWith("/") ? d : d + "/"),
+      );
+      expect(covered, path).toBe(true);
+    }
+  });
+});
+
+describe("dynamic product/blog metadata", () => {
+  it("builds product title/description/OG image from the real product", () => {
+    const meta = productPageMeta({
+      name: "Mama Bear Hoodie",
+      description: "Soft fleece hoodie, pressed to order.",
+      category: "Hoodies",
+      imageUrl: "https://cdn.example/hoodie.jpg",
+      status: "active",
+    });
+    expect(meta.title).toBe("Mama Bear Hoodie | Legz & Co.");
+    expect(meta.description).toBe("Soft fleece hoodie, pressed to order.");
+    expect(meta.ogType).toBe("product");
+    expect(meta.noindex).toBe(false);
+    const resolved = resolveMeta("/products/7", "https://example.test", meta);
+    expect(resolved.canonicalUrl).toBe("https://example.test/products/7");
+    expect(resolved.ogImageUrl).toBe("https://cdn.example/hoodie.jpg");
+    expect(resolved.robots).toBe("index, follow");
+  });
+
+  it("noindexes inactive/archived products and falls back without a description", () => {
+    for (const status of ["inactive", "archived"]) {
+      expect(productPageMeta({ name: "Old Tee", status }).noindex).toBe(true);
+    }
+    const meta = productPageMeta({ name: "Plain Tee", category: "Tees", status: "active" });
+    expect(meta.description).toContain("Plain Tee (Tees)");
+    expect(meta.description.length).toBeLessThanOrEqual(160);
+  });
+
+  it("rejects unsafe og:image values, keeping the brand default", () => {
+    for (const imageUrl of ["javascript:alert(1)", "//evil.example/x.jpg", 'x" onerror="1']) {
+      const meta = productPageMeta({ name: "Tee", imageUrl, status: "active" });
+      expect(resolveMeta("/products/1", "https://example.test", meta).ogImageUrl)
+        .toBe("https://example.test/og-image.jpg");
+    }
+    const rel = productPageMeta({ name: "Tee", imageUrl: "/img/tee.jpg", status: "active" });
+    expect(resolveMeta("/products/1", "https://example.test", rel).ogImageUrl)
+      .toBe("https://example.test/img/tee.jpg");
+  });
+
+  it("builds article meta from a blog post, excerpt before body", () => {
+    const meta = blogPostPageMeta({
+      title: "New Press Day",
+      excerpt: "What changed in the shop.",
+      body: "Long body that should not win.",
+      publishedAt: "2026-12-01T12:00:00Z",
+    });
+    expect(meta.title).toBe("New Press Day | Legz & Co.");
+    expect(meta.description).toBe("What changed in the shop.");
+    expect(meta.ogType).toBe("article");
+    expect(meta.publishedAt).toBe("2026-12-01T12:00:00.000Z");
+    const fromBody = blogPostPageMeta({ title: "T", body: "# Heading\n\nFirst **real** paragraph." });
+    expect(fromBody.description).toBe("Heading First real paragraph.");
+    expect(blogPostPageMeta({ title: "T", publishedAt: "not-a-date" }).publishedAt).toBeNull();
+  });
+
+  it("unavailable dynamic pages are noindex with no stale article/image tags", () => {
+    for (const path of ["/blog", "/blog/gone", "/products/99"]) {
+      const meta = unavailablePageMeta(path);
+      expect(meta.noindex, path).toBe(true);
+      expect(meta.ogType).toBe("website");
+      expect(meta.publishedAt).toBeNull();
+      expect(resolveMeta(path, "https://example.test", meta).robots).toContain("noindex");
+    }
+  });
+
+  it("truncates long descriptions at a word boundary", () => {
+    const long = "word ".repeat(60).trim();
+    const out = truncateMetaText(long);
+    expect(out.length).toBeLessThanOrEqual(160);
+    expect(out.endsWith("…")).toBe(true);
+    expect(out).not.toContain("  ");
   });
 });

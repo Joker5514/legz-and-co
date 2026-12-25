@@ -1,8 +1,11 @@
 # Environment matrix — Legz & Co
 
-Audited Dec 25, 2026 against actual code usage (`rg` per key across
-`client/src`, `server`, `shared`). 61 keys were in `.env.example`;
-1 dead key removed, 60 remain. Production (`NODE_ENV=production`)
+Audited Dec 25, 2026 against actual code usage (per key across
+`client/src`, `server`, `shared`, `scripts`, `vite.config.ts`).
+`.env.example` carries 67 keys: the 62 runtime/build keys plus the
+2 optional analytics build keys and 3 local/staging tooling keys
+below, which code read but the example/matrix previously omitted.
+Every example key is read by code; every key code reads is listed. Production (`NODE_ENV=production`)
 refuses to start when required-prod keys are missing/invalid or a
 feature group is half-configured (`server/envValidation.ts`); demo/dev
 boot with blanks exactly as before. Startup errors name keys, never values.
@@ -16,9 +19,7 @@ boot with blanks exactly as before. Startup errors name keys, never values.
 | `VITE_APP_ID` | Manus OAuth client id |
 | `OAUTH_SERVER_URL` | Manus OAuth server (https) |
 | `VITE_OAUTH_PORTAL_URL` | Manus sign-in portal (https) |
-| `OWNER_OPEN_ID` | Legacy Developer (Randy) openId — see docs/ROLES.md |
-| `DEVELOPER_OPEN_ID` | Developer login (Randy, super_admin) |
-| `STORE_OWNER_OPEN_ID` | Store Owner login (Heather, management_admin) |
+| `DEVELOPER_OPEN_ID` or `OWNER_OPEN_ID` | Developer login (Randy, super_admin); `OWNER_OPEN_ID` is the legacy name — at least one of the two is enforced at boot (see docs/ROLES.md) |
 | `PUBLIC_BASE_URL` or `VITE_FRONTEND_URL` | Real site URL for redirects/links (https; one of the two) |
 | `PAYMENT_MODE` | Must be explicit: `demo` (never charges) or `square` |
 | `NODE_ENV` | Set to `production` to arm this validation |
@@ -37,6 +38,8 @@ boot with blanks exactly as before. Startup errors name keys, never values.
 | Email | `RESEND_API_KEY` + `EMAIL_FROM`; `INBOUND_WEBHOOK_SECRET` for inbound |
 | Social publishing | `THREADS_USER_ID`+`THREADS_ACCESS_TOKEN`, `X_ACCESS_TOKEN`, `TIKTOK_ACCESS_TOKEN`, `PINTEREST_ACCESS_TOKEN`+`PINTEREST_BOARD_ID` |
 | Plugins (OFF by default; presence = "configured") | `IDEOGRAM_API_KEY`, `CUSTOMER_SERVICE_PROVIDER_API_KEY`, `SUPPLIER_PROVIDER_API_KEY`, `RETELL_API_KEY`, `OUTREACH_PROVIDER_API_KEY` |
+| Store Owner login (Heather, management_admin) | `STORE_OWNER_OPEN_ID` — not boot-enforced (staging demo boots before her openId exists), but required before she can sign in as owner |
+| Analytics (Umami, build-time) | `VITE_ANALYTICS_ENDPOINT` + `VITE_ANALYTICS_WEBSITE_ID` (both or neither; Docker build args) |
 
 ## Optional (safe defaults)
 
@@ -46,6 +49,13 @@ boot with blanks exactly as before. Startup errors name keys, never values.
 `AI_CHAT_DAILY_CAP` (2000), `META_GRAPH_VERSION` (v21.0),
 `TIKTOK_PRIVACY_LEVEL` (SELF_ONLY), `REQUIRE_VITE_ENV` (build-time guard),
 `ENABLE_MOCK_DEMO_ROUTES` (dev only; refused in production).
+
+## Local/staging tooling only (never on the production host)
+
+`DEMO_SEED` (`=1` arms `scripts/seed-demo.mjs`; it also refuses
+production and non-demo database names), `MIGRATION_CHECK_URL`
+(`pnpm db:check` drops/recreates that database), `TEST_DATABASE_URL`
+(integration suite; database name must contain `test`, it is reset).
 
 ## Dead — removed
 

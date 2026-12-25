@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
 import { Heart, Loader2, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -13,6 +13,7 @@ import { MoneyText } from "@/components/legz/MoneyText";
 import { SignInCta } from "@/components/legz/SignInCta";
 import { decimalToCents } from "@/components/legz/money";
 import { fulfillmentOptions, nameRequired, validatePersonalization } from "./storefront";
+import { applyPageMeta, productPageMeta, unavailablePageMeta } from "@/lib/pageMeta";
 
 /**
  * Product page: size/color/material come from real variants and the chosen
@@ -40,6 +41,17 @@ export default function ProductDetail() {
   const [variantError, setVariantError] = useState<string | null>(null);
 
   const product = productQ.data;
+
+  // Dynamic SEO/social meta from the real product (name, description,
+  // image); missing/inactive products are noindexed, never shared as live.
+  useEffect(() => {
+    const path = `/products/${productId}`;
+    if (product) {
+      applyPageMeta(document, path, window.location.origin, productPageMeta(product));
+    } else if (productId <= 0 || productQ.isError || (productQ.isSuccess && !product)) {
+      applyPageMeta(document, path, window.location.origin, unavailablePageMeta(path));
+    }
+  }, [product, productId, productQ.isError, productQ.isSuccess]);
   const variants = useMemo(() => variantsQ.data ?? [], [variantsQ.data]);
   const variant = variants.find((v: any) => v.id === variantId) ?? null;
   const mustName = nameRequired({ isCustomizable: product?.isCustomizable, variantName: variant?.name, addName });
