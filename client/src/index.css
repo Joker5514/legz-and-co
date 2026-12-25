@@ -334,7 +334,7 @@
   .legz-btn:active:not(:disabled):not([aria-disabled="true"]) { transform: translate3d(0, 0, 0) scale(0.985); transition-duration: 120ms; }
   .legz-btn:disabled, .legz-btn[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
   .legz-btn--primary {
-    background-color: var(--gold-500); background-image: var(--legz-cta); color: var(--ink-950);
+    background-color: var(--gold-500); background-image: var(--legz-cta); color: var(--on-accent, var(--ink-950));
     box-shadow: inset 0 1px 0 oklch(0.97 0.05 95 / 55%), inset 0 -1px 0 oklch(0.40 0.08 80 / 50%), var(--legz-sh-gold);
     text-shadow: 0 1px 0 oklch(0.95 0.06 92 / 35%);
   }
@@ -638,3 +638,73 @@ img, video { max-width: 100%; }
   .legz-stickybar { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
   .legz-has-sticky { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
 }
+
+/* Seasonal overlay (admin appearance): decorative layer ONLY.
+   pointer-events:none so it can never block taps/checkout; fixed inset so
+   it cannot affect layout; animation is background-position drift and is
+   disabled under prefers-reduced-motion. */
+.legz-seasonal { position: fixed; inset: 0; z-index: 60; pointer-events: none; overflow: hidden; }
+.legz-seasonal--inline { position: absolute; z-index: 1; }
+.legz-seasonal__garland { position: absolute; top: 0; left: 0; right: 0; height: 14px; opacity: .9; }
+.legz-seasonal__fall { position: absolute; inset: -120px 0 0 0; background-repeat: repeat; animation: legz-seasonal-fall 26s linear infinite; }
+.legz-seasonal__fall--b { animation-duration: 41s; opacity: .65; }
+@keyframes legz-seasonal-fall { from { background-position: 0 -120px, 40px -60px; } to { background-position: 24px 720px, -16px 780px; } }
+.legz-seasonal--christmas .legz-seasonal__garland {
+  background:
+    radial-gradient(circle at 10px 7px, #e33 4px, transparent 5px),
+    radial-gradient(circle at 34px 7px, #f6e27a 4px, transparent 5px),
+    radial-gradient(circle at 58px 7px, #2e9e5b 4px, transparent 5px),
+    radial-gradient(circle at 82px 7px, #7db2f7 4px, transparent 5px);
+  background-size: 96px 14px; background-repeat: repeat-x;
+  border-bottom: 2px solid rgba(46,158,91,.55);
+}
+.legz-seasonal--christmas .legz-seasonal__fall {
+  background-image:
+    radial-gradient(circle, rgba(255,255,255,.95) 2px, transparent 2.8px),
+    radial-gradient(circle, rgba(255,255,255,.7) 1.4px, transparent 2.1px);
+  background-size: 130px 130px, 90px 90px;
+}
+.legz-seasonal--valentines .legz-seasonal__garland {
+  background:
+    radial-gradient(circle at 12px 7px, #e75480 5px, transparent 6px),
+    radial-gradient(circle at 44px 7px, #f6a5c0 4px, transparent 5px);
+  background-size: 64px 14px; background-repeat: repeat-x;
+  border-bottom: 2px solid rgba(231,84,128,.5);
+}
+.legz-seasonal--valentines .legz-seasonal__fall {
+  background-image:
+    radial-gradient(ellipse 7px 5px, rgba(231,84,128,.75) 60%, transparent 70%),
+    radial-gradient(ellipse 5px 4px, rgba(246,165,192,.7) 60%, transparent 70%);
+  background-size: 150px 150px, 110px 110px;
+}
+.legz-seasonal--halloween .legz-seasonal__garland {
+  background:
+    radial-gradient(circle at 12px 7px, #f08300 5px, transparent 6px),
+    radial-gradient(circle at 44px 7px, #8b5cf6 4px, transparent 5px);
+  background-size: 64px 14px; background-repeat: repeat-x;
+  border-bottom: 2px solid rgba(240,131,0,.5);
+}
+.legz-seasonal--halloween .legz-seasonal__fall {
+  background-image:
+    radial-gradient(circle, rgba(240,131,0,.85) 2px, transparent 2.8px),
+    radial-gradient(circle, rgba(139,92,246,.7) 1.6px, transparent 2.3px);
+  background-size: 140px 140px, 100px 100px;
+}
+.legz-seasonal--spring .legz-seasonal__garland {
+  background:
+    radial-gradient(circle at 12px 7px, #f9c5d5 5px, transparent 6px),
+    radial-gradient(circle at 44px 7px, #b7e4c7 4px, transparent 5px),
+    radial-gradient(circle at 76px 7px, #f6e27a 4px, transparent 5px);
+  background-size: 96px 14px; background-repeat: repeat-x;
+  border-bottom: 2px solid rgba(183,228,199,.55);
+}
+.legz-seasonal--spring .legz-seasonal__fall {
+  background-image:
+    radial-gradient(ellipse 6px 4px, rgba(249,197,213,.8) 60%, transparent 70%),
+    radial-gradient(ellipse 5px 4px, rgba(183,228,199,.7) 60%, transparent 70%);
+  background-size: 150px 150px, 115px 115px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .legz-seasonal__fall { animation: none; }
+}
+@media (forced-colors: active) { .legz-seasonal { display: none; } }

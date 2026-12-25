@@ -108,6 +108,7 @@ function OwnerHomeBody() {
             <Link href="/admin/orders" className="legz-btn legz-btn--secondary legz-btn--lg">Message customer</Link>
             <Link href="/admin/orders" className="legz-btn legz-btn--secondary legz-btn--lg">Refund</Link>
             <Link href="/owner/switch" className="legz-btn legz-btn--secondary legz-btn--lg">Switch my store over</Link>
+            <Link href="/owner/appearance" className="legz-btn legz-btn--secondary legz-btn--lg">Store look (fonts & colours)</Link>
           </nav>
           {!home.canPause && !home.canResume && (
             <p className="text-sm legz-muted mt-3">Pause sales opens up after your store is published. Use “Switch my store over” to finish setting up.</p>

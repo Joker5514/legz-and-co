@@ -29,6 +29,12 @@ import {
   updateOwnerVariant,
 } from "../ownerSimple";
 import { storeSettingsPatchSchema } from "../storeSettings";
+import { appearanceSettingsSchema } from "../../shared/appearance";
+import {
+  getAppearanceSettings,
+  resetAppearanceSettings,
+  updateAppearanceSettings,
+} from "../appearance";
 
 /**
  * Owner Simple Mode API.
@@ -127,6 +133,19 @@ export const ownerRouter = router({
       .mutation(async ({ input, ctx }) =>
         updateOwnerStoreSettings(ctx.user, input.patch, input.confirmStoreRules),
       ),
+  }),
+
+  /**
+   * Store look (fonts/colours/seasonal overlay). Read is public so the
+   * storefront can style itself; writes use adminProcedure — owner
+   * (management_admin) and developer (super_admin) both qualify.
+   */
+  appearance: router({
+    get: publicProcedure.query(async () => getAppearanceSettings()),
+    update: adminProcedure
+      .input(appearanceSettingsSchema)
+      .mutation(async ({ input, ctx }) => updateAppearanceSettings(ctx.user, input)),
+    reset: adminProcedure.mutation(async ({ ctx }) => resetAppearanceSettings(ctx.user)),
   }),
 
   publish: router({

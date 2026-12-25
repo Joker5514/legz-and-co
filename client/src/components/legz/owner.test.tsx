@@ -11,7 +11,7 @@ const text = (html: string) => html.replace(/<[^>]+>/g, "");
 
 describe("admin nav", () => {
   it("has plain-English simple nav for Heather, tech nav separate for Randy", () => {
-    expect(OWNER_NAV.map((i) => i.label)).toEqual(["Your store", "Orders", "Products & prices", "Switch my store", "Messages"]);
+    expect(OWNER_NAV.map((i) => i.label)).toEqual(["Your store", "Orders", "Products & prices", "Switch my store", "Store look", "Messages"]);
     expect(OWNER_NAV.filter((i) => i.tab).length).toBe(4); // + "More" = 5 tabs
     expect(TECH_NAV.map((i) => i.key)).toEqual(["command", "escalations", "social", "modes", "kill"]);
     expect(MORE_NAV.filter((i) => i.demo)).toEqual([]);

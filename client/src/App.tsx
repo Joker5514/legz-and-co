@@ -45,7 +45,9 @@ const OwnerHome = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ 
 const OwnerProducts = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerProducts })));
 const OwnerSwitch = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerSwitch })));
 const OwnerMakeSheet = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerMakeSheet })));
+const OwnerAppearance = lazy(() => import("./pages/admin/OwnerAppearance").then((m) => ({ default: m.OwnerAppearance })));
 import ChatWidget from "./components/ChatWidget";
+import { AppearanceProvider } from "./components/legz/AppearanceProvider";
 import DesignChat from "./components/DesignChat";
 
 function Router() {
@@ -90,6 +92,7 @@ function Router() {
         <Route path={"/owner"} component={OwnerHome} />
         <Route path={"/owner/products"} component={OwnerProducts} />
         <Route path={"/owner/switch"} component={OwnerSwitch} />
+        <Route path={"/owner/appearance"} component={OwnerAppearance} />
         <Route path={"/owner/orders/:orderId"} component={OwnerMakeSheet} />
 
         {/* Admin */}
@@ -121,6 +124,7 @@ function App() {
         // switchable
       >
         <TooltipProvider>
+          <AppearanceProvider>
           <Toaster />
           <SignInUnavailableNotice />
           {/* Bottom padding so fixed Design/Chat pills never cover page
@@ -130,6 +134,7 @@ function App() {
           </div>
           <ChatWidget />
           <DesignChat />
+          </AppearanceProvider>
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>

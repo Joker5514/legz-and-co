@@ -1,4 +1,4 @@
-import { Boxes, Diamond, Flag, Home, Inbox, LayoutDashboard, Megaphone, Power, ScrollText, Settings2, Shirt, Store, Truck, Users, type LucideIcon } from "lucide-react";
+import { Boxes, Diamond, Flag, Home, Inbox, LayoutDashboard, Megaphone, Palette, Power, ScrollText, Settings2, Shirt, Store, Truck, Users, type LucideIcon } from "lucide-react";
 
 export type BadgeKey = "orders" | "inbox" | "escalations" | "social";
 export type NavCounts = Partial<Record<BadgeKey, number>>;
@@ -25,6 +25,7 @@ export const OWNER_NAV: AdminNavItem[] = [
   { key: "orders", label: "Orders", href: "/admin/orders", icon: Boxes, badge: "orders", tab: true },
   { key: "products", label: "Products & prices", short: "Products", href: "/owner/products", icon: Shirt, tab: true },
   { key: "switch", label: "Switch my store", short: "Switch", href: "/owner/switch", icon: Store, tab: true },
+  { key: "appearance", label: "Store look", short: "Look", href: "/owner/appearance", icon: Palette },
   { key: "inbox", label: "Messages", href: COMMAND_CENTER + "#inbox", icon: Inbox, badge: "inbox" },
 ];
 
