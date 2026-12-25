@@ -10,6 +10,8 @@ export default defineConfig({
       "@": path.resolve(templateRoot, "client", "src"),
       "@shared": path.resolve(templateRoot, "shared"),
       "@assets": path.resolve(templateRoot, "attached_assets"),
+      // Vitest 4 no longer resolves bare "server/..." imports from root.
+      server: path.resolve(templateRoot, "server"),
     },
   },
   // Client component tests render with react-dom/server (no DOM needed).
