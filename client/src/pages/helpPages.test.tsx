@@ -68,3 +68,19 @@ describe("FAQ copy honesty", () => {
     expect(html).toContain("<details");
   });
 });
+
+describe("Grok Mosaic reconcile (Dec 25)", () => {
+  it("FAQ questions carry stable deep-link ids for hash opening", async () => {
+    const { faqId } = await import("./helpShared");
+    expect(faqId("How long does my order take?")).toBe("faq-how-long-does-my-order-take");
+    const html = render(<FaqList items={buildFaqs()} />);
+    expect(html).toContain('id="faq-how-long-does-my-order-take"');
+    expect(html).toContain("scroll-mt-24");
+  });
+
+  it("FAQ answer links are 44px tap targets", () => {
+    const html = render(<FaqList items={buildFaqs()} />);
+    // Track / My orders / contact-form answer links
+    expect(html.match(/legz-link inline-flex min-h-11 items-center/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+});
