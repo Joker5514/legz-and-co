@@ -16,7 +16,7 @@ import { StoreHeader } from "@/components/legz/StoreHeader";
 
 /** The word Legz in brand gold, for headings on these pages. */
 export function LegzGold() {
-  return <span style={{ color: "#d4af37" }}>Legz</span>;
+  return <span className="legz-gold-word">Legz</span>;
 }
 
 export const SHOP = {

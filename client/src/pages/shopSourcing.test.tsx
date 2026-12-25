@@ -58,7 +58,7 @@ describe("/shop landing", () => {
   it("uses Legz gold headings", () => {
     expect(LEGZ_GOLD).toBe("#d4af37");
     const html = render(<ShopLanding products={[]} catalogState="ready" />);
-    expect(html).toContain("color:#d4af37");
+    expect(html).toContain("legz-gold-word");
   });
 });
 
@@ -75,6 +75,6 @@ describe("/sourcing", () => {
     for (const href of ["/shop", "/products", "/about", "/support"]) {
       expect(html).toContain(`href="${href}"`);
     }
-    expect(html).toContain("color:#d4af37");
+    expect(html).toContain("legz-gold-word");
   });
 });

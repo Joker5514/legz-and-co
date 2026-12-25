@@ -58,7 +58,7 @@ export function ShopLanding({ products, catalogState }: ShopLandingProps) {
     <main className="mx-auto w-full max-w-[1080px] px-4 pb-16 pt-10 sm:px-10">
       <header className="max-w-[720px]">
         <p className="legz-eyebrow">Custom Apparel &amp; Design</p>
-        <h1 className="legz-h1 mt-3" style={gold}>Shop Legz &amp; Co.</h1>
+        <h1 className="legz-h1 mt-3" style={gold}>Shop <span className="legz-gold-word">Legz</span> &amp; Co.</h1>
         <p className="legz-muted mt-4 text-base leading-relaxed sm:text-lg">
           Made-to-order pieces with handmade care — from personalized crewnecks
           to custom designs confirmed detail by detail before production.

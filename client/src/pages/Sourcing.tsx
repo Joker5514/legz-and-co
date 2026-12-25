@@ -36,7 +36,7 @@ export function SourcingContent() {
   return (
     <main className="mx-auto w-full max-w-[1080px] px-4 pb-16 pt-10 sm:px-10">
       <header className="max-w-[720px]">
-        <p className="legz-eyebrow">Legz &amp; Co. standards</p>
+        <p className="legz-eyebrow"><span className="legz-gold-word">Legz</span> &amp; Co. standards</p>
         <h1 className="legz-h1 mt-3" style={gold}>Our Sourcing</h1>
         <p className="legz-muted mt-4 text-base leading-relaxed sm:text-lg">
           Legz &amp; Co. is a small, owner-led custom apparel shop. Our

@@ -21,8 +21,8 @@ describe("verified shop facts (help/faq/contact/policies)", () => {
     expect(SHOP.spelling).toContain("confirmed with you before printing");
   });
 
-  it("renders Legz in brand gold #d4af37", () => {
-    expect(renderToStaticMarkup(<LegzGold />)).toContain("color:#d4af37");
+  it("renders Legz in logo brush-gold wordmark", () => {
+    expect(renderToStaticMarkup(<LegzGold />)).toContain("legz-gold-word");
   });
 
   it("shop info card shows pickup, delivery areas, turnaround, rush", () => {

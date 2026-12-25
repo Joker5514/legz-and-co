@@ -76,7 +76,7 @@ export function BlogList() {
   const posts = (q.data?.posts ?? []) as BlogPostSummary[];
   return (
     <BlogShell>
-      <p className="legz-eyebrow">Legz &amp; Co.</p>
+      <p className="legz-eyebrow"><span className="legz-gold-word">Legz</span> &amp; Co.</p>
       <h1 className="legz-h1 legz-gradient-text mt-2 break-words">Blog</h1>
       <p className="legz-muted mt-3 max-w-prose">
         News and notes from the shop — posted here only when there is something
@@ -204,7 +204,7 @@ export function BlogPostPage() {
 
       {post && q.data?.visible && (
         <article className="mt-4 min-w-0">
-          <p className="legz-eyebrow">Legz &amp; Co. Blog</p>
+          <p className="legz-eyebrow"><span className="legz-gold-word">Legz</span> &amp; Co. Blog</p>
           <h1 className="legz-h1 legz-gradient-text mt-2 break-words">{post.title}</h1>
           {post.publishedAt && (
             <p className="legz-faint mt-2 text-sm">{formatDate(post.publishedAt)}</p>

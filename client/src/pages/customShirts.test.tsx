@@ -19,7 +19,7 @@ const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 describe("CustomShirts landing (/custom-shirts)", () => {
   it("renders hero with gold Legz span and CTAs to shop + design studio", () => {
-    expect(html).toContain('style="color:#d4af37"');
+    expect(html).toContain('class="legz-gold-word"');
     expect(text).toContain("Custom shirts, made personal by Legz &amp; Co.");
     expect(html).toContain('href="/products"');
     expect(html).toContain('href="/design-studio"');

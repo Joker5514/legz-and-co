@@ -11,7 +11,7 @@ import { StoreFooter } from "@/components/legz/StoreFooter";
  */
 
 // Local gold span for the Legz word in headings (BrandName is another lane).
-const Legz = () => <span style={{ color: "#d4af37" }}>Legz</span>;
+const Legz = () => <span className="legz-gold-word">Legz</span>;
 
 // Craft process, verbatim in substance from ABOUT-FOUNDER.md § Craft Process,
 // minus the bracketed confirm-before-publishing notes.
