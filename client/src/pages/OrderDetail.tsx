@@ -75,10 +75,10 @@ export default function OrderDetail() {
         ) : query.error && !order ? (
           <div className="legz-card mt-6">
             {(query.error as any)?.data?.code === "UNAUTHORIZED" ? (
-              <EmptyState title="Sign in to see this order" body="Orders are saved to your account."
+              <EmptyState headingLevel={1} title="Sign in to see this order" body="Orders are saved to your account."
                 action={<SignInCta label="Sign in" />} />
             ) : (
-              <ErrorState title="We couldn't load this order"
+              <ErrorState headingLevel={1} title="We couldn't load this order"
                 body={(query.error as any)?.data?.code === "NOT_FOUND" ? "That order number doesn't exist on this account." : "Check your connection and try again."}
                 onRetry={() => void query.refetch()} retrying={query.isFetching} />
             )}

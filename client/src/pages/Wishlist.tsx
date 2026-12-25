@@ -20,10 +20,10 @@ export default function Wishlist() {
     },
   });
 
-  if (isLoading) return <div className="p-8 text-center">Loading wishlist...</div>;
+  if (isLoading) return (<main className="p-8 text-center"><h1 className="text-4xl font-bold mb-2 text-foreground">My Wishlist</h1><p role="status">Loading wishlist...</p></main>);
 
   return (
-    <div className="min-h-screen bg-background">
+    <main className="min-h-screen bg-background">
       <div className="container mx-auto px-4 py-12">
         <h1 className="text-4xl font-bold mb-2 text-foreground">My Wishlist</h1>
         <p className="text-muted-foreground mb-8">Your saved favorite items</p>
@@ -70,6 +70,6 @@ export default function Wishlist() {
           </div>
         )}
       </div>
-    </div>
+    </main>
   );
 }

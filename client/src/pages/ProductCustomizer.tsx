@@ -190,7 +190,7 @@ export default function ProductCustomizer() {
   };
 
   return (
-    <div className="min-h-screen bg-background py-8">
+    <main className="min-h-screen bg-background py-8">
       <div className="container mx-auto">
         <div className="max-w-6xl mx-auto">
           <div className="mb-8">
@@ -210,7 +210,9 @@ export default function ProductCustomizer() {
                 <CardContent className="flex justify-center bg-muted p-8">
                   <canvas
                     ref={canvasRef}
-                    className="border-2 border-border rounded-lg shadow-lg"
+                    role="img"
+                    aria-label="Preview of your custom design"
+                    className="h-auto max-w-full border-2 border-border rounded-lg shadow-lg"
                   />
                 </CardContent>
               </Card>
@@ -269,7 +271,12 @@ export default function ProductCustomizer() {
                             style={{ backgroundColor: color.value }}
                             title={color.name}
                           >
-                            <span className="text-xs font-semibold text-foreground">
+                            {/* Dark label on light swatches (White/Gold/Green/Red)
+                                so the name stays readable — white-on-white before. */}
+                            <span
+                              className="text-xs font-semibold"
+                              style={{ color: ["#FFFFFF", "#D4AF37", "#2ECC40", "#FF4136"].includes(color.value) ? "#111111" : "#FFFFFF" }}
+                            >
                               {color.name}
                             </span>
                           </button>
@@ -301,6 +308,7 @@ export default function ProductCustomizer() {
                               }))
                             }
                             placeholder="#000000"
+                            aria-label="Shirt color hex code"
                             className="flex-1"
                           />
                         </div>
@@ -499,6 +507,6 @@ export default function ProductCustomizer() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

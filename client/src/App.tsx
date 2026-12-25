@@ -1,10 +1,11 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { Route, Switch } from "wouter";
+import { Route, Switch, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
+import { applyPageMeta } from "./lib/pageMeta";
 import SignInUnavailableNotice from "./components/SignInUnavailableNotice";
 
 // Eagerly loaded (critical path)
@@ -60,6 +61,15 @@ const OwnerAppearance = lazy(() => import("./pages/admin/OwnerAppearance").then(
 import ChatWidget from "./components/ChatWidget";
 import { AppearanceProvider } from "./components/legz/AppearanceProvider";
 import DesignChat from "./components/DesignChat";
+
+/** Keeps title/description/canonical/OG/robots in sync with the route. */
+function PageMeta() {
+  const [location] = useLocation();
+  useEffect(() => {
+    applyPageMeta(document, location, window.location.origin);
+  }, [location]);
+  return null;
+}
 
 function Router() {
   return (
@@ -145,11 +155,18 @@ function App() {
       >
         <TooltipProvider>
           <AppearanceProvider>
+          <PageMeta />
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-[var(--gold-400,#d4af37)] focus:px-4 focus:py-2 focus:font-semibold focus:text-black"
+          >
+            Skip to main content
+          </a>
           <Toaster />
           <SignInUnavailableNotice />
           {/* Bottom padding so fixed Design/Chat pills never cover page
               content at the fold or page end (44px pill + offset + safe area). */}
-          <div style={{ paddingBottom: "calc(5.5rem + env(safe-area-inset-bottom, 0px))" }}>
+          <div id="main-content" tabIndex={-1} style={{ paddingBottom: "calc(5.5rem + env(safe-area-inset-bottom, 0px))" }}>
             <Router />
           </div>
           <ChatWidget />
