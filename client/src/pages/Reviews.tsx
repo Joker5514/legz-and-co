@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { BRAND } from "@shared/brand";
+import { BrandName } from "@/components/legz/BrandName";
 
 function Stars({ rating }: { rating: number }) {
   return (
@@ -42,7 +43,7 @@ export default function Reviews() {
       <header className="flex items-center gap-4">
         <img src={BRAND.logoDark} alt={BRAND.name} className="h-16 w-auto" />
         <div>
-          <h1 className="text-3xl font-bold">{BRAND.name} — Reviews</h1>
+          <h1 className="text-3xl font-bold"><BrandName variant="and" /> — Reviews</h1>
           <p className="text-muted-foreground">{BRAND.tagline}. Every review here is from a verified delivered order and approved by the owner — no fake reviews, ever.</p>
           {summary && summary.count > 0 ? (
             <p className="mt-1"><Stars rating={Math.round(summary.average ?? 0)} /> <b>{summary.average}</b> average from {summary.count} verified review{summary.count === 1 ? "" : "s"}</p>

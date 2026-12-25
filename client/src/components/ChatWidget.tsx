@@ -3,6 +3,7 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BRAND } from "@shared/brand";
+import { BrandName, GoldLegzText } from "@/components/legz/BrandName";
 
 type Msg = { from: "you" | "ai"; text: string };
 
@@ -42,7 +43,7 @@ export default function ChatWidget() {
         <div className="flex items-center gap-2">
           <img src={BRAND.logoDark} alt="" className="h-8 w-auto" />
           <div>
-            <div className="font-semibold text-sm">{BRAND.name} assistant</div>
+            <div className="font-semibold text-sm"><BrandName variant="and" /> assistant</div>
             <div className="text-xs text-muted-foreground">AI answers instantly · owner for the rest</div>
           </div>
         </div>
@@ -51,7 +52,7 @@ export default function ChatWidget() {
       <div className="h-80 overflow-y-auto p-3 space-y-2">
         {msgs.map((m, i) => (
           <div key={i} className={m.from === "you" ? "text-right" : "text-left"}>
-            <span className={`inline-block rounded-2xl px-3 py-2 text-sm ${m.from === "you" ? "bg-primary text-primary-foreground" : "bg-muted"}`}>{m.text}</span>
+            <span className={`inline-block rounded-2xl px-3 py-2 text-sm ${m.from === "you" ? "bg-primary text-primary-foreground" : "bg-muted"}`}><GoldLegzText text={m.text} /></span>
           </div>
         ))}
         {chat.isPending && <div className="text-sm text-muted-foreground">Typing…</div>}

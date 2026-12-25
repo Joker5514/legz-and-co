@@ -6,6 +6,7 @@ import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { BrandName } from "@/components/legz/BrandName";
 import { EmptyState } from "@/components/legz/EmptyState";
 import { ErrorState } from "@/components/legz/ErrorState";
 import { MoneyText } from "@/components/legz/MoneyText";
@@ -110,7 +111,7 @@ export default function ProductDetail() {
             <img src={product.imageUrl} alt={product.name} className="w-full max-h-[560px] object-cover rounded-2xl" />
           ) : (
             <div className="w-full h-96 rounded-2xl flex items-center justify-center legz-muted"
-              style={{ background: "var(--ink-800)" }} aria-hidden="true">Legz &amp; Co.</div>
+              style={{ background: "var(--ink-800)" }} aria-hidden="true"><BrandName /></div>
           )}
         </div>
         <div className="flex flex-col gap-5">

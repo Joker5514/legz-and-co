@@ -44,6 +44,7 @@ const AdminModules = lazy(() => import("./pages/admin/Modules"));
 const BlogList = lazy(() => import("./pages/Blog").then((m) => ({ default: m.BlogList })));
 const BlogPostPage = lazy(() => import("./pages/Blog").then((m) => ({ default: m.BlogPostPage })));
 const Reviews = lazy(() => import("./pages/Reviews"));
+const About = lazy(() => import("./pages/About"));
 const OwnerHome = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerHome })));
 const OwnerProducts = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerProducts })));
 const OwnerSwitch = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerSwitch })));
@@ -79,6 +80,7 @@ function Router() {
         <Route path={"/reviews"} component={Reviews} />
         <Route path={"/blog/:slug"} component={BlogPostPage} />
         <Route path={"/blog"} component={BlogList} />
+        <Route path={"/about"} component={About} />
 
         {/* Customization & AI */}
         <Route path={"/customize/:productId"} component={ProductCustomizer} />

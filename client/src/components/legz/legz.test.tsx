@@ -7,6 +7,7 @@ import { ModeSegmented } from "./ModeSegmented";
 import { DEFAULT_AI_MODE, MODE_META, MODES, normalizeMode } from "./modes";
 import { CheckoutStepper } from "./CheckoutStepper";
 import { Placeholder } from "./Placeholder";
+import { BrandName, GoldLegzText } from "./BrandName";
 
 const text = (html: string) => html.replace(/<[^>]+>/g, "");
 
@@ -108,5 +109,18 @@ describe("Placeholder", () => {
     const html = renderToStaticMarkup(<Placeholder>DATE</Placeholder>);
     expect(html).toContain('data-placeholder="owner"');
     expect(text(html)).toContain("awaiting the owner");
+  });
+});
+
+describe("gold Legz wordmark", () => {
+  it("wraps every Legz/LEGZ in the gold class, text unchanged", () => {
+    const html = renderToStaticMarkup(<GoldLegzText text="About Legz & Co. — LEGZ" />);
+    expect(text(html)).toBe("About Legz &amp; Co. — LEGZ");
+    expect(html.match(/legz-gold-word/g)).toHaveLength(2);
+  });
+  it("BrandName renders gold Legz", () => {
+    const html = renderToStaticMarkup(<BrandName />);
+    expect(text(html)).toBe("Legz &amp; Co.");
+    expect(html).toContain('class="legz-gold-word">Legz</span>');
   });
 });

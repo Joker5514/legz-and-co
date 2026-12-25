@@ -11,6 +11,7 @@ import { decimalToCents } from "@/components/legz/money";
 import { Placeholder } from "@/components/legz/Placeholder";
 import { Reveal } from "@/components/legz/Reveal";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { GoldLegzText } from "@/components/legz/BrandName";
 import { TeeStage } from "@/components/legz/TeeStage";
 import { Tilt } from "@/components/legz/Tilt";
 import { paymentView, progressSteps } from "./orderConfirmationState";
@@ -128,7 +129,7 @@ export default function OrderConfirmation() {
       <main className="mx-auto max-w-[880px] px-4 pb-16 pt-8 sm:px-10 sm:pt-10">{content}</main>
       <footer className="mt-8 border-t py-8 text-[13px] legz-faint" style={{ borderColor: "var(--line-700)" }}>
         <div className="mx-auto flex max-w-[1280px] flex-wrap justify-between gap-4 px-4 sm:px-10">
-          <span>Legz &amp; Co. · Custom apparel &amp; design · Made to order</span>
+          <span><GoldLegzText text="Legz & Co." /> · Custom apparel &amp; design · Made to order</span>
           <span>
             {/* TODO(owner): public contact email and phone. */}
             Contact: <Placeholder>email — owner provides</Placeholder> <Placeholder>phone — owner provides</Placeholder>

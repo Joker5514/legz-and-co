@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Loader2, Send, MessageCircle, Sparkles } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Streamdown } from "streamdown";
+import { GoldLegzText } from "@/components/legz/BrandName";
 
 interface Message {
   role: "user" | "assistant";
@@ -102,7 +103,7 @@ export default function AIAssistant() {
           <div className="mb-8">
             <div className="flex items-center gap-3 mb-2">
               <Sparkles className="w-6 h-6 text-primary" />
-              <h1 className="text-4xl font-bold">Legz and Co Shopping Assistant</h1>
+              <h1 className="text-4xl font-bold"><GoldLegzText text="Legz and Co Shopping Assistant" /></h1>
             </div>
             <p className="text-muted-foreground">
               Get personalized product recommendations and styling advice powered by AI

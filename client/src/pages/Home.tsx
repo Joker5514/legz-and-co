@@ -6,6 +6,7 @@ import { useLocation } from "wouter";
 import { Loader2, Sparkles, Zap, Heart, Share2 } from "lucide-react";
 import { getLoginUrl } from "@/const";
 import { BRAND } from "@shared/brand";
+import { BrandName, GoldLegzText } from "@/components/legz/BrandName";
 
 export default function Home() {
   const { user, loading: authLoading, isAuthenticated } = useAuth();
@@ -25,7 +26,7 @@ export default function Home() {
       {/* Navigation */}
       <nav className="border-b border-gold/20 sticky top-0 bg-background/90 backdrop-blur z-50">
         <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3"><img src={BRAND.logoDark} alt="Legz and Co" className="h-12 w-auto" /><span className="text-2xl font-bold text-gold-gradient hidden sm:inline">{BRAND.name}</span></div>
+          <div className="flex items-center gap-3"><img src={BRAND.logoDark} alt="Legz and Co" className="h-12 w-auto" /><span className="text-2xl font-bold hidden sm:inline"><BrandName variant="and" /></span></div>
           <div className="flex items-center gap-4">
             {isAuthenticated ? (
               <>
@@ -76,6 +77,9 @@ export default function Home() {
             <Button size="lg" variant="outline" className="border-gold/50 text-gold-bright" onClick={() => navigate("/design-generator")}>
               <Sparkles className="w-4 h-4" /> Design with AI
             </Button>
+            <Button size="lg" variant="outline" className="border-gold/50 text-gold-bright" onClick={() => navigate("/about")}>
+              Meet the Owner
+            </Button>
           </div>
           <div className="gold-rule max-w-md mx-auto mt-14" aria-hidden="true" />
           <p className="mt-6 text-xs tracking-[0.25em] uppercase text-muted-foreground">01 The blank · 02 The ink · 03 The crown · 04 Pressed for the few</p>
@@ -85,7 +89,7 @@ export default function Home() {
       {/* Features Section */}
       <section className="py-16 border-b">
         <div className="container mx-auto px-4">
-          <h2 className="text-3xl md:text-4xl font-bold mb-12 text-center text-gold-gradient">Why Choose Legz and Co</h2>
+          <h2 className="text-3xl md:text-4xl font-bold mb-12 text-center"><GoldLegzText text="Why Choose Legz and Co" /></h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             <Card className="p-6">
               <Sparkles className="w-8 h-8 mb-4 text-primary" />
@@ -133,7 +137,7 @@ export default function Home() {
                     <img src={product.imageUrl} alt={product.name} className="h-48 w-full object-cover" loading="lazy" />
                   ) : (
                     <div className="bg-muted h-48 flex items-center justify-center" aria-hidden="true">
-                      <span className="text-muted-foreground">Legz and Co</span>
+                      <span className="text-muted-foreground"><BrandName variant="and" /></span>
                     </div>
                   )}
                   <div className="p-4">
@@ -205,7 +209,7 @@ export default function Home() {
             <div>
               <h4 className="font-semibold mb-4">Company</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="/support" className="hover:text-foreground">About / contact</a></li>
+                <li><a href="/about" className="hover:text-foreground">Meet the Owner</a></li>
                 <li><a href="/orders" className="hover:text-foreground">My orders</a></li>
                 <li><a href="/cart" className="hover:text-foreground">Cart</a></li>
               </ul>
@@ -220,7 +224,7 @@ export default function Home() {
             </div>
           </div>
           <div className="border-t pt-8 text-center text-sm text-muted-foreground">
-            <img src={BRAND.logoDark} alt="Legz and Co" className="h-16 w-auto mx-auto mb-4" /><p>&copy; 2026 Legz and Co. All rights reserved.</p>
+            <img src={BRAND.logoDark} alt="Legz and Co" className="h-16 w-auto mx-auto mb-4" /><p>&copy; 2026 <BrandName variant="and" />. All rights reserved.</p>
           </div>
         </div>
       </footer>
