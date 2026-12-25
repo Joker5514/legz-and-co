@@ -1,4 +1,5 @@
 import { Link } from "wouter";
+import { trpc } from "@/lib/trpc";
 import { BrandName, GoldLegzText } from "./BrandName";
 
 /**
@@ -9,9 +10,11 @@ import { BrandName, GoldLegzText } from "./BrandName";
  * land) points at the same routes. Some hrefs are routes other lanes are
  * adding (/about, /shop, /custom-shirts, /faq, /policies, /sourcing);
  * /design-studio, /blog, /help and /contact already exist in App.tsx.
- * The blog link is unconditional on purpose: /blog itself renders the
- * honest "isn't switched on yet" state when the blog module is not AUTO,
- * so the footer never promises posts that are not there.
+ * The blog link follows the same gate as the header: it renders only
+ * when the blog module is AUTO + configured (plugins.publicModules).
+ * OFF/DRAFT = invisible on every customer surface, footer included;
+ * /blog itself still renders the honest not-switched-on state for
+ * anyone who lands there directly.
  */
 export const FOOTER_LINK_GROUPS: ReadonlyArray<{
   heading: string;
@@ -44,7 +47,17 @@ export const FOOTER_LINK_GROUPS: ReadonlyArray<{
   },
 ];
 
+/** Footer groups for a given blog visibility (OFF/DRAFT hides Blog). */
+export function footerLinkGroups(blogVisible: boolean) {
+  return FOOTER_LINK_GROUPS.map((group) => ({
+    ...group,
+    links: group.links.filter((link) => blogVisible || link.href !== "/blog"),
+  }));
+}
+
 export function StoreFooter() {
+  const modules = trpc.plugins.publicModules.useQuery(undefined, { retry: false, staleTime: 60_000 });
+  const blogVisible = !!modules.data?.modules.find((m) => m.id === "blog")?.visible;
   return (
     <footer
       className="legz-scope border-t"
@@ -63,7 +76,7 @@ export function StoreFooter() {
           aria-label="Footer"
           className="mt-6 grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-3"
         >
-          {FOOTER_LINK_GROUPS.map((group) => (
+          {footerLinkGroups(blogVisible).map((group) => (
             <div key={group.heading} className="min-w-0">
               <h2 className="legz-eyebrow"><GoldLegzText text={group.heading} /></h2>
               <ul className="mt-2">
