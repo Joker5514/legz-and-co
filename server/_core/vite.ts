@@ -60,8 +60,14 @@ export function serveStatic(app: Express) {
 
   app.use(express.static(distPath));
 
-  // fall through to index.html if the file doesn't exist
-  app.use("*", (_req, res) => {
+  // fall through to index.html for SPA routes; unknown API paths get a
+  // JSON 404 instead of 200 HTML, which masks broken API/webhook calls
+  // (and would make a misrouted health probe look green).
+  app.use("*", (req, res) => {
+    // req.path is "/" inside a "*" mount; originalUrl keeps the real path.
+    if (req.originalUrl.startsWith("/api/")) {
+      return res.status(404).json({ error: "Not found" });
+    }
     res.sendFile(path.resolve(distPath, "index.html"));
   });
 }

@@ -12,6 +12,7 @@ import { serveStatic, setupVite } from "./vite";
 import { csrfGuard, securityHeaders } from "./security";
 import { validateProductionEnv } from "../envValidation";
 import { validateSquareConfig } from "../pricing";
+import { checkDbHealth, healthzStatus, parsePort } from "../healthz";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -49,23 +50,15 @@ async function startServer() {
   // No auth, no data: liveness plus a best-effort DB ping. 503 when the DB
   // is configured but unreachable so the host can hold traffic.
   app.get("/healthz", async (_req, res) => {
-    let db: "ok" | "unconfigured" | "unreachable" = "unconfigured";
-    if (process.env.DATABASE_URL) {
-      try {
-        const { getDb } = await import("../db");
-        const conn = await getDb();
-        if (conn) {
-          const { sql } = await import("drizzle-orm");
-          await conn.execute(sql`SELECT 1`);
-          db = "ok";
-        } else {
-          db = "unreachable";
-        }
-      } catch {
-        db = "unreachable";
-      }
-    }
-    res.status(db === "unreachable" ? 503 : 200).json({ ok: db !== "unreachable", db });
+    const db = await checkDbHealth(process.env.DATABASE_URL, async () => {
+      const { getDb } = await import("../db");
+      const conn = await getDb();
+      if (!conn) return false;
+      const { sql } = await import("drizzle-orm");
+      await conn.execute(sql`SELECT 1`);
+      return true;
+    });
+    res.status(healthzStatus(db)).json({ ok: db !== "unreachable", db });
   });
   const server = createServer(app);
   // Square webhook MUST be registered before the JSON parser (raw body
@@ -93,13 +86,22 @@ async function startServer() {
     serveStatic(app);
   }
 
-  const preferredPort = parseInt(process.env.PORT || "3000");
-  const port = await findAvailablePort(preferredPort);
+  const preferredPort = parsePort(process.env.PORT);
+  // Dev may shift to a free port; production/staging must bind exactly
+  // the assigned port (host router + health check point there) or fail.
+  const port =
+    process.env.NODE_ENV === "development"
+      ? await findAvailablePort(preferredPort)
+      : preferredPort;
 
   if (port !== preferredPort) {
     console.log(`Port ${preferredPort} is busy, using port ${port} instead`);
   }
 
+  server.on("error", (err) => {
+    console.error(`Failed to listen on port ${port}:`, err);
+    process.exitCode = 1;
+  });
   server.listen(port, () => {
     console.log(`Server running on http://localhost:${port}/`);
   });

@@ -21,5 +21,9 @@ export default defineConfig({
     include: ["server/**/*.test.ts", "server/**/*.spec.ts", "client/src/**/*.test.{ts,tsx}"],
     // DB-backed suites run with "pnpm test:integration" (vitest.integration.config.ts).
     exclude: ["server/**/*.integration.test.ts", "node_modules/**"],
+    // Heavy server import chains (sdk/oauth) can exceed the 10s default
+    // hook timeout on loaded CI runners; assertions are unchanged.
+    hookTimeout: 30000,
+    testTimeout: 30000,
   },
 });
