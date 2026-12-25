@@ -100,7 +100,7 @@ export default function DesignStudio() {
   }
 
   const selectClass =
-    "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm";
+    "flex min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm";
 
   return (
     <div className="legz-scope legz-backdrop min-h-screen">

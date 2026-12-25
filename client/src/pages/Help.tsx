@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { FileText, HelpCircle, MessageCircle, PackageSearch } from "lucide-react";
+import { FileText, HelpCircle, MessageCircle, PackageSearch, Shirt, Store } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { ContactCta, FaqList, HelpShell, LegzGold, ShopInfoCard, buildFaqs } from "./helpShared";
 
@@ -13,6 +13,8 @@ export default function Help() {
     { href: "/faq", icon: HelpCircle, title: "Frequently asked questions", body: "Turnaround, pickup, delivery, rush, and personalization answers." },
     { href: "/contact", icon: MessageCircle, title: "Contact the shop", body: "Send a message and get a reply at your phone or email." },
     { href: "/policies", icon: FileText, title: "Shop policies", body: "Pickup, delivery, timing, and how custom details are confirmed." },
+    { href: "/shop", icon: Store, title: "Shop the store", body: "Browse what is showing in the shop right now." },
+    { href: "/custom-shirts", icon: Shirt, title: "Custom shirts", body: "How custom pieces work, from your words to a confirmed design." },
   ];
 
   return (

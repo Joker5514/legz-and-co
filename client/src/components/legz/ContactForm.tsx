@@ -14,6 +14,7 @@ export function ContactForm({ idPrefix = "sup", heading = "Send us a message" }:
   const contact = trpc.support.contact.useMutation();
   const [form, setForm] = useState({ name: "", phone: "", email: "", subject: "", message: "", orderNumber: "" });
   const [error, setError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [sent, setSent] = useState<{ ticketNumber: string; alertStatus: string; message: string } | null>(null);
   const id = (k: string) => `${idPrefix}-${k}`;
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -30,6 +31,8 @@ export function ContactForm({ idPrefix = "sup", heading = "Send us a message" }:
       return;
     }
     setError(null);
+    setSendError(null);
+    setSent(null);
     try {
       const result = await contact.mutateAsync({
         name: form.name.trim(),
@@ -43,9 +46,13 @@ export function ContactForm({ idPrefix = "sup", heading = "Send us a message" }:
       toast.success("Message sent — ticket " + result.ticketNumber + ".");
       setForm({ name: "", phone: "", email: "", subject: "", message: "", orderNumber: "" });
     } catch (err: any) {
-      toast.error(err?.message
-        ? err.message + " Your message is still here — try again in a moment."
-        : "Couldn't send that. Your message is still here — try again in a moment.");
+      // Inline, persistent error (Grok Mosaic reconcile): a toast alone can be
+      // missed, and the shopper must never think a failed send went through.
+      const msg = err?.message
+        ? `Not sent. ${err.message} Your message is still here — try again in a moment.`
+        : "Not sent. This page couldn't send your message just now. Your message is still here — try again in a moment.";
+      setSendError(msg);
+      toast.error(msg);
     }
   };
 
@@ -87,6 +94,7 @@ export function ContactForm({ idPrefix = "sup", heading = "Send us a message" }:
           placeholder="Include your order number if it's about an order." />
       </div>
       {error && <p className="legz-err" role="alert">{error}</p>}
+      {sendError && <p className="legz-err" role="alert">{sendError}</p>}
       {sent && (
         <div className="legz-option" role="status">
           <span>

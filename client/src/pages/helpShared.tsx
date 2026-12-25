@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { ChevronDown, Clock, MapPin, Truck, Zap } from "lucide-react";
 import { CutoffBanner } from "@/components/legz/CutoffBanner";
@@ -133,11 +133,11 @@ export function buildFaqs(turnaround?: string | null): FaqItem[] {
     ["What if I spelled the name wrong?",
       <>Message us as soon as you notice, with your order number. If production has not started, we will fix it with you. If it has already been made, message us to confirm what options are available — we handle those case by case rather than posting a one-size rule.</>],
     ["How do I check my order?",
-      <>Use <Link href="/track" className="legz-link">Track your order</Link> with your order number and the email or phone from checkout — no account needed. Signed in? <Link href="/orders" className="legz-link">My orders</Link> shows the same status.</>],
+      <>Use <Link href="/track" className="legz-link inline-flex min-h-11 items-center">Track your order</Link> with your order number and the email or phone from checkout — no account needed. Signed in? <Link href="/orders" className="legz-link inline-flex min-h-11 items-center">My orders</Link> shows the same status.</>],
     ["What if something's wrong with my order?",
       <>Message us with your order number and a photo of the problem so we can see exactly what happened. There is no posted written refund policy yet, so we handle problems with you directly — message us to confirm the next step for your order.</>],
     ["I have a custom idea. Can you make it?",
-      <>Send it through the <Link href="/contact" className="legz-link">contact form</Link> — describe the design, wording, garment, size, and colors you have in mind. We will confirm the details, price, and timing with you before anything is made.</>],
+      <>Send it through the <Link href="/contact" className="legz-link inline-flex min-h-11 items-center">contact form</Link> — describe the design, wording, garment, size, and colors you have in mind. We will confirm the details, price, and timing with you before anything is made.</>],
     ["What sizes and colors can I choose?",
       <>Available sizes and colors are listed on each product page. If you are between sizes or unsure which garment fits your idea, message us with the size you usually wear and we will help you pick before you order.</>],
     ["Do you take group or bulk orders?",
@@ -145,12 +145,33 @@ export function buildFaqs(turnaround?: string | null): FaqItem[] {
   ];
 }
 
-/** Accessible FAQ accordion (native details, 44px+ tap targets). */
+/** Stable deep-link id for a FAQ question, e.g. /faq#faq-how-long-does-my-order-take */
+export function faqId(question: string): string {
+  return "faq-" + question.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+/**
+ * Accessible FAQ accordion (native details, 44px+ tap targets).
+ * Deep links open their question: /faq#faq-<slug> opens on load and on
+ * hashchange (Grok Mosaic reconcile, Dec 25 — core had no hash handling).
+ */
 export function FaqList({ items, openFirst = false }: { items: FaqItem[]; openFirst?: boolean }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const openFromHash = () => {
+      const id = decodeURIComponent(window.location.hash.replace(/^#/, ""));
+      if (!id) return;
+      const el = rootRef.current?.querySelector<HTMLDetailsElement>(`#${CSS.escape(id)}`);
+      if (el) { el.open = true; el.scrollIntoView({ block: "start" }); }
+    };
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+    return () => window.removeEventListener("hashchange", openFromHash);
+  }, []);
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={rootRef} className="flex flex-col gap-3">
       {items.map(([q, a], i) => (
-        <details key={q} className="legz-card !p-0 overflow-hidden" open={openFirst && i === 0}>
+        <details key={q} id={faqId(q)} className="legz-card !p-0 scroll-mt-24 overflow-hidden" open={openFirst && i === 0}>
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 font-semibold [&::-webkit-details-marker]:hidden">
             <span className="min-w-0 break-words">{q}</span>
             <ChevronDown className="h-5 w-5 shrink-0" aria-hidden="true" style={{ color: "#d4af37" }} />

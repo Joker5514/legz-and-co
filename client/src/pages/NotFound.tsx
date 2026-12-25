@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Search } from "lucide-react";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { StoreFooter } from "@/components/legz/StoreFooter";
 import { EmptyState } from "@/components/legz/EmptyState";
 
 /** Helpful 404: nav, shop search, orders and contact — never a dead end. */
@@ -26,20 +27,21 @@ export default function NotFound() {
                       placeholder="Search hoodies, tees…" value={q}
                       onChange={(e) => setQ(e.target.value)} autoComplete="off" />
                   </div>
-                  <button type="submit" className="legz-btn legz-btn--primary">
+                  <button type="submit" className="legz-btn legz-btn--primary min-h-11">
                     <Search className="h-4 w-4" aria-hidden="true" /> Search shop
                   </button>
                 </form>
                 <nav className="flex flex-wrap justify-center gap-3" aria-label="Helpful links">
-                  <Link href="/" className="legz-btn legz-btn--secondary">Home</Link>
-                  <Link href="/products" className="legz-btn legz-btn--secondary">Shop</Link>
-                  <Link href="/orders" className="legz-btn legz-btn--secondary">My orders</Link>
-                  <Link href="/support" className="legz-btn legz-btn--secondary">Help &amp; contact</Link>
+                  {[["/", "Home"], ["/shop", "Shop"], ["/help", "Help"], ["/faq", "FAQ"],
+                    ["/contact", "Contact"], ["/policies", "Policies"], ["/track", "Track order"]].map(([href, label]) => (
+                    <Link key={href} href={href} className="legz-btn legz-btn--secondary min-h-11">{label}</Link>
+                  ))}
                 </nav>
               </div>
             } />
         </div>
       </main>
+      <StoreFooter />
     </div>
   );
 }
