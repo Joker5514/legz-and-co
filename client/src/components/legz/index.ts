@@ -1,3 +1,4 @@
+export { BrandName, GoldLegzText } from "./BrandName";
 export { MoneyText } from "./MoneyText";
 export { formatCents, decimalToCents, isCents } from "./money";
 export { Placeholder } from "./Placeholder";

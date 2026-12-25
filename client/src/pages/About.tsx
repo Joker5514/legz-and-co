@@ -1,5 +1,6 @@
 import { Link } from "wouter";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { GoldLegzText } from "@/components/legz/BrandName";
 
 /** Public About / Meet the Founder page. Bio copy is the owner-approved
  * Option 4+1 mix (Dec 25, 2026); portrait is rendered artwork from
@@ -10,9 +11,9 @@ export default function About() {
       <StoreHeader />
       <main className="legz-page" style={{ maxWidth: 980, margin: "0 auto", padding: "24px 16px 48px" }}>
         <p className="legz-muted" style={{ letterSpacing: 3, fontSize: 12, textAlign: "center" }}>
-          LEGZ &amp; CO. — CUSTOM APPAREL &amp; DESIGN
+          <GoldLegzText text="LEGZ & CO. — CUSTOM APPAREL & DESIGN" />
         </p>
-        <h1 className="legz-display text-3xl" style={{ textAlign: "center" }}>About Legz &amp; Co.</h1>
+        <h1 className="legz-display text-3xl" style={{ textAlign: "center" }}><GoldLegzText text="About Legz & Co." /></h1>
         <p className="legz-muted" style={{ textAlign: "center" }}>Personal service. Careful details. Handmade pride.</p>
 
         <div style={{ display: "grid", gap: 24, marginTop: 12 }} className="md:grid-cols-[42%_58%]">
@@ -32,7 +33,7 @@ export default function About() {
           <section>
             <h2 className="legz-display text-2xl">Meet the Founder — Heather Lee</h2>
             <p style={{ marginTop: 14, lineHeight: 1.7 }}>
-              Legz &amp; Co. Custom Apparel &amp; Design is a local, owner-led custom apparel shop in Theodore,
+              <GoldLegzText text="Legz & Co." /> Custom Apparel &amp; Design is a local, owner-led custom apparel shop in Theodore,
               Alabama, built on personal service, precise details, and pride in finished work. We create
               made-to-order pieces with handmade care — from personalized crewnecks to custom designs confirmed
               detail by detail before production.

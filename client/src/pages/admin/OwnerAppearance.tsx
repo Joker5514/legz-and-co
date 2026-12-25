@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import { OwnerShell } from "@/components/legz/OwnerShell";
 import { SeasonalOverlay } from "@/components/legz/AppearanceProvider";
+import { BrandName } from "@/components/legz/BrandName";
 import {
   DEFAULT_APPEARANCE,
   FONT_PAIRINGS,
@@ -199,7 +200,7 @@ function OwnerAppearanceBody() {
                 <SeasonalOverlay overlay={draft.seasonalOverlay} inline />
               </div>
               <p style={{ fontFamily: pairing.bodyStack, letterSpacing: ".25em", fontSize: 11, textTransform: "uppercase", color: draft.colors.accent }}>
-                Legz and Co
+                <BrandName variant="and" />
               </p>
               <p className="mt-2" style={{ fontFamily: pairing.displayStack, fontSize: 30, fontWeight: 700, lineHeight: 1.1 }}>
                 Wear Your Identity

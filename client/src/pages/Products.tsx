@@ -4,6 +4,7 @@ import { Loader2, Search, ShoppingBag } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { BrandName } from "@/components/legz/BrandName";
 import { EmptyState } from "@/components/legz/EmptyState";
 import { ErrorState } from "@/components/legz/ErrorState";
 import { MoneyText } from "@/components/legz/MoneyText";
@@ -108,7 +109,7 @@ export default function Products() {
                     <img src={p.imageUrl} alt={p.name} className="w-full h-52 object-cover rounded-xl" loading="lazy" />
                   ) : (
                     <div className="w-full h-52 rounded-xl flex items-center justify-center legz-muted"
-                      style={{ background: "var(--ink-800)" }} aria-hidden="true">Legz &amp; Co.</div>
+                      style={{ background: "var(--ink-800)" }} aria-hidden="true"><BrandName /></div>
                   )}
                   <h2 className="legz-h3" style={{ fontSize: "1.25rem" }}>{p.name}</h2>
                   {p.description && <p className="legz-muted text-sm line-clamp-2">{p.description}</p>}
