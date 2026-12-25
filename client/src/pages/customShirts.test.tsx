@@ -51,9 +51,12 @@ describe("StoreFooter", () => {
         <StoreFooter />
       </Router>,
     );
+    // Canonical footer is lane D's grouped subpage map (integration merge);
+    // lane B's original footer linked /products with a tagline instead.
     expect(footer).toContain('href="/custom-shirts"');
     expect(footer).toContain('href="/design-studio"');
-    expect(footer).toContain('href="/products"');
-    expect(footer).toContain("Custom Apparel &amp; Design");
+    expect(footer).toContain('href="/shop"');
+    expect(footer).toContain('href="/help"');
+    expect(footer).toContain("Legz &amp; Co.");
   });
 });
