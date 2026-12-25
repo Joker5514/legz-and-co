@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import { StoreHeader } from "@/components/legz/StoreHeader";
 import { StoreFooter } from "@/components/legz/StoreFooter";
+import { LegzWordmark } from "@/components/legz/BrandName";
 
 /**
  * /custom-shirts — marketing landing for made-to-order custom shirts.
@@ -10,8 +11,8 @@ import { StoreFooter } from "@/components/legz/StoreFooter";
  * no turnaround or fulfillment promises.
  */
 
-// Local gold span for the Legz word in headings (BrandName is another lane).
-const Legz = () => <span className="legz-gold-word">Legz</span>;
+// Exact logo LEGZ crop for the Legz word in headings.
+const Legz = LegzWordmark;
 
 // Craft process, verbatim in substance from ABOUT-FOUNDER.md § Craft Process,
 // minus the bracketed confirm-before-publishing notes.

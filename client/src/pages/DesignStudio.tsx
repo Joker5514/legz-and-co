@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { StoreHeader } from "@/components/legz/StoreHeader";
 import { StoreFooter } from "@/components/legz/StoreFooter";
+import { LegzWordmark } from "@/components/legz/BrandName";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -23,8 +24,8 @@ const SIZES = ["S", "M", "L", "XL", "2XL"] as const;
 const PLACEMENTS = ["front-center", "front-left-chest", "back-center"] as const;
 const SHIRT_COLORS = ["black", "white", "navy", "red", "gray", "pink"] as const;
 
-// Local gold span for the Legz word in headings (BrandName is another lane).
-const Legz = () => <span style={{ color: "#d4af37" }}>Legz</span>;
+// Exact logo LEGZ crop for the Legz word in headings.
+const Legz = LegzWordmark;
 
 type Preview = {
   imageUrl: string;
