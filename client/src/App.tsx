@@ -40,12 +40,17 @@ const AdminFulfillment = lazy(() => import("./pages/admin/Fulfillment"));
 const AdminAuditLogs = lazy(() => import("./pages/admin/AuditLogs"));
 const CommandCenter = lazy(() => import("./pages/admin/CommandCenter"));
 const KillSwitches = lazy(() => import("./pages/admin/KillSwitches"));
+const AdminModules = lazy(() => import("./pages/admin/Modules"));
+const BlogList = lazy(() => import("./pages/Blog").then((m) => ({ default: m.BlogList })));
+const BlogPostPage = lazy(() => import("./pages/Blog").then((m) => ({ default: m.BlogPostPage })));
 const Reviews = lazy(() => import("./pages/Reviews"));
 const OwnerHome = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerHome })));
 const OwnerProducts = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerProducts })));
 const OwnerSwitch = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerSwitch })));
 const OwnerMakeSheet = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerMakeSheet })));
+const OwnerAppearance = lazy(() => import("./pages/admin/OwnerAppearance").then((m) => ({ default: m.OwnerAppearance })));
 import ChatWidget from "./components/ChatWidget";
+import { AppearanceProvider } from "./components/legz/AppearanceProvider";
 import DesignChat from "./components/DesignChat";
 
 function Router() {
@@ -72,6 +77,8 @@ function Router() {
         <Route path={"/help"} component={SupportCenter} />
         <Route path={"/contact"} component={SupportCenter} />
         <Route path={"/reviews"} component={Reviews} />
+        <Route path={"/blog/:slug"} component={BlogPostPage} />
+        <Route path={"/blog"} component={BlogList} />
 
         {/* Customization & AI */}
         <Route path={"/customize/:productId"} component={ProductCustomizer} />
@@ -90,11 +97,13 @@ function Router() {
         <Route path={"/owner"} component={OwnerHome} />
         <Route path={"/owner/products"} component={OwnerProducts} />
         <Route path={"/owner/switch"} component={OwnerSwitch} />
+        <Route path={"/owner/appearance"} component={OwnerAppearance} />
         <Route path={"/owner/orders/:orderId"} component={OwnerMakeSheet} />
 
         {/* Admin */}
         <Route path={"/admin/command-center"} component={CommandCenter} />
         <Route path={"/admin/kill-switches"} component={KillSwitches} />
+        <Route path={"/admin/modules"} component={AdminModules} />
         <Route path={"/admin"} component={AdminDashboard} />
         <Route path={"/admin/orders"} component={AdminOrders} />
         <Route path={"/admin/customers"} component={AdminCustomers} />
@@ -121,6 +130,7 @@ function App() {
         // switchable
       >
         <TooltipProvider>
+          <AppearanceProvider>
           <Toaster />
           <SignInUnavailableNotice />
           {/* Bottom padding so fixed Design/Chat pills never cover page
@@ -130,6 +140,7 @@ function App() {
           </div>
           <ChatWidget />
           <DesignChat />
+          </AppearanceProvider>
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>

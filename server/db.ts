@@ -25,6 +25,7 @@ import {
 import { normalizePersonalization, toCents, type PricedLine } from "./pricing";
 import type { StoreSettings } from "./storeSettings";
 import { ENV } from "./_core/env";
+import { roleForOpenId } from "@shared/roles";
 import { TRPCError } from "@trpc/server";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -79,9 +80,13 @@ export async function upsertUser(user: InsertUser): Promise<void> {
     if (user.role !== undefined) {
       values.role = user.role;
       updateSet.role = user.role;
-    } else if (user.openId === ENV.ownerOpenId) {
-      values.role = "super_admin";
-      updateSet.role = "super_admin";
+    } else {
+      const assigned = roleForOpenId(user.openId, {
+        developerOpenId: ENV.developerOpenId,
+        storeOwnerOpenId: ENV.storeOwnerOpenId,
+        legacyOwnerOpenId: ENV.ownerOpenId,
+      });
+      if (assigned) { values.role = assigned; updateSet.role = assigned; }
     }
 
     if (!values.lastSignedIn) {

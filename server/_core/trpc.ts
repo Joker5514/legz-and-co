@@ -77,3 +77,8 @@ export const adminProcedure = t.procedure.use(
     });
   }),
 );
+
+/** Owner (Heather) or Developer (Randy). */
+export const ownerProcedure = adminProcedure;
+/** Developer (Randy) only: credentials, diagnostics, danger zone. */
+export const developerProcedure = superAdminProcedure;

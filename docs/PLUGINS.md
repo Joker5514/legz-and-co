@@ -13,6 +13,7 @@ adapters; the only bridge is `server/routers/plugins.ts`.
 
 | Plugin id | Primary provider | Fallback | AUTO scope |
 |---|---|---|---|
+| `blog` | internal (no provider) | — | Published posts public; drafts admin-only; publishing is human |
 | `design_studio` | Ideogram (slogan / transparent PNG) | Recraft (vector) | Generate previews only; save needs spelling QA + customer action |
 | `customer_service` | Crisp (if SMS mandatory) | Tidio (lean, no SMS), internal | FAQ only; money/refund/complaint/order-change → human handoff |
 | `suppliers` | Jiffy | S&S Activewear, SanMar (trade), Printify/Printful (POD fallback) | Price/COGS lookup only; never places orders |
@@ -91,3 +92,30 @@ Prices below are sourcing estimates, not quotes. No signups have been made.
 - Suppliers: POD does not work at $10 tee / $18 crew. Jiffy Gildan 5000
   from ~$2.28, DTF gang ~$2.50/design, tee COGS ~$5.15, crew COGS ~$9.40
   trade. S&S/SanMar trade accounts later.
+
+## Module registry + admin plug-ins (Dec 25, 2026)
+
+Randy steer: extras are separate modular entities connected to the main
+site and the admin; plug-ins are managed on the admin page, not the
+customer side.
+
+- **Manifest** per module in `shared/plugins.ts` (`PLUGIN_DEFINITIONS`):
+  description, category, customer surface (or admin-only), credential
+  guidance, required env names, AUTO scope. Modules: `blog` (content,
+  internal), `customer_service`, `outreach_social_ads` (customer
+  sourcing/outreach), `ai_calls` (Twilio number + voice runtime),
+  `design_studio`, `suppliers`.
+- **Admin page** `/admin/modules` (Tech/Admin nav "Modules & plug-ins"):
+  toggle OFF/DRAFT/AUTO per module, masked credential status (env name +
+  set/missing only), plug-in guidance. Secrets are plugged in via hosting
+  env vars only — never typed into admin, stored in DB, or sent in chat.
+- **Customer side:** `plugins.publicModules` returns visibility booleans;
+  a surface renders only when AUTO + configured. OFF/DRAFT = invisible
+  (header Blog link hidden, `/blog` shows an honest not-switched-on note).
+  Admin-only modules (customer service, outreach, AI calls, suppliers)
+  never render customer-side.
+- **Blog module** is real: `blogPosts` table (migration
+  `0004_blog_module`), admin CRUD in the Modules page (draft vs
+  published), public `/blog` + `/blog/:slug` when AUTO. No fake posts.
+- Other modules remain honest contract stubs until providers are plugged
+  in: no fake AI replies, calls, sends, or posts.
