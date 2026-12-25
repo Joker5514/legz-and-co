@@ -75,8 +75,11 @@ export function AdminSidebar({ onSignOut, userName }: { onSignOut?: () => void; 
     );
   };
 
-  const tabs = OWNER_NAV.filter((i) => i.tab);
-  const rest = [...OWNER_NAV.filter((i) => !i.tab), ...(isSuper ? [...TECH_NAV, ...MORE_NAV] : [])];
+  // "Messages" opens the command center, which is Developer-only on the
+  // server (docs/ROLES.md) — hide it for Owner instead of a dead end.
+  const ownerNav = OWNER_NAV.filter((i) => isSuper || i.key !== "inbox");
+  const tabs = ownerNav.filter((i) => i.tab);
+  const rest = [...ownerNav.filter((i) => !i.tab), ...(isSuper ? [...TECH_NAV, ...MORE_NAV] : [])];
   const moreActive = rest.some((i) => isNavActive(i.href, path, hash));
 
   return (
@@ -87,7 +90,7 @@ export function AdminSidebar({ onSignOut, userName }: { onSignOut?: () => void; 
           <span className="legz-badge legz-badge--ok" aria-label={"Signed in as " + (roleLabel((user as any)?.role) ?? "Admin")}>{roleLabel((user as any)?.role) ?? "Admin"}</span>
         </Link>
         <nav aria-label="Owner" className="legz-side__nav">
-          {OWNER_NAV.map((i) => item(i, "side"))}
+          {ownerNav.map((i) => item(i, "side"))}
           {isSuper && (<>
             <p className="legz-eyebrow legz-side__group">Tech / Admin</p>
             {TECH_NAV.map((i) => item(i, "side"))}

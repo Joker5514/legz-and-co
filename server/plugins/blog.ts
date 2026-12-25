@@ -47,7 +47,12 @@ export async function getPublicPost(slug: string) {
   if (!blogPublicVisible(modes.blog)) return { visible: false, post: null };
   const db = await getDb();
   if (!db) return { visible: true, post: null };
-  const rows = await db.select().from(blogPosts)
+  // Public surface: only reader fields leave the server (never
+  // authorUserId / status / internal timestamps).
+  const rows = await db.select({
+    slug: blogPosts.slug, title: blogPosts.title, excerpt: blogPosts.excerpt,
+    body: blogPosts.body, publishedAt: blogPosts.publishedAt,
+  }).from(blogPosts)
     .where(and(eq(blogPosts.slug, slug), eq(blogPosts.status, "published"))).limit(1);
   return { visible: true, post: rows[0] ?? null };
 }

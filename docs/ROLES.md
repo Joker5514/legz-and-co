@@ -13,7 +13,7 @@ button is never the security.
 | Publish / pause / resume / rollback | ✅ | ✅ |
 | Modules on/off (OFF/DRAFT), blog, support | ✅ | ✅ |
 | Connect Square + catalog import | ✅ | ✅ |
-| Module AUTO mode | ❌ | ✅ |
+| Module AUTO mode (incl. ops channel AUTO: website/social/email/…) | ❌ | ✅ |
 | Module credentials/config (Twilio, AI keys…) | ❌ (host env only) | ✅ |
 | Diagnostics, command center, env/health | ❌ | ✅ |
 | Payments kill switch, held Square events | ❌ | ✅ |

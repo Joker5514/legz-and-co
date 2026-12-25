@@ -1,7 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Router } from "wouter";
-import { FOOTER_LINK_GROUPS, StoreFooter } from "./StoreFooter";
+// Blog link is gated on plugins.publicModules (AUTO only); mock it.
+let blogVisible = false;
+vi.mock("@/lib/trpc", () => ({
+  trpc: {
+    plugins: {
+      publicModules: {
+        useQuery: () => ({
+          data: { modules: [{ id: "blog", customerSurface: "/blog", visible: blogVisible }] },
+        }),
+      },
+    },
+  },
+}));
+
+import { FOOTER_LINK_GROUPS, StoreFooter, footerLinkGroups } from "./StoreFooter";
 
 const renderFooter = () =>
   renderToStaticMarkup(
@@ -32,8 +46,19 @@ describe("StoreFooter subpage link map", () => {
     expect(new Set(links.map((l) => l.href)).size).toBe(links.length);
   });
 
+  it("hides Blog while the module is OFF/DRAFT and shows it in AUTO", () => {
+    blogVisible = false;
+    expect(renderFooter()).not.toContain('href="/blog"');
+    expect(footerLinkGroups(false).flatMap((g) => g.links).some((l) => l.href === "/blog")).toBe(false);
+    blogVisible = true;
+    expect(renderFooter()).toContain('href="/blog"');
+    blogVisible = false;
+  });
+
   it("renders a labelled footer nav with 44px link targets", () => {
+    blogVisible = true;
     const html = renderFooter();
+    blogVisible = false;
     expect(html).toContain('aria-label="Footer"');
     for (const [label, href] of Object.entries(EXPECTED)) {
       expect(html).toContain(`href="${href}"`);

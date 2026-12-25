@@ -44,7 +44,7 @@ export default function ChatWidget() {
           <img src={BRAND.logoDark} alt="" className="h-8 w-auto" />
           <div>
             <div className="font-semibold text-sm"><BrandName variant="and" /> assistant</div>
-            <div className="text-xs text-muted-foreground">AI answers instantly · owner for the rest</div>
+            <div className="text-xs text-muted-foreground">Ask anything · owner reviews replies</div>
           </div>
         </div>
         <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>✕</Button>

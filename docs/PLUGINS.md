@@ -111,7 +111,11 @@ customer side.
   env vars only — never typed into admin, stored in DB, or sent in chat.
 - **Customer side:** `plugins.publicModules` returns visibility booleans;
   a surface renders only when AUTO + configured. OFF/DRAFT = invisible
-  (header Blog link hidden, `/blog` shows an honest not-switched-on note).
+  (header + footer Blog links hidden, `/blog` shows an honest
+  not-switched-on note). Internal customer-service/outreach channel
+  modes (`ops_settings`) obey the same matrix: Owner OFF/DRAFT,
+  Developer AUTO; OFF blocks approve-send/publish, and AUTO never
+  auto-approves a social/outreach draft.
   Admin-only modules (customer service, outreach, AI calls, suppliers)
   never render customer-side.
 - **Blog module** is real: `blogPosts` table (migration
