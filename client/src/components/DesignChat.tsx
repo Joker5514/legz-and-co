@@ -8,7 +8,7 @@ import { getLoginUrl } from "@/const";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Loader2, Sparkles, RefreshCw, Shirt, X } from "lucide-react";
 
-type Design = { designUrl: string; style: string; prompt: string };
+type Design = { designUrl: string; style: string; prompt: string; demo?: boolean };
 type Msg =
   | { from: "you" | "ai"; text: string }
   | { from: "ai"; text: string; designs: Design[] };
@@ -54,6 +54,7 @@ export default function DesignChat() {
       ),
     style,
     prompt,
+    demo: true,
   });
 
   const run = async (prompt: string, mode: "one" | "variations") => {
@@ -151,6 +152,15 @@ export default function DesignChat() {
         </Button>
       </div>
 
+      {status.data && !status.data.configured && (
+        <div
+          role="note"
+          className="px-4 py-2 text-sm font-semibold text-center bg-gold/15 text-gold-bright border-b border-gold/30"
+        >
+          Demo preview only — AI image generation is not connected yet. Nothing here is a real generated design.
+        </div>
+      )}
+
       <div className="h-96 overflow-y-auto p-3 space-y-3">
         {msgs.map((m, i) => (
           <div key={i} className={m.from === "you" ? "text-right" : "text-left"}>
@@ -165,7 +175,7 @@ export default function DesignChat() {
               <div className="grid grid-cols-1 gap-3 mt-2">
                 {m.designs.map((d, j) => (
                   <div key={j} className="rounded-xl overflow-hidden border border-gold/25 bg-black">
-                    <img src={d.designUrl} alt={`Generated design: ${d.prompt}`} className="w-full aspect-square object-cover" />
+                    <img src={d.designUrl} alt={d.demo ? `Demo preview (not AI-generated): ${d.prompt}` : `Generated design: ${d.prompt}`} className="w-full aspect-square object-cover" />
                     <div className="flex gap-2 p-2">
                       <Button size="sm" className="flex-1" onClick={() => applyToGarment(d)}>
                         <Shirt className="w-4 h-4" /> Put on a garment
