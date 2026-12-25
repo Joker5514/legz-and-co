@@ -1,14 +1,14 @@
-import { useState } from "react";
 import { Link } from "wouter";
-import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
+import { ContactForm } from "@/components/legz/ContactForm";
 import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
 import { MoneyText } from "@/components/legz/MoneyText";
-import { fulfillmentOptions, validateContact } from "./storefront";
+import { fulfillmentOptions } from "./storefront";
 
 /**
- * Help / contact / FAQ / policies. Every store fact (contact, pickup,
+ * /support hub (distinct /help, /faq, /contact, /policies live alongside).
+ * Every store fact (contact, pickup,
  * delivery, shipping, turnaround, policies) comes from owner.storeStatus —
  * unset facts are said plainly, never invented. The contact form posts to
  * the public support.contact endpoint (name + phone-or-email + message +
@@ -17,44 +17,8 @@ import { fulfillmentOptions, validateContact } from "./storefront";
  */
 export default function SupportCenter() {
   const status = trpc.owner.storeStatus.useQuery(undefined, { retry: false, staleTime: 60_000 });
-  const contact = trpc.support.contact.useMutation();
-  const [form, setForm] = useState({ name: "", phone: "", email: "", subject: "", message: "", orderNumber: "" });
-  const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState<{ ticketNumber: string; alertStatus: string; message: string } | null>(null);
   const s = status.data;
   const options = fulfillmentOptions(s as any);
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.name.trim()) { setError("Enter your name so we know who we're replying to."); document.getElementById("sup-name")?.focus(); return; }
-    const contactErr = validateContact(form);
-    if (contactErr) { setError(contactErr); document.getElementById("sup-phone")?.focus(); return; }
-    if (form.message.trim().length < 10) {
-      setError("Add a message of at least 10 characters so we can help.");
-      return;
-    }
-    setError(null);
-    try {
-      const result = await contact.mutateAsync({
-        name: form.name.trim(),
-        email: form.email.trim() || undefined,
-        phone: form.phone.trim() || undefined,
-        subject: form.subject.trim() ? form.subject.trim().slice(0, 255) : undefined,
-        message: form.message.trim(),
-        orderNumber: form.orderNumber.trim() || undefined,
-      });
-      setSent(result);
-      toast.success("Message sent — ticket " + result.ticketNumber + ".");
-      setForm({ name: "", phone: "", email: "", subject: "", message: "", orderNumber: "" });
-    } catch (err: any) {
-      toast.error(err?.message
-        ? err.message + " Your message is still here — try again, or contact us directly above."
-        : "Couldn't send that. Your message is still here — try again, or contact us directly above.");
-    }
-  };
-
   const faq: Array<[string, React.ReactNode]> = [
     ["How long does my order take?",
       s?.turnaround ? <>Turnaround set by the store: {s.turnaround}.</>
@@ -82,7 +46,13 @@ export default function SupportCenter() {
       <CutoffBanner />
       <StoreHeader />
       <main className="mx-auto max-w-[880px] px-4 pb-16 pt-8 sm:px-10">
-        <h1 className="legz-h1 legz-gradient-text">Help &amp; contact</h1>
+        <h1 className="legz-h1">Support from <span style={{ color: "#d4af37" }}>Legz</span> &amp; Co.</h1>
+        <nav aria-label="Help pages" className="mt-6 flex flex-wrap gap-2">
+          {[["/help", "Help"], ["/faq", "FAQ"], ["/contact", "Contact"], ["/policies", "Policies"]].map(([href, label]) => (
+            <Link key={href} href={href} className="legz-btn legz-btn--ghost legz-btn--sm min-h-11">{label}</Link>
+          ))}
+          <span aria-current="page" className="legz-btn legz-btn--primary legz-btn--sm min-h-11">Support</span>
+        </nav>
 
         <section className="legz-card mt-6" aria-labelledby="contact-h">
           <h2 id="contact-h" className="legz-h3">Talk to the store</h2>
@@ -118,57 +88,7 @@ export default function SupportCenter() {
           </section>
         )}
 
-        <form className="legz-card mt-6 flex flex-col gap-4" onSubmit={submit} noValidate aria-labelledby="form-h">
-          <h2 id="form-h" className="legz-h3">Send us a message</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="legz-input">
-              <label htmlFor="sup-name">Your name</label>
-              <input id="sup-name" className="legz-field" value={form.name} onChange={set("name")} autoComplete="name" maxLength={255} />
-            </div>
-            <div className="legz-input">
-              <label htmlFor="sup-subject">Subject</label>
-              <input id="sup-subject" className="legz-field" value={form.subject} onChange={set("subject")} maxLength={255}
-                placeholder="e.g. Question about order #123" />
-            </div>
-            <div className="legz-input">
-              <label htmlFor="sup-phone">Phone</label>
-              <input id="sup-phone" className="legz-field" type="tel" inputMode="tel" autoComplete="tel"
-                value={form.phone} onChange={set("phone")} maxLength={32}
-                aria-describedby="sup-contact-help" />
-            </div>
-            <div className="legz-input">
-              <label htmlFor="sup-email">Email</label>
-              <input id="sup-email" className="legz-field" type="email" inputMode="email" autoComplete="email"
-                value={form.email} onChange={set("email")} maxLength={320}
-                aria-describedby="sup-contact-help" />
-            </div>
-          </div>
-          <div className="legz-input">
-            <label htmlFor="sup-order">Order number <span className="legz-faint font-normal">(optional, if it's about an order)</span></label>
-            <input id="sup-order" className="legz-field" value={form.orderNumber} onChange={set("orderNumber")} maxLength={50} autoComplete="off" />
-          </div>
-          <p id="sup-contact-help" className="text-sm legz-faint">Phone or email is required — that's how we reply. Both is best.</p>
-          <div className="legz-input">
-            <label htmlFor="sup-message">Message</label>
-            <textarea id="sup-message" className="legz-field" rows={5} value={form.message}
-              onChange={set("message")} maxLength={5000}
-              placeholder="Include your order number if it's about an order." />
-          </div>
-          {error && <p className="legz-err" role="alert">{error}</p>}
-          {sent && (
-            <div className="legz-option" role="status">
-              <span>
-                <strong>Message saved — ticket {sent.ticketNumber}.</strong> {sent.message}
-                {sent.alertStatus === "not_configured" &&
-                  " The store's instant alerts aren't switched on yet, so a reply may take longer than usual."}
-              </span>
-            </div>
-          )}
-          <button type="submit" className="legz-btn legz-btn--primary legz-btn--lg min-h-11"
-            disabled={contact.isPending} aria-busy={contact.isPending || undefined}>
-            {contact.isPending ? "Sending…" : "Send message"}
-          </button>
-        </form>
+        <div className="mt-6"><ContactForm idPrefix="sup" /></div>
       </main>
     </div>
   );

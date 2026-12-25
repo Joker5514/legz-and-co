@@ -1,6 +1,16 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Logo wordmark brush script, self-hosted (Yellowtail, OFL) so every
+   "Legz" matches the logo lettering even offline / before webfonts. */
+@font-face {
+  font-family: "Yellowtail";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/Yellowtail-Regular.ttf") format("truetype");
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -207,13 +217,28 @@
     background-clip: text;
     color: transparent;
   }
-  /* Every visible "Legz" word in logo gold (Randy, Dec 25 2026) */
+  /* Every visible "Legz" like Randy's embellished logo (Dec 25 2026):
+     bold brush script, uppercase, slanted, bright glitter-gold with a
+     soft gold glow — matching the LEGZ lettering under the crown in
+     legz-co-logo-dark.png. DOM text stays "Legz" for screen readers;
+     uppercase is visual only. */
   .legz-gold-word {
-    background: linear-gradient(100deg, #d4af37 0%, #f6e27a 55%, #d4af37 100%);
+    font-family: "Yellowtail", "Playfair Display", cursive;
+    text-transform: uppercase;
+    font-size: 1.42em;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    line-height: 0.9;
+    display: inline-block;
+    transform: skewX(-8deg);
+    padding: 0 0.06em 0.08em 0;
+    margin: 0 -0.02em;
+    vertical-align: baseline;
+    background: linear-gradient(100deg, #9a6b14 0%, #e8b93c 22%, #fff3b0 48%, #f6d365 62%, #c9920e 82%, #8a5a0a 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    font-weight: inherit;
+    filter: drop-shadow(0 1px 6px rgb(212 175 55 / 45%));
   }
   .gold-rule {
     height: 1px;
