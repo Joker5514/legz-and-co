@@ -14,6 +14,7 @@ import { SignInCta } from "@/components/legz/SignInCta";
 import { decimalToCents } from "@/components/legz/money";
 import { fulfillmentOptions, nameRequired, validatePersonalization } from "./storefront";
 import { applyPageMeta, productPageMeta, unavailablePageMeta } from "@/lib/pageMeta";
+import { stagingBySlug } from "@shared/conewCatalog";
 
 /**
  * Product page: size/color/material come from real variants and the chosen
@@ -24,6 +25,8 @@ import { applyPageMeta, productPageMeta, unavailablePageMeta } from "@/lib/pageM
 export default function ProductDetail() {
   const [, params] = useRoute("/products/:productId");
   const [, navigate] = useLocation();
+  const previewSlug = params?.productId?.startsWith("preview-") ? params.productId.slice(8) : null;
+  const preview = previewSlug ? stagingBySlug(previewSlug) : undefined;
   const productId = params?.productId ? parseInt(params.productId, 10) : 0;
   const { isAuthenticated, loading: authLoading } = useAuth();
   const productQ = trpc.products.getById.useQuery({ id: productId }, { enabled: productId > 0, retry: false });
@@ -102,7 +105,36 @@ export default function ProductDetail() {
   };
 
   let body: React.ReactNode;
-  if (productId <= 0) {
+  if (previewSlug) {
+    body = preview ? (
+      <div className="grid gap-8 mt-6 md:grid-cols-2">
+        <img src={preview.imageUrl} alt={preview.name} className="w-full max-h-[640px] object-cover rounded-2xl" style={{ border: "1px solid rgba(212,175,55,.4)" }} />
+        <div className="flex flex-col gap-5">
+          <div>
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.22em]" style={{ color: "#d4af37" }}>{preview.category} · Staging preview</p>
+            <h1 className="legz-h1 mt-2" style={{ fontSize: "2.25rem" }}>{preview.name}</h1>
+            <p className="text-3xl font-bold mt-2"><MoneyText cents={decimalToCents(preview.basePrice)} fallback="Price at launch" /></p>
+            <p className="legz-muted mt-3">{preview.description}</p>
+          </div>
+          <div>
+            <h2 className="font-semibold mb-2">Sizes</h2>
+            <ul className="flex flex-wrap gap-2">{preview.sizes.map((z) => <li key={z} className="legz-btn legz-btn--ghost legz-btn--sm" aria-label={"Size " + z}>{z}</li>)}</ul>
+          </div>
+          {preview.colors.length > 0 && (
+            <div>
+              <h2 className="font-semibold mb-2">Colors</h2>
+              <ul className="flex flex-wrap gap-2">{preview.colors.map((c) => <li key={c} className="legz-btn legz-btn--ghost legz-btn--sm">{c}</li>)}</ul>
+              <p className="text-sm legz-muted mt-2">Add a name for +$5.</p>
+            </div>
+          )}
+          <p className="legz-card text-sm" role="status"><strong>Staging preview.</strong> This design is staged for owner approval — ordering opens at launch. Checkout stays closed until the owner confirms store rules.</p>
+          <Link href="/products" className="legz-btn legz-btn--primary legz-btn--lg">Browse all designs</Link>
+        </div>
+      </div>
+    ) : (
+      <div className="legz-card mt-8"><EmptyState headingLevel={1} title="Design not found" body="That preview link doesn't point at a design." action={<Link href="/products" className="legz-btn legz-btn--primary">Shop all designs</Link>} /></div>
+    );
+  } else if (productId <= 0) {
     body = <div className="legz-card mt-8"><EmptyState headingLevel={1} title="Product not found"
       body="That link doesn't point at a product." action={<Link href="/products" className="legz-btn legz-btn--primary">Shop all products</Link>} /></div>;
   } else if (productQ.isLoading) {

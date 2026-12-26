@@ -52,28 +52,29 @@ try {
     [customerUserId]
   );
 
-  const products = [
-    ["DEMO Personalized Name Tee", "Demo product for QA only — not a real listing.", "Apparel", "24.99", "DEMO-TEE-001"],
-    ["DEMO Custom Hoodie", "Demo product for QA only — not a real listing.", "Apparel", "44.99", "DEMO-HOODIE-001"],
-    ["DEMO Name Decal", "Demo product for QA only — not a real listing.", "Decals", "9.99", "DEMO-DECAL-001"],
-    ["DEMO Gift Bundle", "Demo product for QA only — not a real listing.", "Bundles", "59.99", "DEMO-BUNDLE-001"],
-  ];
-  for (const [name, description, category, basePrice, sku] of products) {
+  // Real conew inventory (28 designs) staged premium for owner approval.
+  // Publish state stays "preview" and store rules unconfirmed below, so
+  // checkout remains fail-closed until Heather approves catalog + rules.
+  const { readFileSync } = await import("node:fs");
+  const catalog = JSON.parse(readFileSync(new URL("../shared/conew-catalog.json", import.meta.url), "utf8"));
+  for (const item of catalog) {
     await conn.execute(
-      `INSERT INTO products (name, description, category, basePrice, sku, status, isCustomizable)
-       VALUES (?, ?, ?, ?, ?, 'active', 1)
+      `INSERT INTO products (name, description, category, basePrice, imageUrl, sku, status, isCustomizable)
+       VALUES (?, ?, ?, ?, ?, ?, 'active', 1)
        ON DUPLICATE KEY UPDATE name=VALUES(name), description=VALUES(description),
-         category=VALUES(category), basePrice=VALUES(basePrice), status='active'`,
-      [name, description, category, basePrice, sku]
+         category=VALUES(category), basePrice=VALUES(basePrice), imageUrl=VALUES(imageUrl), status='active'`,
+      [item.name, item.description, item.category, item.basePrice, item.imageUrl, item.sku]
     );
-    const [[p]] = await conn.execute("SELECT id FROM products WHERE sku = ?", [sku]);
-    for (const [vName, color, size] of [["DEMO Black / M", "Black", "M"], ["DEMO White / L", "White", "L"]]) {
-      const vSku = `${sku}-${color.slice(0, 2).toUpperCase()}${size}`;
+    const [[prod]] = await conn.execute("SELECT id FROM products WHERE sku = ?", [item.sku]);
+    const colors = item.colors?.length ? item.colors : [null];
+    for (const size of item.sizes) for (const color of colors) {
+      const vName = [color, size].filter(Boolean).join(" / ");
+      const vSku = `${item.sku}-${(color ?? "STD").slice(0, 3).toUpperCase()}-${size.replace(/[^A-Z0-9]/gi, "")}`;
       await conn.execute(
         `INSERT INTO productVariants (productId, name, color, size, priceModifier, stock, sku, status)
          VALUES (?, ?, ?, ?, '0.00', 25, ?, 'active')
          ON DUPLICATE KEY UPDATE name=VALUES(name), stock=VALUES(stock), status='active'`,
-        [p.id, vName, color, size, vSku]
+        [prod.id, vName, color, size, vSku]
       );
     }
   }
@@ -116,11 +117,11 @@ try {
     const [ins] = await conn.execute("INSERT INTO carts (customerId, status) VALUES (?, 'active')", [cust.id]);
     cart = { id: ins.insertId };
   }
-  const [[tee]] = await conn.execute("SELECT id, basePrice FROM products WHERE sku = 'DEMO-TEE-001'");
+  const [[tee]] = await conn.execute("SELECT id, basePrice FROM products WHERE sku = 'LEGZ-FAITH-HOPE-LOVE'");
   const [[existing]] = await conn.execute(
     "SELECT id FROM cartItems WHERE cartId = ? AND productId = ?", [cart.id, tee.id]);
   const [[variant]] = await conn.execute(
-    "SELECT id FROM productVariants WHERE sku = 'DEMO-TEE-001-BLM'");
+    "SELECT id FROM productVariants WHERE sku = 'LEGZ-FAITH-HOPE-LOVE-CRE-M'");
   if (!existing) {
     await conn.execute(
       "INSERT INTO cartItems (cartId, productId, variantId, quantity, priceAtTime) VALUES (?, ?, ?, 1, ?)",
@@ -129,7 +130,7 @@ try {
     await conn.execute("UPDATE cartItems SET variantId = ? WHERE id = ?", [variant.id, existing.id]);
   }
 
-  console.log(`Demo seed complete in "${dbName}": owner=${ownerOpenId}, 4 DEMO products + variants, demo cart item, demo rules (unconfirmed), publish=preview.`);
+  console.log(`Demo seed complete in "${dbName}": owner=${ownerOpenId}, 28 conew products + size/color variants, demo cart item, demo rules (unconfirmed), publish=preview.`);
 } finally {
   await conn.end();
 }
