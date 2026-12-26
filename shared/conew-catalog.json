@@ -450,5 +450,119 @@
     "imageUrl": "/products/heart-glasses-santa-tee.webp",
     "sku": "LEGZ-HEART-GLASSES-SANTA-TEE",
     "description": "Heart Glasses Santa Christmas Tee — made to order by Legz & Co. Custom Apparel & Design."
+  },
+  {
+    "slug": "2027-new-year-same-shit",
+    "name": "2027 New Year Same Shit — Still Too Old For This Bullshit Tee",
+    "category": "New Year Tees",
+    "basePrice": "11.00",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL",
+      "2XL"
+    ],
+    "colors": [
+      "Black"
+    ],
+    "imageUrl": "/products/2027-new-year-same-shit.webp",
+    "sku": "LEGZ-2027-NEW-YEAR-SAME-SHIT",
+    "description": "2027 New Year Same Shit — Still Too Old For This Bullshit Tee — made to order by Legz & Co. Custom Apparel & Design."
+  },
+  {
+    "slug": "2027-clock-struck-twelve",
+    "name": "2027 Clock Struck Twelve — Go Fuck Yourself Tee",
+    "category": "New Year Tees",
+    "basePrice": "11.00",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL",
+      "2XL"
+    ],
+    "colors": [
+      "Charcoal"
+    ],
+    "imageUrl": "/products/2027-clock-struck-twelve.webp",
+    "sku": "LEGZ-2027-CLOCK-STRUCK-TWELVE",
+    "description": "2027 Clock Struck Twelve — Go Fuck Yourself Tee — made to order by Legz & Co. Custom Apparel & Design."
+  },
+  {
+    "slug": "2027-new-year-same-beer",
+    "name": "2027 New Year Same Beer — Fuck Off I'm Good Here Tee",
+    "category": "New Year Tees",
+    "basePrice": "11.00",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL",
+      "2XL"
+    ],
+    "colors": [
+      "Navy"
+    ],
+    "imageUrl": "/products/2027-new-year-same-beer.webp",
+    "sku": "LEGZ-2027-NEW-YEAR-SAME-BEER",
+    "description": "2027 New Year Same Beer — Fuck Off I'm Good Here Tee — made to order by Legz & Co. Custom Apparel & Design."
+  },
+  {
+    "slug": "2027-no-new-plan",
+    "name": "2027 No New Plan — Same Old Asshole, Man Tee",
+    "category": "New Year Tees",
+    "basePrice": "11.00",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL",
+      "2XL"
+    ],
+    "colors": [
+      "Olive"
+    ],
+    "imageUrl": "/products/2027-no-new-plan.webp",
+    "sku": "LEGZ-2027-NO-NEW-PLAN",
+    "description": "2027 No New Plan — Same Old Asshole, Man Tee — made to order by Legz & Co. Custom Apparel & Design."
+  },
+  {
+    "slug": "2027-new-year-same-grind",
+    "name": "2027 New Year Same Grind — Still No Fucks To Find Tee",
+    "category": "New Year Tees",
+    "basePrice": "11.00",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL",
+      "2XL"
+    ],
+    "colors": [
+      "Gray"
+    ],
+    "imageUrl": "/products/2027-new-year-same-grind.webp",
+    "sku": "LEGZ-2027-NEW-YEAR-SAME-GRIND",
+    "description": "2027 New Year Same Grind — Still No Fucks To Find Tee — made to order by Legz & Co. Custom Apparel & Design."
+  },
+  {
+    "slug": "2027-ball-dropped",
+    "name": "2027 Ball Dropped — Give A Shit? Still Not Tee",
+    "category": "New Year Tees",
+    "basePrice": "11.00",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL",
+      "2XL"
+    ],
+    "colors": [
+      "Black"
+    ],
+    "imageUrl": "/products/2027-ball-dropped.webp",
+    "sku": "LEGZ-2027-BALL-DROPPED",
+    "description": "2027 Ball Dropped — Give A Shit? Still Not Tee — made to order by Legz & Co. Custom Apparel & Design."
   }
 ]
