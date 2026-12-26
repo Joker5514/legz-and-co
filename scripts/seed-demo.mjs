@@ -52,7 +52,7 @@ try {
     [customerUserId]
   );
 
-  // Real conew inventory (28 designs) staged premium for owner approval.
+  // Staging inventory (28 conew designs + 6 New Year tees) staged premium for owner approval.
   // Publish state stays "preview" and store rules unconfirmed below, so
   // checkout remains fail-closed until Heather approves catalog + rules.
   const { readFileSync } = await import("node:fs");
@@ -130,7 +130,7 @@ try {
     await conn.execute("UPDATE cartItems SET variantId = ? WHERE id = ?", [variant.id, existing.id]);
   }
 
-  console.log(`Demo seed complete in "${dbName}": owner=${ownerOpenId}, 28 conew products + size/color variants, demo cart item, demo rules (unconfirmed), publish=preview.`);
+  console.log(`Demo seed complete in "${dbName}": owner=${ownerOpenId}, ${catalog.length} staging products + size/color variants, demo cart item, demo rules (unconfirmed), publish=preview.`);
 } finally {
   await conn.end();
 }
