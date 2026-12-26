@@ -1,3 +1,4 @@
+import { stagingCatalog } from "@shared/conewCatalog";
 import { Link } from "wouter";
 import { ArrowRight, CheckCircle2, Heart, Shirt, Sparkles, UserRound } from "lucide-react";
 import { trpc } from "@/lib/trpc";
@@ -131,6 +132,24 @@ export function ShopLanding({ products, catalogState }: ShopLandingProps) {
         )}
       </section>
 
+      {catalog.some((p) => p.imageUrl) && (
+        <section aria-labelledby="shop-featured" className="mt-12">
+          <h2 id="shop-featured" className="legz-h2" style={gold}>Featured designs</h2>
+          <p className="legz-muted mt-2">Real pieces from the current collection, staged premium. Ordering opens at launch.</p>
+          <ul className="grid grid-cols-2 gap-4 mt-5 lg:grid-cols-3">
+            {catalog.filter((p) => p.imageUrl).slice(0, 6).map((p) => (
+              <li key={p.id} className="legz-card legz-card--raised overflow-hidden">
+                <Link href={p.id < 0 && p.slug ? "/products/preview-" + p.slug : "/products/" + p.id}>
+                  <img src={p.imageUrl ?? ""} alt={p.name} className="w-full aspect-[4/5] object-cover rounded-xl" style={{ border: "1px solid rgba(212,175,55,.35)" }} loading="lazy" />
+                  <span className="block mt-3 font-semibold">{p.name}</span>
+                  <span className="block text-sm" style={gold}>${Number(p.basePrice ?? 0).toFixed(0)} · {p.category}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section aria-labelledby="shop-categories" className="mt-12">
         <h2 id="shop-categories" className="legz-h2" style={gold}>Start with a category</h2>
         <ul className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -231,8 +250,8 @@ export default function Shop() {
       <CutoffBanner />
       <StoreHeader />
       <ShopLanding
-        products={query.data as ShopProduct[] | undefined}
-        catalogState={query.isLoading ? "loading" : query.error && !query.data ? "error" : "ready"}
+        products={(query.data && query.data.length > 0 ? query.data : stagingCatalog) as ShopProduct[]}
+        catalogState={query.isLoading ? "loading" : "ready"}
       />
     </div>
   );

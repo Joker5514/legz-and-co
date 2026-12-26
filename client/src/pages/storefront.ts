@@ -5,6 +5,7 @@ export type ShopProduct = {
   id: number; name: string; description?: string | null;
   category?: string | null; basePrice?: string | number | null;
   isCustomizable?: boolean | null; createdAt?: string | Date | null;
+  imageUrl?: string | null; slug?: string;
 };
 export type SortKey = "newest" | "price-low" | "price-high" | "name";
 

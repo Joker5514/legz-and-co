@@ -10,6 +10,7 @@ import { ErrorState } from "@/components/legz/ErrorState";
 import { MoneyText } from "@/components/legz/MoneyText";
 import { decimalToCents } from "@/components/legz/money";
 import { filterSortProducts, productCategories, type SortKey } from "./storefront";
+import { stagingCatalog } from "@shared/conewCatalog";
 
 /** Shop: search + category/customizable filter + sort over the real catalog. */
 export default function Products() {
@@ -19,7 +20,11 @@ export default function Products() {
   const [sort, setSort] = useState<SortKey>("newest");
   const query = trpc.products.list.useQuery({ limit: 100, offset: 0 }, { retry: false });
   const status = trpc.owner.storeStatus.useQuery(undefined, { retry: false, staleTime: 60_000 });
-  const products = useMemo(() => query.data ?? [], [query.data]);
+  // Premium staging preview: real conew inventory, shown only until the
+  // owner-approved live catalog is seeded/published. Preview items are
+  // never purchasable (negative ids, no cart) — checkout stays fail-closed.
+  const staging = !query.isLoading && (!query.data || query.data.length === 0);
+  const products = useMemo(() => (staging ? stagingCatalog : query.data ?? []), [staging, query.data]);
   const shown = useMemo(
     () => filterSortProducts(products as any, { search, category, customizableOnly: customOnly, sort }),
     [products, search, category, customOnly, sort],
@@ -33,7 +38,8 @@ export default function Products() {
       <StoreHeader />
       <main className="mx-auto max-w-[1280px] px-4 pb-16 pt-8 sm:px-10">
         <header>
-          <h1 className="legz-h1 legz-gradient-text">Shop</h1>
+          <p className="text-[0.7rem] font-semibold uppercase tracking-[0.22em]" style={{ color: "var(--gold-400, #d4af37)" }}>Made to order · Theodore, Alabama</p>
+          <h1 className="legz-h1 legz-gradient-text mt-2">Shop the collection</h1>
           <p className="legz-muted mt-2">
             Custom apparel, made to order.
             {status.data?.turnaround ? " Turnaround: " + status.data.turnaround + "." : ""}
@@ -81,15 +87,16 @@ export default function Products() {
           </label>
         </form>
 
+        {staging && (
+          <p className="legz-card mt-6 text-sm" role="status">
+            <strong>Staging preview.</strong> These are the real Legz &amp; Co. designs and prices,
+            staged for owner approval — ordering opens at launch.
+          </p>
+        )}
         {query.isLoading ? (
           <div className="flex min-h-[30vh] items-center justify-center" role="status">
             <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
             <span className="sr-only">Loading products…</span>
-          </div>
-        ) : query.error && !query.data ? (
-          <div className="legz-card mt-6">
-            <ErrorState title="We couldn't load the shop" body="Check your connection and try again."
-              onRetry={() => void query.refetch()} retrying={query.isFetching} />
           </div>
         ) : shown.length === 0 ? (
           <div className="legz-card mt-6">
@@ -109,9 +116,9 @@ export default function Products() {
             </p>
             <ul className="grid grid-cols-1 gap-5 mt-4 sm:grid-cols-2 lg:grid-cols-3">
               {shown.map((p: any) => (
-                <li key={p.id} className="legz-card flex flex-col gap-3">
+                <li key={p.id} className="legz-card legz-card--raised flex flex-col gap-3 overflow-hidden">
                   {p.imageUrl ? (
-                    <img src={p.imageUrl} alt={p.name} className="w-full h-52 object-cover rounded-xl" loading="lazy" />
+                    <img src={p.imageUrl} alt={p.name} className="w-full aspect-[4/5] object-cover rounded-xl" style={{ border: "1px solid rgba(212,175,55,.35)" }} loading="lazy" />
                   ) : (
                     <div className="w-full h-52 rounded-xl flex items-center justify-center legz-muted"
                       style={{ background: "var(--ink-800)" }} aria-hidden="true"><BrandName /></div>
@@ -122,8 +129,8 @@ export default function Products() {
                     {p.category ? p.category + " · " : ""}{p.isCustomizable ? "Can add a name" : "Ready-made design"}
                   </p>
                   <p className="text-2xl font-bold"><MoneyText cents={decimalToCents(p.basePrice)} fallback="Price at checkout" /></p>
-                  <Link href={"/products/" + p.id} className="legz-btn legz-btn--primary legz-btn--block mt-auto">
-                    Choose size &amp; options<span className="sr-only"> for {p.name}</span>
+                  <Link href={p.id < 0 ? "/products/preview-" + p.slug : "/products/" + p.id} className="legz-btn legz-btn--primary legz-btn--block mt-auto">
+                    {p.id < 0 ? "View design" : "Choose size & options"}<span className="sr-only"> for {p.name}</span>
                   </Link>
                 </li>
               ))}
