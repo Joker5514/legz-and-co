@@ -20,6 +20,7 @@ import { getSettings } from "./opsStore";
 import { paymentsKillSwitchEnv } from "./phase4";
 import { formatCents, resolvePaymentMode, toCents } from "./pricing";
 import { checkoutBlockers, defaultFulfillmentMethod, fulfillmentPolicyText } from "./pricing";
+import { CONEW_CATALOG } from "../shared/conewCatalog";
 import {
   DEFAULT_STORE_SETTINGS,
   OWNER_PUBLISH_STATE_KEY,
@@ -121,9 +122,11 @@ const skuSchema = z
 const imageUrlSchema = z
   .string()
   .trim()
-  .url()
   .max(500)
-  .refine((v) => /^https?:\/\//i.test(v), "Image URL must start with http:// or https://")
+  .refine(
+    (v) => /^https?:\/\//i.test(v) || /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(v),
+    "Image must be an http(s) URL or a site path like /products/shirt.webp",
+  )
   .nullable();
 const moneyCents = z.number().int().min(0).max(10_000_000);
 const modifierCents = z.number().int().min(-10_000_000).max(10_000_000);
@@ -483,6 +486,49 @@ export async function deleteOwnerProduct(actor: OwnerActor, id: number) {
     await tx.delete(products).where(eq(products.id, id));
   });
   return { id, deleted: true as const };
+}
+
+/** Pure plan for importing the staged conew/New Year catalog into the real DB catalog. */
+export function stagingImportPlan(existingSkus: Iterable<string>) {
+  const have = new Set(existingSkus);
+  return CONEW_CATALOG.filter((item) => !have.has(item.sku));
+}
+
+/**
+ * One-tap import of the 34 staged designs into the actual site catalog so
+ * admin can edit prices/details/delete them. Idempotent by SKU; imported
+ * products start inactive (hidden draft) — publishing stays owner-gated and
+ * checkout fail-closed until store rules are confirmed.
+ */
+export async function importStagingCatalog(actor: OwnerActor) {
+  const db = await requireOwnerDb();
+  const existing = await db.select({ sku: products.sku }).from(products);
+  const plan = stagingImportPlan(existing.map((r) => r.sku).filter(Boolean) as string[]);
+  let imported = 0;
+  await db.transaction(async (tx: any) => {
+    for (const item of plan) {
+      const inserted: any = await tx.insert(products).values({
+        name: item.name, description: item.description, category: item.category,
+        basePrice: item.basePrice, imageUrl: item.imageUrl, sku: item.sku,
+        isCustomizable: true, status: "inactive",
+      });
+      const productId = Number(inserted?.[0]?.insertId ?? inserted?.insertId ?? 0);
+      if (!productId) throw new Error("Staging import did not return a product id");
+      const colors = item.colors?.length ? item.colors : [null];
+      for (const size of item.sizes) for (const color of colors) {
+        await tx.insert(productVariants).values({
+          productId, name: [color, size].filter(Boolean).join(" / "),
+          color, size, priceModifier: "0.00", stock: 0, status: "active",
+          sku: `${item.sku}-${(color ?? "STD").slice(0, 3).toUpperCase()}-${size.replace(/[^A-Z0-9]/gi, "")}`,
+        });
+      }
+      imported++;
+    }
+    await audit(tx, actor, "OWNER_STAGING_CATALOG_IMPORT", "product", 0, {
+      imported, skipped: CONEW_CATALOG.length - plan.length, total: CONEW_CATALOG.length,
+    });
+  });
+  return { imported, skipped: CONEW_CATALOG.length - plan.length, total: CONEW_CATALOG.length };
 }
 
 export async function createOwnerVariant(actor: OwnerActor, input: OwnerVariantCreate) {

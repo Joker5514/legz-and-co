@@ -152,123 +152,307 @@ function OwnerHomeBody() {
 export function OwnerProducts() {
   return <OwnerShell><OwnerProductsBody /></OwnerShell>;
 }
+
+type ProductForm = {
+  name: string; price: string; category: string; description: string;
+  imageUrl: string; sizes: string; colors: string; status: string; customizable: boolean;
+};
+const emptyForm: ProductForm = {
+  name: "", price: "", category: "", description: "", imageUrl: "",
+  sizes: "S, M, L, XL, 2XL", colors: "", status: "inactive", customizable: true,
+};
+const splitList = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 20);
+const variantsFrom = (sizes: string, colors: string) => {
+  const ss = splitList(sizes); const cs = splitList(colors);
+  const out: { name: string; size?: string; color?: string }[] = [];
+  for (const size of ss.length ? ss : [undefined]) for (const color of cs.length ? cs : [undefined]) {
+    if (!size && !color) continue;
+    out.push({ name: [color, size].filter(Boolean).join(" / "), size, color });
+  }
+  return out.slice(0, 100);
+};
+const statusLabel = (s: string) =>
+  s === "active" ? "Showing to customers" : s === "archived" ? "Hidden (archived)" : "Hidden draft";
+
+function ProductFields({ form, setForm, idPrefix }: {
+  form: ProductForm; setForm: (f: ProductForm) => void; idPrefix: string;
+}) {
+  const set = (k: keyof ProductForm, v: string | boolean) => setForm({ ...form, [k]: v });
+  const field = (k: keyof ProductForm, label: string, opts: { placeholder?: string; inputMode?: any; maxLength?: number } = {}) => (
+    <div className="legz-input">
+      <label htmlFor={idPrefix + "-" + k}>{label}</label>
+      <input id={idPrefix + "-" + k} className="legz-field" value={String(form[k])}
+        placeholder={opts.placeholder} inputMode={opts.inputMode} maxLength={opts.maxLength}
+        onChange={(e) => set(k, e.target.value)} autoComplete="off" />
+    </div>
+  );
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      {field("name", "Product name", { maxLength: 255 })}
+      {field("price", "Price (dollars)", { placeholder: "18.00", inputMode: "decimal" })}
+      {field("category", "Category", { placeholder: "Crewneck Sweatshirts", maxLength: 100 })}
+      <div className="legz-input">
+        <label htmlFor={idPrefix + "-status"}>Showing on site</label>
+        <select id={idPrefix + "-status"} className="legz-field" value={form.status}
+          onChange={(e) => set("status", e.target.value)}>
+          <option value="inactive">Hidden draft (preview)</option>
+          <option value="active">Showing to customers</option>
+          <option value="archived">Hidden (archived)</option>
+        </select>
+      </div>
+      {field("imageUrl", "Picture (site path or https link)", { placeholder: "/products/shirt.webp", maxLength: 500 })}
+      {form.imageUrl.trim() ? (
+        <img src={form.imageUrl.trim()} alt="" className="h-28 w-28 rounded-lg object-cover border" />
+      ) : <p className="legz-muted text-sm self-end">Picture preview shows here.</p>}
+      {field("sizes", "Sizes (comma separated)", { placeholder: "S, M, L, XL, 2XL" })}
+      {field("colors", "Colors (comma separated, optional)", { placeholder: "Black, Cream" })}
+      <div className="legz-input sm:col-span-2">
+        <label htmlFor={idPrefix + "-description"}>Description</label>
+        <textarea id={idPrefix + "-description"} className="legz-field" rows={3} maxLength={10000}
+          value={form.description} onChange={(e) => set("description", e.target.value)} />
+      </div>
+      <label className="flex items-center gap-3 min-h-11">
+        <input type="checkbox" className="h-5 w-5" checked={form.customizable}
+          onChange={(e) => set("customizable", e.target.checked)} />
+        Customers can personalize this (add a name)
+      </label>
+    </div>
+  );
+}
+
 function OwnerProductsBody() {
   const utils = trpc.useUtils();
-  const list = trpc.owner.products.list.useQuery({ limit: 100, offset: 0 }, { retry: false });
+  const isSuper = useIsSuper();
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("");
+  const list = trpc.owner.products.list.useQuery(
+    { limit: 100, offset: 0, search: search.trim() || undefined,
+      status: (statusFilter || undefined) as any },
+    { retry: false },
+  );
   const create = trpc.owner.products.create.useMutation();
   const update = trpc.owner.products.update.useMutation();
   const archive = trpc.owner.products.archive.useMutation();
   const restore = trpc.owner.products.restore.useMutation();
-  const [name, setName] = useState("");
-  const [price, setPrice] = useState("");
-  const [category, setCategory] = useState("");
-  const [customizable, setCustomizable] = useState(true);
-  const [prices, setPrices] = useState<Record<number, string>>({});
-  const busy = create.isPending || update.isPending || archive.isPending || restore.isPending;
+  const remove = trpc.owner.products.delete.useMutation();
+  const importStaging = trpc.owner.products.importStaging.useMutation();
+  const variantCreate = trpc.owner.variants.create.useMutation();
+  const variantDelete = trpc.owner.variants.delete.useMutation();
+  const [form, setForm] = useState<ProductForm>(emptyForm);
+  const [editId, setEditId] = useState<number | null>(null);
+  const [editForm, setEditForm] = useState<ProductForm>(emptyForm);
+  const [confirmDelete, setConfirmDelete] = useState<any | null>(null);
+  const busy = [create, update, archive, restore, remove, importStaging, variantCreate, variantDelete]
+    .some((m) => m.isPending);
   const refresh = () => Promise.all([utils.owner.products.list.invalidate(), utils.owner.summary.invalidate()]);
+  const act = async (fn: () => Promise<unknown>, ok: string) => {
+    try { await fn(); toast.success(ok); await refresh(); return true; }
+    catch (err) { errToast(err, "That didn't work. Nothing was changed."); return false; }
+  };
+  const parsePrice = (v: string) => {
+    const cents = dollarsToCents(v);
+    if (cents === null || cents <= 0) { toast.error("Enter a price like 18.00."); return null; }
+    return cents;
+  };
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cents = dollarsToCents(price);
-    if (!name.trim()) { toast.error("Give the product a name first."); return; }
-    if (cents === null || cents <= 0) { toast.error("Enter a price like 24.99."); return; }
-    try {
-      await create.mutateAsync({
-        name: name.trim(), basePriceCents: cents,
-        category: category.trim() || undefined, isCustomizable: customizable, status: "inactive",
-      });
-      toast.success("Product added as a draft. Turn it on below when you're ready for customers to see it.");
-      setName(""); setPrice(""); setCategory("");
-      await refresh();
-    } catch (err) { errToast(err, "Couldn't add that product. Nothing was saved."); }
-  };
-  const act = async (fn: () => Promise<unknown>, ok: string) => {
-    try { await fn(); toast.success(ok); await refresh(); }
-    catch (err) { errToast(err, "That didn't work. Nothing was changed."); }
+    if (!form.name.trim()) { toast.error("Give the product a name first."); return; }
+    const cents = parsePrice(form.price); if (cents === null) return;
+    const ok = await act(() => create.mutateAsync({
+      name: form.name.trim(), basePriceCents: cents,
+      category: form.category.trim() || null, description: form.description.trim() || null,
+      imageUrl: form.imageUrl.trim() || null, isCustomizable: form.customizable,
+      status: form.status as any, variants: variantsFrom(form.sizes, form.colors),
+    }), "Product added. " + statusLabel(form.status) + ".");
+    if (ok) setForm(emptyForm);
   };
 
+  const startEdit = (p: any) => {
+    setEditId(p.id);
+    setEditForm({
+      name: p.name, price: (p.basePriceCents / 100).toFixed(2), category: p.category ?? "",
+      description: p.description ?? "", imageUrl: p.imageUrl ?? "",
+      sizes: Array.from(new Set(p.variants.map((v: any) => v.size).filter(Boolean))).join(", "),
+      colors: Array.from(new Set(p.variants.map((v: any) => v.color).filter(Boolean))).join(", "),
+      status: p.status, customizable: !!p.isCustomizable,
+    });
+  };
+  const saveEdit = async (p: any) => {
+    const cents = parsePrice(editForm.price); if (cents === null) return;
+    const ok = await act(async () => {
+      await update.mutateAsync({
+        id: p.id, name: editForm.name.trim(), basePriceCents: cents,
+        category: editForm.category.trim() || null, description: editForm.description.trim() || null,
+        imageUrl: editForm.imageUrl.trim() || null, isCustomizable: editForm.customizable,
+        status: editForm.status as any,
+      });
+      // Add any new size/color options typed in; existing options stay (remove below).
+      const have = new Set(p.variants.map((v: any) => (v.color ?? "") + "|" + (v.size ?? "")));
+      for (const v of variantsFrom(editForm.sizes, editForm.colors)) {
+        if (!have.has((v.color ?? "") + "|" + (v.size ?? ""))) {
+          await variantCreate.mutateAsync({ productId: p.id, ...v });
+        }
+      }
+    }, "Saved " + editForm.name.trim() + " — price and details updated on the site catalog.");
+    if (ok) setEditId(null);
+  };
+
+  const products = list.data?.products ?? [];
   return (
     <div className="legz-page">
       <header>
         <p className="legz-eyebrow">Your store</p>
         <h1 className="legz-h1 legz-gradient-text mt-2">Products &amp; prices</h1>
-        <p className="legz-muted mt-2">Add a product, change a price, or hide one from customers. New products start hidden until you turn them on.</p>
+        <p className="legz-muted mt-2">
+          Add, edit, set prices, show/hide{isSuper ? ", or permanently delete" : ""} products on the
+          actual site catalog. Changes save to the store database and are audit-logged.
+        </p>
       </header>
+
+      <section className="legz-card mt-6 flex flex-col gap-3" aria-labelledby="import-h">
+        <h2 id="import-h" className="legz-h3">Staged inventory (34 designs)</h2>
+        <p className="legz-muted">
+          Pull the 28 conew designs + 6 New Year tees into this catalog so you can edit their
+          prices, pictures, sizes and colors here. Safe to tap again — anything already here is skipped.
+          Imported items start as hidden drafts until you show them.
+        </p>
+        <button type="button" className="legz-btn legz-btn--primary legz-btn--lg w-full sm:w-auto" style={{ whiteSpace: "normal", textAlign: "center" }}
+          disabled={busy} aria-busy={importStaging.isPending || undefined}
+          onClick={() => void act(async () => {
+            const r: any = await importStaging.mutateAsync();
+            toast.success(r.imported ? `Imported ${r.imported} designs (${r.skipped} already here).` : "All 34 designs are already in the catalog.");
+          }, "Staged inventory is in the catalog.")}>
+          {importStaging.isPending ? "Importing…" : "Import staged inventory into catalog"}
+        </button>
+      </section>
 
       <form id="add" onSubmit={add} className="legz-card mt-6 flex flex-col gap-4" aria-labelledby="add-h">
         <h2 id="add-h" className="legz-h3">Add product</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="legz-input">
-            <label htmlFor="op-name">Product name</label>
-            <input id="op-name" className="legz-field" value={name} maxLength={255}
-              onChange={(e) => setName(e.target.value)} autoComplete="off" />
-          </div>
-          <div className="legz-input">
-            <label htmlFor="op-price">Price (dollars)</label>
-            <input id="op-price" className="legz-field" value={price} inputMode="decimal"
-              placeholder="24.99" onChange={(e) => setPrice(e.target.value)} autoComplete="off" />
-          </div>
-          <div className="legz-input">
-            <label htmlFor="op-cat">Category <span className="legz-faint font-normal">(optional)</span></label>
-            <input id="op-cat" className="legz-field" value={category} maxLength={100}
-              onChange={(e) => setCategory(e.target.value)} autoComplete="off" />
-          </div>
-          <label className="flex items-center gap-3 min-h-11">
-            <input type="checkbox" className="h-5 w-5" checked={customizable}
-              onChange={(e) => setCustomizable(e.target.checked)} />
-            Customers can personalize this (add a name)
-          </label>
-        </div>
-        <button type="submit" className="legz-btn legz-btn--primary legz-btn--lg" disabled={busy} aria-busy={create.isPending || undefined}>
+        <ProductFields form={form} setForm={setForm} idPrefix="op" />
+        <button type="submit" className="legz-btn legz-btn--primary legz-btn--lg" disabled={busy}
+          aria-busy={create.isPending || undefined}>
           {create.isPending ? "Adding…" : "Add product"}
         </button>
       </form>
 
       <section className="legz-card mt-6" aria-labelledby="list-h">
-        <h2 id="list-h" className="legz-h3">Your products</h2>
+        <h2 id="list-h" className="legz-h3">Your products{list.data ? ` (${list.data.total})` : ""}</h2>
+        <div className="grid gap-3 mt-4 sm:grid-cols-2">
+          <div className="legz-input">
+            <label htmlFor="op-search">Search products</label>
+            <input id="op-search" className="legz-field" value={search} maxLength={100}
+              placeholder="Name, category or SKU" onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <div className="legz-input">
+            <label htmlFor="op-status-filter">Show</label>
+            <select id="op-status-filter" className="legz-field" value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="">All products</option>
+              <option value="active">Showing to customers</option>
+              <option value="inactive">Hidden drafts</option>
+              <option value="archived">Hidden (archived)</option>
+            </select>
+          </div>
+        </div>
         {list.isLoading ? (
           <div className="space-y-3 mt-4" aria-busy="true" aria-label="Loading products">{[0, 1].map((i) => <div key={i} className="legz-skel h-16" />)}</div>
         ) : list.error && !list.data ? (
           <ErrorState title="Couldn't load your products" body="Nothing was changed." onRetry={() => void list.refetch()} retrying={list.isFetching} />
-        ) : !list.data || list.data.products.length === 0 ? (
-          <EmptyState title="No products yet" body="Add your first product above, or import them from Square in “Switch my store over.”" />
+        ) : products.length === 0 ? (
+          <EmptyState title="No products found" body="Import the staged inventory above, add a product, or clear the search." />
         ) : (
           <ul className="mt-4 space-y-4">
-            {list.data.products.map((p) => (
-              <li key={p.id} className="legz-option flex-wrap">
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{p.name}</p>
-                  <p className="text-sm legz-muted">
-                    <MoneyText cents={p.basePriceCents} /> · {p.status === "active" ? "Showing to customers" : p.status === "archived" ? "Hidden (archived)" : "Hidden draft"}
-                    {p.variants.length ? " · " + p.variants.length + " option" + (p.variants.length === 1 ? "" : "s") : ""}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-end gap-2">
-                  <div className="legz-input">
-                    <label htmlFor={"price-" + p.id} className="text-sm">New price ($)</label>
-                    <input id={"price-" + p.id} className="legz-field" style={{ width: 110 }} inputMode="decimal"
-                      value={prices[p.id] ?? ""} placeholder={(p.basePriceCents / 100).toFixed(2)}
-                      onChange={(e) => setPrices((v) => ({ ...v, [p.id]: e.target.value }))} />
+            {products.map((p: any) => (
+              <li key={p.id} className="legz-option flex-col items-stretch gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  {p.imageUrl ? <img src={p.imageUrl} alt="" className="h-16 w-16 rounded-lg object-cover border" /> : null}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">{p.name}</p>
+                    <p className="text-sm legz-muted">
+                      <MoneyText cents={p.basePriceCents} /> · {statusLabel(p.status)}
+                      {p.category ? " · " + p.category : ""}
+                      {p.variants.length ? " · " + p.variants.length + " size/color options" : ""}
+                    </p>
                   </div>
-                  <button type="button" className="legz-btn legz-btn--secondary legz-btn--sm" disabled={busy}
-                    onClick={() => {
-                      const cents = dollarsToCents(prices[p.id] ?? "");
-                      if (cents === null || cents <= 0) { toast.error("Enter a price like 24.99 first."); return; }
-                      void act(() => update.mutateAsync({ id: p.id, basePriceCents: cents }), "Price changed for " + p.name + ".");
-                    }}>Change price</button>
-                  {p.status === "active" ? (
-                    <button type="button" className="legz-btn legz-btn--ghost legz-btn--sm" disabled={busy}
-                      onClick={() => void act(() => archive.mutateAsync({ id: p.id }), p.name + " is hidden from customers.")}>Hide</button>
-                  ) : (
-                    <button type="button" className="legz-btn legz-btn--primary legz-btn--sm" disabled={busy}
-                      onClick={() => void act(() => restore.mutateAsync({ id: p.id, status: "active" }), p.name + " is showing to customers.")}>Show to customers</button>
-                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="legz-btn legz-btn--secondary legz-btn--sm" disabled={busy}
+                      onClick={() => (editId === p.id ? setEditId(null) : startEdit(p))}>
+                      {editId === p.id ? "Close edit" : "Edit / set price"}
+                    </button>
+                    {p.status === "active" ? (
+                      <button type="button" className="legz-btn legz-btn--ghost legz-btn--sm" disabled={busy}
+                        onClick={() => void act(() => archive.mutateAsync({ id: p.id }), p.name + " is hidden from customers.")}>Hide</button>
+                    ) : (
+                      <button type="button" className="legz-btn legz-btn--primary legz-btn--sm" disabled={busy}
+                        onClick={() => void act(() => restore.mutateAsync({ id: p.id, status: "active" }), p.name + " is showing to customers.")}>Show to customers</button>
+                    )}
+                    {isSuper ? (
+                      <button type="button" className="legz-btn legz-btn--ghost legz-btn--sm" disabled={busy}
+                        onClick={() => setConfirmDelete(p)}>Delete…</button>
+                    ) : p.status !== "archived" ? (
+                      <button type="button" className="legz-btn legz-btn--ghost legz-btn--sm" disabled={busy}
+                        onClick={() => void act(() => archive.mutateAsync({ id: p.id }), p.name + " archived (hidden). Developer can permanently delete it.")}>Archive</button>
+                    ) : null}
+                  </div>
                 </div>
+                {editId === p.id && (
+                  <div className="flex flex-col gap-4 border-t pt-4">
+                    <ProductFields form={editForm} setForm={setEditForm} idPrefix={"edit-" + p.id} />
+                    {p.variants.length > 0 && (
+                      <div>
+                        <p className="font-semibold text-sm">Size/color options (tap × to remove one)</p>
+                        <div className="flex flex-wrap gap-2 mt-2">
+                          {p.variants.map((v: any) => (
+                            <button key={v.id} type="button" disabled={busy}
+                              className="legz-btn legz-btn--ghost legz-btn--sm"
+                              aria-label={"Remove option " + v.name}
+                              onClick={() => void act(() => variantDelete.mutateAsync({ id: v.id }), "Removed option " + v.name + ".")}>
+                              {v.name} ×
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="legz-btn legz-btn--primary" disabled={busy}
+                        onClick={() => void saveEdit(p)}>Save changes</button>
+                      <button type="button" className="legz-btn legz-btn--ghost" disabled={busy}
+                        onClick={() => setEditId(null)}>Cancel</button>
+                    </div>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
         )}
       </section>
+
+      {confirmDelete && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4"
+          style={{ background: "rgba(0,0,0,.7)" }} role="dialog" aria-modal="true" aria-labelledby="del-h">
+          <div className="legz-card w-full max-w-md">
+            <h2 id="del-h" className="legz-h3">Permanently delete this product?</h2>
+            <p className="legz-muted mt-2">
+              “{confirmDelete.name}” (<MoneyText cents={confirmDelete.basePriceCents} />) and its
+              size/color options will be removed from the site catalog for good. This cannot be undone.
+              Products with order history can't be deleted — archive those instead.
+            </p>
+            <div className="flex flex-wrap gap-2 mt-4">
+              <button type="button" className="legz-btn legz-btn--primary" disabled={busy}
+                onClick={async () => {
+                  const ok = await act(() => remove.mutateAsync({ id: confirmDelete.id }),
+                    confirmDelete.name + " deleted from the catalog.");
+                  if (ok) setConfirmDelete(null);
+                }}>
+                {remove.isPending ? "Deleting…" : "Yes, delete permanently"}
+              </button>
+              <button type="button" className="legz-btn legz-btn--ghost" disabled={busy}
+                onClick={() => setConfirmDelete(null)}>Keep product</button>
+            </div>
+          </div>
+        </div>
+      )}
       <p className="mt-4"><Link href="/owner" className="legz-btn legz-btn--ghost legz-btn--sm">Back to your store home</Link></p>
     </div>
   );

@@ -15,6 +15,7 @@ import {
   getOwnerStoreSettings,
   getOwnerSummary,
   getPublicStoreStatus,
+  importStagingCatalog,
   getPublishHistory,
   listOwnerProducts,
   ownerProductCreateSchema,
@@ -95,6 +96,7 @@ export const ownerRouter = router({
     delete: superAdminProcedure
       .input(idInput)
       .mutation(async ({ input, ctx }) => deleteOwnerProduct(ctx.user, input.id)),
+    importStaging: adminProcedure.mutation(async ({ ctx }) => importStagingCatalog(ctx.user)),
   }),
 
   variants: router({

@@ -8,6 +8,7 @@ import {
   ownerProductUpdateSchema,
   ownerVariantCreateSchema,
   serializeProduct,
+  stagingImportPlan,
 } from "./ownerSimple";
 import {
   DEFAULT_STORE_SETTINGS,
@@ -225,5 +226,29 @@ describe("owner authorization", () => {
     await expect(superAdmin.owner.products.delete({ id: 1 })).rejects.toMatchObject({
       code: "INTERNAL_SERVER_ERROR",
     });
+  });
+});
+
+describe("admin product management (Dec 26)", () => {
+  it("accepts site-path product pictures and rejects script URLs", () => {
+    expect(ownerProductCreateSchema.parse({
+      name: "Tee", basePriceCents: 1100, imageUrl: "/products/2027-ball-dropped.webp",
+    }).imageUrl).toBe("/products/2027-ball-dropped.webp");
+    expect(() => ownerProductCreateSchema.parse({
+      name: "Tee", basePriceCents: 1100, imageUrl: "javascript:alert(1)",
+    })).toThrow();
+  });
+  it("staging import plan is idempotent by SKU (34 designs)", () => {
+    const all = stagingImportPlan([]);
+    expect(all.length).toBe(34);
+    expect(stagingImportPlan(all.map((p) => p.sku)).length).toBe(0);
+    expect(stagingImportPlan([all[0].sku]).length).toBe(33);
+  });
+  it("owner can import staging but only developer can hard-delete", async () => {
+    const owner = appRouter.createCaller(ctx("management_admin"));
+    await expect(owner.owner.products.importStaging()).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+    await expect(owner.owner.products.delete({ id: 1 })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const customer = appRouter.createCaller(ctx("user"));
+    await expect(customer.owner.products.importStaging()).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 });
