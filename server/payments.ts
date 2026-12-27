@@ -5,15 +5,16 @@
  * order backwards (C1, C2, H1, H9).
  */
 import { createHash, randomUUID } from "crypto";
-import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { getDb } from "./db";
-import { orders, processedWebhookEvents, heldWebhookEvents, refunds } from "../drizzle/schema";
+import { orderItems, orders, processedWebhookEvents, heldWebhookEvents, refunds } from "../drizzle/schema";
 import { toCents } from "./pricing";
 import { squareBaseUrl, SQUARE_VERSION, createSquareRefund, deleteSquarePaymentLink, getSquarePaymentLink, getSquareOrderPaymentState, SquareRefundError } from "./square";
 import { getSettings, addReceipt, notifyOwner } from "./opsStore";
 import { isStoreLiveForPayments } from "./ownerSimple";
 import { paymentsKillSwitchEnv, type ReceiptInput } from "./phase4";
+import { moneyGateBlocksCheckout } from "./moneyGates";
 import {
   payablePaymentStatusPredicate,
   pendingStatusPredicate,
@@ -35,6 +36,9 @@ export async function isPaymentsPaused(): Promise<boolean> {
     // Owner Simple Mode: draft/preview/paused stores must never silently
     // take live Square payments, even if the ops kill switch was lifted.
     if (!(await isStoreLiveForPayments())) return true;
+    // Audit High 2: Square disconnect / env-vs-OAuth merchant mismatch
+    // pauses env checkout even while the store is live.
+    if (await moneyGateBlocksCheckout()) return true;
     const s = await getSettings();
     return !!s.paymentsKillSwitch;
   } catch (err) {
@@ -112,7 +116,7 @@ function deadLetterOutcomeFromRecord(lastError: string | null | undefined): Squa
   return "order_not_found";
 }
 
-export type PaymentLinkDeactivationReason = "paid" | "cancelled" | "owner_retry" | "superseded";
+export type PaymentLinkDeactivationReason = "paid" | "cancelled" | "owner_retry" | "superseded" | "expired" | "store_paused" | "product_archived" | "price_changed";
 export interface PaymentLinkDeactivationResult {
   outcome: "skipped" | "deactivated" | "failed";
   orderId: number;
@@ -147,7 +151,11 @@ export async function deactivateSquarePaymentLinkForOrder(
   const receipt = deps.addReceiptFn ?? addReceipt;
   const notify = deps.notifyOwnerFn ?? notifyOwner;
   const reasonLabel = reason === "owner_retry" ? "settled (owner retry)"
-    : reason === "superseded" ? "still open (checkout restarted with a new link)" : reason;
+    : reason === "superseded" ? "still open (checkout restarted with a new link)"
+    : reason === "expired" ? "still unpaid past its payment-link expiry"
+    : reason === "store_paused" ? "still open while sales/payments were paused"
+    : reason === "product_archived" ? "still open for an archived product"
+    : reason === "price_changed" ? "still open at a stale price" : reason;
   let phase: "reconcile" | "delete" = "reconcile";
   try {
     // Reconcile Square FIRST. Local state can lag a completed payment whose
@@ -672,6 +680,128 @@ export async function recomputeOrderRefundState(db: Db, orderId: number) {
   const next = deriveRefundState({ status: order.status, paymentStatus: order.paymentStatus, totalCents: toCents(order.total) }, Number(agg?.cents ?? 0));
   await db.update(orders).set({ status: next.status as any, paymentStatus: next.paymentStatus, refundedCents: next.refundedCents, updatedAt: new Date() })
     .where(eq(orders.id, orderId));
+}
+
+
+// ---------------------------------------------------------------------------
+// Audit High 3: outstanding payment links must not outlive pause/kill/
+// archive/price-change, and must expire. Square payment links have no
+// native expiry, so expiry is app-side: sweep + DeletePaymentLink (via the
+// reconcile-first deactivation above, never a blind DELETE).
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_PAYMENT_LINK_TTL_HOURS = 72;
+
+export function paymentLinkTtlHours(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = Number((env.SQUARE_PAYMENT_LINK_TTL_HOURS ?? "").trim());
+  if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_PAYMENT_LINK_TTL_HOURS;
+  return Math.max(1, Math.min(720, Math.floor(raw)));
+}
+
+export interface OutstandingLinkOrder {
+  id: number;
+  status: string | null;
+  paymentStatus: string | null;
+  squarePaymentLinkId?: string | null;
+  squareCheckoutUrl?: string | null;
+  updatedAt?: Date | string | null;
+}
+
+/** A link is outstanding only on a pending, still-payable order with a URL handed out. */
+export function isOutstandingPaymentLinkOrder(
+  order: OutstandingLinkOrder,
+  opts: { staleBefore?: Date } = {},
+): boolean {
+  if (!order.squarePaymentLinkId?.trim() || !order.squareCheckoutUrl?.trim()) return false;
+  if ((order.status ?? "pending") !== "pending") return false;
+  if (!isPayablePaymentStatus(order.paymentStatus)) return false;
+  if (opts.staleBefore) {
+    const updated = order.updatedAt ? new Date(order.updatedAt).getTime() : NaN;
+    if (!Number.isFinite(updated) || updated >= opts.staleBefore.getTime()) return false;
+  }
+  return true;
+}
+
+export interface OutstandingLinkSweepResult {
+  attempted: number;
+  deactivated: number;
+  skipped: number;
+  failed: number;
+}
+
+/**
+ * Deactivate outstanding links (bounded). Scope by product/variant (archive
+ * or price change), by age (expiry), or unscoped (pause/kill switch).
+ * The link id is kept as a tombstone and only the URL is cleared, so a
+ * later checkout restart rotates its Square idempotency key instead of
+ * resurrecting the deleted link. Never throws: failures are receipted and
+ * owner-notified by the deactivation service and counted here.
+ */
+export async function deactivateOutstandingPaymentLinks(opts: {
+  reason: Exclude<PaymentLinkDeactivationReason, "paid">;
+  productId?: number;
+  variantId?: number;
+  staleBefore?: Date;
+  limit?: number;
+  db?: Db;
+  fetchFn?: typeof fetch;
+  env?: NodeJS.ProcessEnv;
+}): Promise<OutstandingLinkSweepResult> {
+  const result: OutstandingLinkSweepResult = { attempted: 0, deactivated: 0, skipped: 0, failed: 0 };
+  const db = opts.db ?? (await getDb().catch(() => null));
+  if (!db) return result;
+  const limit = Math.max(1, Math.min(500, Math.floor(opts.limit ?? 200) || 200));
+  let rows: any[];
+  try {
+    if (opts.productId || opts.variantId) {
+      const itemRows = await db.select({ orderId: orderItems.orderId }).from(orderItems)
+        .where(opts.variantId ? eq(orderItems.variantId, opts.variantId) : eq(orderItems.productId, opts.productId!));
+      const orderIds = Array.from(new Set(itemRows.map((r: any) => r.orderId))).slice(0, limit);
+      if (!orderIds.length) return result;
+      rows = await db.select().from(orders).where(inArray(orders.id, orderIds)).limit(limit);
+    } else {
+      rows = await db.select().from(orders)
+        .where(and(pendingStatusPredicate(orders.status), payablePaymentStatusPredicate(orders.paymentStatus), isNotNull(orders.squarePaymentLinkId), isNotNull(orders.squareCheckoutUrl)))
+        .orderBy(asc(orders.id)).limit(limit);
+    }
+  } catch (err) {
+    console.error(JSON.stringify({ event: "square_link_sweep_read_failed", reason: opts.reason,
+      error: String((err as Error)?.message ?? err).slice(0, 300) }));
+    return result;
+  }
+  for (const order of rows) {
+    if (!isOutstandingPaymentLinkOrder(order, { staleBefore: opts.staleBefore })) continue;
+    result.attempted++;
+    const outcome = await deactivateSquarePaymentLinkForOrder(
+      { id: order.id, squarePaymentLinkId: order.squarePaymentLinkId },
+      opts.reason,
+      { db, fetchFn: opts.fetchFn, env: opts.env },
+    ).catch(() => ({ outcome: "failed" as const }));
+    if (outcome.outcome === "deactivated") {
+      result.deactivated++;
+      await db.update(orders)
+        .set({ squareCheckoutUrl: null, paymentStatus: "unpaid", updatedAt: new Date() })
+        .where(and(eq(orders.id, order.id), eq(orders.squarePaymentLinkId, order.squarePaymentLinkId)))
+        .catch(() => {});
+    } else if (outcome.outcome === "skipped") result.skipped++;
+    else result.failed++;
+  }
+  return result;
+}
+
+/** Expiry sweep: links older than the TTL are deactivated (app-side expiry). */
+export async function expireStalePaymentLinks(opts: {
+  now?: Date;
+  env?: NodeJS.ProcessEnv;
+  db?: Db;
+  fetchFn?: typeof fetch;
+  limit?: number;
+} = {}): Promise<OutstandingLinkSweepResult> {
+  const env = opts.env ?? process.env;
+  const staleBefore = new Date((opts.now ?? new Date()).getTime() - paymentLinkTtlHours(env) * 3600_000);
+  return deactivateOutstandingPaymentLinks({
+    reason: "expired", staleBefore, db: opts.db, fetchFn: opts.fetchFn, env, limit: opts.limit,
+  });
 }
 
 /** C1: persist the full verified payload while payments are paused. */

@@ -185,6 +185,25 @@ describe("Square catalog import mapping and preview", () => {
     expect(previewSquareImport(drafts, [unlinked])[0].action).toBe("conflict");
   });
 
+  it("deleted-in-Square products become approval-gated archive candidates", () => {
+    const drafts = mapSquareCatalog(catalogObjects);
+    const deleted = localFromDraft({
+      id: 11, name: "Gone Crewneck", squareItemId: "item-deleted", squareImportHash: "h",
+    });
+    const alreadyArchived = localFromDraft({
+      id: 12, name: "Old Crewneck", squareItemId: "item-old", status: "archived",
+    });
+    const preview = previewSquareImport(drafts, [localFromDraft(), deleted, alreadyArchived]);
+    const archive = preview.find((i) => i.action === "archive");
+    expect(archive).toMatchObject({ localProductId: 11, draft: { squareItemId: "item-deleted" } });
+    expect(preview.some((i) => i.localProductId === 12)).toBe(false);
+    // Never archives without explicit approval of that item.
+    expect(planSquareImportApply(preview, ["item1"]).find((d) => d.item.action === "archive")?.outcome)
+      .toBe("skipped");
+    expect(planSquareImportApply(preview, ["item1", "item-deleted"])
+      .find((d) => d.item.action === "archive")?.outcome).toBe("archive");
+  });
+
   it("apply planning is approval-gated and idempotent after import", () => {
     const drafts = mapSquareCatalog(catalogObjects);
     const create = previewSquareImport(drafts, []);

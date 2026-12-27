@@ -44,6 +44,9 @@ export async function createSquarePaymentLink(opts: {
   shippingCents: number;
   taxCents: number;
   redirectUrl?: string;
+  /** Rotates the idempotency key after a prior link was deactivated/expired,
+   * so Square does not hand back the dead link for the same order. */
+  idempotencySuffix?: string;
   env?: NodeJS.ProcessEnv;
   fetchFn?: typeof fetch;
 }): Promise<{ paymentLinkId: string; checkoutUrl: string; squareOrderId?: string }> {
@@ -79,7 +82,7 @@ export async function createSquarePaymentLink(opts: {
     method: "POST",
     headers: squareHeaders(env),
     body: JSON.stringify({
-      idempotency_key: `legz-order-${opts.orderId}`.slice(0, 45),
+      idempotency_key: `legz-order-${opts.orderId}${opts.idempotencySuffix ? "-" + opts.idempotencySuffix.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 16) : ""}`.slice(0, 45),
       order: {
         location_id: env.SQUARE_LOCATION_ID,
         reference_id: String(opts.orderId),

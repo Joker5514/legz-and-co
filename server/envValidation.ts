@@ -95,6 +95,15 @@ export function validateProductionEnv(
   if (mode === "square" && !present(env, "SQUARE_ENVIRONMENT")) {
     problems.push("SQUARE_ENVIRONMENT is required when PAYMENT_MODE=square (sandbox or production)");
   }
+  // Audit High 2: the charging credentials must name their merchant so
+  // publish/checkout can prove they match Heather's connected Square.
+  // (Sandbox staging may omit it; live publish still requires it plus
+  // SQUARE_ENVIRONMENT=production — see server/moneyGates.ts.)
+  if (mode === "square" &&
+      (env.SQUARE_ENVIRONMENT ?? "").trim().toLowerCase() === "production" &&
+      !present(env, "SQUARE_MERCHANT_ID")) {
+    problems.push("SQUARE_MERCHANT_ID is required when PAYMENT_MODE=square and SQUARE_ENVIRONMENT=production");
+  }
   // Complete Square payment set itself is enforced by validateSquareConfig
   // in every environment; not duplicated here.
 
