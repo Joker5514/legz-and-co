@@ -13,6 +13,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:migrate:prod": "node scripts/migrate.mjs",
     "db:push": "drizzle-kit migrate",
     "db:check": "node scripts/check-migrations.mjs",
     "db:drift": "drizzle-kit generate && git diff --exit-code -- drizzle/meta && test -z \"$(git status --porcelain --untracked-files=all -- drizzle/meta drizzle/0*.sql)\"",

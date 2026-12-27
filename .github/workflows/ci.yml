@@ -1,5 +1,13 @@
 name: CI
 
+# OWNER NOTE (Dec 25, 2026 audit): runs were failing before any step with
+# "account is locked due to a billing issue" — that is a GitHub billing /
+# spending-limit lock on the repo owner's account, not a code failure, and
+# only the account owner (Randy) can clear it (GitHub Settings > Billing).
+# A run that never started is NOT a pass: until CI actually executes, gate
+# merges on the local run (pnpm check && pnpm test && pnpm build) and say
+# so in the PR. See docs/STAGING.md, "CI billing".
+
 on:
   push:
     branches: [main, legz-and-co-website, "fix/**"]

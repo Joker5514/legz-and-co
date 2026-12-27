@@ -1,6 +1,10 @@
 # Legz & Co — staging/production image. Build-time VITE_* vars must be passed
 # as build args (they are baked into the client bundle); server secrets are
-# runtime env only, never build args.
+# runtime env only, never build args. On Railway, service variables whose
+# names match the ARG declarations below are passed as build args
+# automatically — set VITE_APP_ID / VITE_OAUTH_PORTAL_URL / VITE_FRONTEND_URL
+# (and REQUIRE_VITE_ENV=1) as service variables BEFORE the first build, and
+# rebuild (not just restart) after changing them.
 FROM node:22-alpine AS build
 RUN corepack enable
 WORKDIR /app
@@ -14,7 +18,10 @@ COPY . .
 ARG VITE_APP_ID=""
 ARG VITE_OAUTH_PORTAL_URL=""
 ARG VITE_FRONTEND_URL=""
-ARG REQUIRE_VITE_ENV=""
+# Fail the build when VITE_APP_ID / VITE_OAUTH_PORTAL_URL are missing or
+# malformed instead of shipping a bundle with dead sign-in. Pass
+# --build-arg REQUIRE_VITE_ENV=0 only for a throwaway demo image.
+ARG REQUIRE_VITE_ENV="1"
 ARG VITE_ANALYTICS_ENDPOINT=""
 ARG VITE_ANALYTICS_WEBSITE_ID=""
 ENV VITE_APP_ID=$VITE_APP_ID VITE_OAUTH_PORTAL_URL=$VITE_OAUTH_PORTAL_URL \
@@ -32,11 +39,14 @@ COPY --from=build /app/package.json ./package.json
 COPY drizzle ./drizzle
 COPY scripts ./scripts
 # Runtime needs no write access to /app (uploads go to the storage
-# proxy); run unprivileged. Migrations/seed run from a repo checkout,
-# not this image (drizzle-kit is a devDependency, pruned above, and
-# the demo seed refuses NODE_ENV=production by design).
+# proxy); run unprivileged. The entrypoint applies journaled migrations
+# from ./drizzle via drizzle-orm's migrator (a runtime dependency) before
+# starting the server — no drizzle-kit, no repo checkout. The demo seed
+# still runs from a checkout only (it refuses NODE_ENV=production).
+RUN chmod +x scripts/docker-entrypoint.sh
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD wget -qO- http://127.0.0.1:${PORT:-3000}/healthz || exit 1
+ENTRYPOINT ["scripts/docker-entrypoint.sh"]
 CMD ["node", "dist/index.js"]

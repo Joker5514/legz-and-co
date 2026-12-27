@@ -61,7 +61,7 @@ describe("validateProductionEnv", () => {
       ...completeProd,
       SQUARE_OAUTH_CLIENT_ID: "sq0idp-x",
       SQUARE_OAUTH_CLIENT_SECRET: "secret-value",
-      SQUARE_OAUTH_REDIRECT_URI: "https://shop.example.com/admin/square/callback",
+      SQUARE_OAUTH_REDIRECT_URI: "https://shop.example.com/owner/switch",
       SQUARE_TOKEN_ENCRYPTION_KEY: "too-short",
     });
     expect(badKey.join(" ")).toContain("32-byte");
@@ -71,7 +71,7 @@ describe("validateProductionEnv", () => {
       ...completeProd,
       SQUARE_OAUTH_CLIENT_ID: "sq0idp-x",
       SQUARE_OAUTH_CLIENT_SECRET: "secret-value",
-      SQUARE_OAUTH_REDIRECT_URI: "https://shop.example.com/admin/square/callback",
+      SQUARE_OAUTH_REDIRECT_URI: "https://shop.example.com/owner/switch",
       SQUARE_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
     })).toEqual([]);
   });

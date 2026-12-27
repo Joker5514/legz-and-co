@@ -25,7 +25,7 @@ const env = {
   SQUARE_ENVIRONMENT: "sandbox",
   SQUARE_OAUTH_CLIENT_ID: "sq0idp-test",
   SQUARE_OAUTH_CLIENT_SECRET: "test-secret-value",
-  SQUARE_OAUTH_REDIRECT_URI: "https://legz.example.com/admin/square/callback",
+  SQUARE_OAUTH_REDIRECT_URI: "https://legz.example.com/owner/switch",
   SQUARE_TOKEN_ENCRYPTION_KEY: KEY,
 } as NodeJS.ProcessEnv;
 
