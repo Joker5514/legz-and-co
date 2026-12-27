@@ -495,7 +495,7 @@ export function stagingImportPlan(existingSkus: Iterable<string>) {
 }
 
 /**
- * One-tap import of the 34 staged designs into the actual site catalog so
+ * One-tap import of the 67 staged designs into the actual site catalog so
  * admin can edit prices/details/delete them. Idempotent by SKU; imported
  * products start inactive (hidden draft) — publishing stays owner-gated and
  * checkout fail-closed until store rules are confirmed.

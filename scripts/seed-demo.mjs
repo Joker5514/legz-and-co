@@ -52,7 +52,7 @@ try {
     [customerUserId]
   );
 
-  // Staging inventory (28 conew designs + 6 New Year tees) staged premium for owner approval.
+  // Staging inventory (28 conew designs + 39 New Year tees) staged premium for owner approval.
   // Publish state stays "preview" and store rules unconfirmed below, so
   // checkout remains fail-closed until Heather approves catalog + rules.
   const { readFileSync } = await import("node:fs");

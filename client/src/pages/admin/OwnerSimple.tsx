@@ -311,9 +311,9 @@ function OwnerProductsBody() {
       </header>
 
       <section className="legz-card mt-6 flex flex-col gap-3" aria-labelledby="import-h">
-        <h2 id="import-h" className="legz-h3">Staged inventory (34 designs)</h2>
+        <h2 id="import-h" className="legz-h3">Staged inventory (67 designs)</h2>
         <p className="legz-muted">
-          Pull the 28 conew designs + 6 New Year tees into this catalog so you can edit their
+          Pull the 28 conew designs + 39 New Year tees into this catalog so you can edit their
           prices, pictures, sizes and colors here. Safe to tap again — anything already here is skipped.
           Imported items start as hidden drafts until you show them.
         </p>
@@ -321,7 +321,7 @@ function OwnerProductsBody() {
           disabled={busy} aria-busy={importStaging.isPending || undefined}
           onClick={() => void act(async () => {
             const r: any = await importStaging.mutateAsync();
-            toast.success(r.imported ? `Imported ${r.imported} designs (${r.skipped} already here).` : "All 34 designs are already in the catalog.");
+            toast.success(r.imported ? `Imported ${r.imported} designs (${r.skipped} already here).` : "All 67 designs are already in the catalog.");
           }, "Staged inventory is in the catalog.")}>
           {importStaging.isPending ? "Importing…" : "Import staged inventory into catalog"}
         </button>

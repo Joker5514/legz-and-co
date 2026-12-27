@@ -238,11 +238,11 @@ describe("admin product management (Dec 26)", () => {
       name: "Tee", basePriceCents: 1100, imageUrl: "javascript:alert(1)",
     })).toThrow();
   });
-  it("staging import plan is idempotent by SKU (34 designs)", () => {
+  it("staging import plan is idempotent by SKU (67 designs)", () => {
     const all = stagingImportPlan([]);
-    expect(all.length).toBe(34);
+    expect(all.length).toBe(67);
     expect(stagingImportPlan(all.map((p) => p.sku)).length).toBe(0);
-    expect(stagingImportPlan([all[0].sku]).length).toBe(33);
+    expect(stagingImportPlan([all[0].sku]).length).toBe(66);
   });
   it("owner can import staging but only developer can hard-delete", async () => {
     const owner = appRouter.createCaller(ctx("management_admin"));
