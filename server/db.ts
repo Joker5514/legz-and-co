@@ -1,3 +1,4 @@
+import { safeError } from "./logRedact";
 import { eq, and, or, desc, asc, like, gte, lte, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
@@ -36,7 +37,7 @@ export async function getDb() {
     try {
       _db = drizzle(process.env.DATABASE_URL);
     } catch (error) {
-      console.warn("[Database] Failed to connect:", error);
+      console.warn("[Database] Failed to connect:", safeError(error));
       _db = null;
     }
   }
@@ -86,7 +87,12 @@ export async function upsertUser(user: InsertUser): Promise<void> {
         storeOwnerOpenId: ENV.storeOwnerOpenId,
         legacyOwnerOpenId: ENV.ownerOpenId,
       });
-      if (assigned) { values.role = assigned; updateSet.role = assigned; }
+      // Revocation: env assignment is the only source of admin roles.
+      // If this openId is no longer assigned, demote to "user" on the
+      // next request/login instead of keeping a stale admin role in
+      // the DB forever (audit High: role revocation).
+      values.role = assigned ?? "user";
+      updateSet.role = assigned ?? "user";
     }
 
     if (!values.lastSignedIn) {
@@ -101,7 +107,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
       set: updateSet,
     });
   } catch (error) {
-    console.error("[Database] Failed to upsert user:", error);
+    console.error("[Database] Failed to upsert user:", safeError(error));
     throw error;
   }
 }
@@ -177,7 +183,7 @@ export async function getProducts(limit = 50, offset = 0) {
       .offset(offset);
     return rows.map((p: any) => ({ ...p, imageUrl: p.imageUrl ?? p.squareImageUrl ?? null }));
   } catch (error) {
-    console.error("[Database] Failed to get products:", error);
+    console.error("[Database] Failed to get products:", safeError(error));
     // Return empty array instead of throwing to allow page to load
     return [];
   }
@@ -194,7 +200,7 @@ export async function getProductById(id: number) {
     const rows = await db.select().from(products).where(eq(products.id, id)).limit(1);
     return rows.map((p: any) => ({ ...p, imageUrl: p.imageUrl ?? p.squareImageUrl ?? null }));
   } catch (error) {
-    console.error("[Database] Failed to get product by id:", error);
+    console.error("[Database] Failed to get product by id:", safeError(error));
     return [];
   }
 }
@@ -212,7 +218,7 @@ export async function getProductVariants(productId: number) {
       .from(productVariants)
       .where(and(eq(productVariants.productId, productId), eq(productVariants.status, "active")));
   } catch (error) {
-    console.error("[Database] Failed to get product variants:", error);
+    console.error("[Database] Failed to get product variants:", safeError(error));
     return [];
   }
 }
@@ -841,12 +847,27 @@ export async function getSourcedProductsByProductId(productId: number) {
     .limit(1);
 }
 
+/**
+ * Public sourced-product shape. sourceUrl/sourceCost/estimatedMargin/
+ * marginPercentage are the store's sourcing economics and must never
+ * reach a public procedure (audit High: margin leak).
+ */
+export const PUBLIC_SOURCED_PRODUCT_FIELDS = [
+  "id", "productId", "retailPrice", "status", "reviewStatus",
+] as const;
+
 export async function getApprovedSourcedProducts(limit = 50, offset = 0) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
 
   return db
-    .select()
+    .select({
+      id: sourcedProducts.id,
+      productId: sourcedProducts.productId,
+      retailPrice: sourcedProducts.retailPrice,
+      status: sourcedProducts.status,
+      reviewStatus: sourcedProducts.reviewStatus,
+    })
     .from(sourcedProducts)
     .where(
       and(

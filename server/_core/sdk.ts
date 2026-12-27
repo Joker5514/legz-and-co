@@ -7,6 +7,8 @@ import { SignJWT, jwtVerify } from "jose";
 import type { User } from "../../drizzle/schema";
 import * as db from "../db";
 import { ENV } from "./env";
+import { decodeOAuthState } from "./oauthState";
+import { safeError } from "../logRedact";
 import type {
   ExchangeTokenRequest,
   ExchangeTokenResponse,
@@ -39,8 +41,9 @@ class OAuthService {
   }
 
   private decodeState(state: string): string {
-    const redirectUri = atob(state);
-    return redirectUri;
+    const payload = decodeOAuthState(state);
+    if (!payload) throw new Error("Invalid OAuth state");
+    return payload.r;
   }
 
   async getTokenByCode(
@@ -291,7 +294,7 @@ class SDKServer {
         });
         user = await db.getUserByOpenId(userInfo.openId);
       } catch (error) {
-        console.error("[Auth] Failed to sync user from OAuth:", error);
+        console.error("[Auth] Failed to sync user from OAuth:", safeError(error));
         throw ForbiddenError("Failed to sync user info");
       }
     }

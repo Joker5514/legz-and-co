@@ -161,7 +161,7 @@ function requiredClientEnv(): Plugin {
     configResolved(config) {
       const missing = required.filter((k) => !config.env[k]);
       // Same check the app runs at runtime, so a malformed URL fails here too.
-      if (!missing.length && !buildLoginUrl(config.env.VITE_OAUTH_PORTAL_URL, config.env.VITE_APP_ID, "https://build-check.invalid")) {
+      if (!missing.length && !buildLoginUrl(config.env.VITE_OAUTH_PORTAL_URL, config.env.VITE_APP_ID, "https://build-check.invalid", "build-check")) {
         missing.push("VITE_OAUTH_PORTAL_URL (not a valid http(s) URL)");
       }
       if (!missing.length) return;

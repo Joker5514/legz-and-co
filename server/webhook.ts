@@ -4,6 +4,8 @@ import { getDb } from "./db";
 import { verifySquareSignature } from "./square";
 import { addReceipt, notifyOwner } from "./opsStore";
 import { isPaymentsPaused, isSquareDeadLetterOutcome, processSquareEvent, holdSquareEvent } from "./payments";
+import { rateLimited, positiveIntEnv } from "./rateLimit";
+import { safeError } from "./logRedact";
 
 /**
  * Square webhook. Registered BEFORE the JSON body parser so the raw body
@@ -20,6 +22,10 @@ import { isPaymentsPaused, isSquareDeadLetterOutcome, processSquareEvent, holdSq
  * payment.updated events can never regress a shipped/refunded order.
  */
 export async function handleSquareWebhook(req: Request, res: Response) {
+  if (rateLimited("webhook-square:" + (req.ip ?? req.socket?.remoteAddress ?? "unknown"),
+      positiveIntEnv("WEBHOOK_PER_MINUTE", 300))) {
+    return res.status(429).json({ error: "Too many requests" });
+  }
   const signatureKey = process.env.SQUARE_WEBHOOK_SIGNATURE_KEY;
   const notificationUrl = process.env.SQUARE_WEBHOOK_NOTIFICATION_URL;
   if (!signatureKey || !notificationUrl) {
@@ -63,7 +69,7 @@ export async function handleSquareWebhook(req: Request, res: Response) {
       detail: type + " " + outcome + (deadLetter ? " - dead-letter stored for owner reconciliation (not marked processed)" : "") }).catch(() => {});
     return res.status(200).json({ received: true, outcome });
   } catch (err) {
-    console.error("[Square webhook] error:", err);
+    console.error("[Square webhook] error:", safeError(err));
     // Non-2xx so Square retries; nothing was committed (transaction rolled back).
     return res.status(500).json({ error: "Webhook processing failed" });
   }

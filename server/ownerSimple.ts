@@ -1,3 +1,4 @@
+import { safeError } from "./logRedact";
 import { randomUUID } from "crypto";
 import { TRPCError } from "@trpc/server";
 import { and, count, desc, eq, gte, inArray, like, or, sql } from "drizzle-orm";
@@ -829,28 +830,6 @@ export async function isStoreLiveForPayments(): Promise<boolean> {
   return record.state === "live";
 }
 
-async function setPaymentsKillSwitch(tx: any, paused: boolean) {
-  const [row] = await tx
-    .select()
-    .from(systemSettings)
-    .where(eq(systemSettings.key, "ops_settings"))
-    .limit(1);
-  let current: Record<string, unknown> = {};
-  if (row) {
-    if (!row.value || !row.value.trim()) throw new Error("ops_settings row is empty");
-    const parsed = JSON.parse(row.value);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("ops_settings is not an object");
-    }
-    current = parsed;
-  }
-  await upsertSystemSetting(tx, "ops_settings", {
-    ...current,
-    paymentsKillSwitch: paused,
-    settingsVersion: 2,
-  });
-}
-
 async function catalogSnapshot(
   tx: any,
 ): Promise<Pick<PublishVersion["snapshot"], "products" | "variants">> {
@@ -1112,8 +1091,12 @@ export async function transitionPublishState(
       };
     }
 
-    const live = next.state === "live";
-    await setPaymentsKillSwitch(tx, !live);
+    // Kill-switch split (audit High): publishing/pausing must NOT
+    // overwrite the Developer's manual payments kill switch. The
+    // publish state already pauses payments on its own
+    // (isPaymentsPaused checks both), so writing the switch here only
+    // served to silently lift a manual switch on publish — and to
+    // re-engage it on pause, stranding held events.
     await upsertSystemSetting(tx, OWNER_PUBLISH_STATE_KEY, next);
     await audit(tx, actor, `OWNER_STORE_${action.toUpperCase()}`, "store_publish", undefined, {
       from: current.state,
@@ -1123,10 +1106,13 @@ export async function transitionPublishState(
     });
     return next;
   });
+  const ops = await getSettings().catch(() => null);
+  const manualKillSwitch = ops ? ops.paymentsKillSwitch : true; // fail closed
+  const paused = record.state !== "live" || manualKillSwitch || paymentsKillSwitchEnv();
   return {
     ...publicPublishRecord(record),
-    salesPaused: record.state !== "live" || paymentsKillSwitchEnv(),
-    paymentsPaused: record.state !== "live" || paymentsKillSwitchEnv(),
+    salesPaused: paused,
+    paymentsPaused: paused,
   };
 }
 
@@ -1217,7 +1203,7 @@ export async function getPublicStoreStatus() {
       checkoutBlockers: checkoutBlockers(settings, defaultFulfillmentMethod(settings)),
     };
   } catch (err) {
-    console.error("[owner] public store status unreadable - failing closed", err);
+    console.error("[owner] public store status unreadable - failing closed", safeError(err));
     return {
       state: "draft" as PublishState,
       acceptingOrders: false,

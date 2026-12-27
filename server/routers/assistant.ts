@@ -3,6 +3,15 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { invokeLLM } from "../_core/llm";
 import { getProducts, getProductById } from "../db";
+import { assertAiBudget, assertAiRateLimit, positiveIntEnv } from "../rateLimit";
+import { safeError } from "../logRedact";
+
+/** Every assistant procedure calls the LLM: burst-limit per user and
+ *  charge the shared daily AI budget (audit High). */
+function guardAi(userId: number) {
+  assertAiRateLimit("assistant", userId, positiveIntEnv("AI_ASSISTANT_PER_MINUTE", 20));
+  assertAiBudget(1);
+}
 
 /**
  * AI Shopping Assistant Router
@@ -25,7 +34,8 @@ export const assistantRouter = router({
         userId: z.number().optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      guardAi(ctx.user.id);
       try {
         // Get products for context
         const products = await getProducts(50, 0);
@@ -83,7 +93,7 @@ Always encourage customers to explore our customization options for a unique loo
           role: "assistant",
         };
       } catch (error) {
-        console.error("Assistant chat error:", error);
+        console.error("Assistant chat error:", safeError(error));
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to get assistant response",
@@ -101,7 +111,8 @@ Always encourage customers to explore our customization options for a unique loo
         limit: z.number().min(1).max(20).default(5),
       })
     )
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      guardAi(ctx.user.id);
       try {
         // Get all products
         const allProducts = await getProducts(100, 0);
@@ -170,7 +181,7 @@ Please recommend ${input.limit} products that best match these preferences.`,
           count: recommendations.length,
         };
       } catch (error) {
-        console.error("Recommendations error:", error);
+        console.error("Recommendations error:", safeError(error));
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to get recommendations",
@@ -187,7 +198,8 @@ Please recommend ${input.limit} products that best match these preferences.`,
         productId: z.number(),
       })
     )
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      guardAi(ctx.user.id);
       try {
         const productResult = await getProductById(input.productId);
         const product = Array.isArray(productResult) ? productResult[0] : null;
@@ -230,7 +242,7 @@ Format your response as a numbered list with practical, creative suggestions.`,
           tips,
         };
       } catch (error) {
-        console.error("Styling tips error:", error);
+        console.error("Styling tips error:", safeError(error));
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to get styling tips",
@@ -248,7 +260,8 @@ Format your response as a numbered list with practical, creative suggestions.`,
         style: z.string().optional().describe("Desired style (e.g., 'minimalist', 'bold', 'vintage')"),
       })
     )
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      guardAi(ctx.user.id);
       try {
         const productResult = await getProductById(input.productId);
         const product = Array.isArray(productResult) ? productResult[0] : null;
@@ -294,7 +307,7 @@ Please provide:
           suggestions,
         };
       } catch (error) {
-        console.error("Customization suggestions error:", error);
+        console.error("Customization suggestions error:", safeError(error));
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to get customization suggestions",
@@ -311,7 +324,8 @@ Please provide:
         question: z.string().min(1).max(500),
       })
     )
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      guardAi(ctx.user.id);
       try {
         const response = await invokeLLM({
           messages: [
@@ -337,7 +351,7 @@ If you don't know the answer, suggest contacting our support team.`,
           answer,
         };
       } catch (error) {
-        console.error("Question answering error:", error);
+        console.error("Question answering error:", safeError(error));
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to answer question",

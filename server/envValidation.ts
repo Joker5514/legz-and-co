@@ -83,7 +83,7 @@ export function validateProductionEnv(
       }
     }
   }
-  if (present(env, "ENABLE_MOCK_DEMO_ROUTES") && env.ENABLE_MOCK_DEMO_ROUTES!.trim() === "1") {
+  if (present(env, "ENABLE_MOCK_DEMO_ROUTES") && ["1","true","yes","on"].includes(env.ENABLE_MOCK_DEMO_ROUTES!.trim().toLowerCase())) {
     problems.push("ENABLE_MOCK_DEMO_ROUTES must be removed in production (mock/demo routes never run live)");
   }
 

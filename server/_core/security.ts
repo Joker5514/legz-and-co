@@ -1,3 +1,4 @@
+import { isProductionLikeEnv } from "../nodeEnv";
 import type { NextFunction, Request, Response } from "express";
 
 /** Header the SPA sends on every tRPC request (H4). Cross-site forms cannot set it. */
@@ -39,7 +40,7 @@ export function csrfGuard(env: NodeJS.ProcessEnv = process.env) {
 
 /** M10: baseline security headers (no CSP yet - see PR notes). */
 export function securityHeaders(env: NodeJS.ProcessEnv = process.env) {
-  const prod = env.NODE_ENV === "production";
+  const prod = isProductionLikeEnv(env);
   return (_req: Request, res: Response, next: NextFunction) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");

@@ -3,6 +3,7 @@
  * place, in-memory demo otherwise (clearly labeled via `persistence`).
  * In-memory data resets on restart — never presented as durable.
  */
+import { safeError } from "./logRedact";
 import { desc, eq, sql } from "drizzle-orm";
 import {
   csConversations, inboxMessages, callLogs, ownerNotifications, kbEntries,
@@ -62,14 +63,29 @@ const mem = {
   production: [] as Row[], reviews: [] as Row[],
 };
 const nextId = () => ++mem.seq;
-let dbChecked = false; let dbOk = false;
+let dbCheckedAt = 0; let dbOk = false;
+const PERSISTENCE_RECHECK_MS = 30_000;
+/**
+ * Split-brain guard (audit High): the old check ran once and cached
+ * forever — a DB that was down at boot pinned the process to in-memory
+ * demo state (writes silently lost, settings diverging from the DB
+ * other paths read) even after the DB recovered, and vice versa.
+ * Recheck periodically so the process converges back to the DB.
+ */
 export async function persistence(): Promise<"database" | "memory-demo"> {
-  if (!dbChecked) {
-    dbChecked = true;
-    try { const db = await getDb(); if (db) { await db.select().from(csConversations).limit(1); dbOk = true; } }
-    catch { dbOk = false; }
+  if (Date.now() - dbCheckedAt >= PERSISTENCE_RECHECK_MS) {
+    dbCheckedAt = Date.now();
+    try {
+      const db = await getDb();
+      if (db) { await db.select().from(csConversations).limit(1); dbOk = true; }
+      else dbOk = false;
+    } catch { dbOk = false; }
   }
   return dbOk ? "database" : "memory-demo";
+}
+/** True when a database is configured but currently unreachable. */
+export async function databaseConfiguredButDown(): Promise<boolean> {
+  return !!process.env.DATABASE_URL?.trim() && (await persistence()) !== "database";
 }
 async function db() { return (await persistence()) === "database" ? getDb() : null; }
 
@@ -98,7 +114,7 @@ export async function getSettings(): Promise<OpsSettings> {
         base = upgradeSettings(validateSavedSettings(JSON.parse(rows[0].value)));
       } catch (err) {
         // H9: corrupt settings must not silently resume payments or AUTO replies.
-        console.error("[ops] ops_settings is unreadable - failing closed (payments paused, AI off)", err);
+        console.error("[ops] ops_settings is unreadable - failing closed (payments paused, AI off)", safeError(err));
         base = { ...DEFAULT_SETTINGS, aiEnabled: false, paymentsKillSwitch: true };
       }
     }
@@ -111,12 +127,22 @@ export async function getSettings(): Promise<OpsSettings> {
       }
       return withStoreAliases(base, parseStoreSettings(JSON.parse(storeRows[0].value)));
     } catch (err) {
-      console.error("[ops] owner_store_settings is unreadable - failing closed (payments paused, AI off)", err);
+      console.error("[ops] owner_store_settings is unreadable - failing closed (payments paused, AI off)", safeError(err));
       return withStoreAliases(
         { ...base, aiEnabled: false, paymentsKillSwitch: true },
         DEFAULT_STORE_SETTINGS,
       );
     }
+  }
+  if (process.env.DATABASE_URL?.trim()) {
+    // DB configured but unreachable: fail CLOSED (payments paused, AI
+    // off). Serving demo defaults here split the brain — checkout read
+    // "payments fine" from memory while the DB said otherwise.
+    console.error("[ops] database configured but unreachable - failing closed (payments paused, AI off)");
+    return withStoreAliases(
+      { ...DEFAULT_SETTINGS, aiEnabled: false, paymentsKillSwitch: true },
+      DEFAULT_STORE_SETTINGS,
+    );
   }
   return withStoreAliases(mem.settings ?? DEFAULT_SETTINGS, DEFAULT_STORE_SETTINGS);
 }
@@ -168,9 +194,15 @@ export async function saveSettings(input: OpsSettings) {
   const s = { ...rest, settingsVersion: SETTINGS_VERSION } as OpsSettings;
   const d = await db();
   if (d) {
-    const existing = await d.select().from(systemSettings).where(eq(systemSettings.key, "ops_settings")).limit(1);
-    if (existing.length) await d.update(systemSettings).set({ value: JSON.stringify(s) }).where(eq(systemSettings.key, "ops_settings"));
-    else await d.insert(systemSettings).values({ key: "ops_settings", value: JSON.stringify(s), type: "json" });
+    // Atomic upsert on the unique key: the old select-then-write race
+    // lost concurrent updates (e.g. kill switch vs channel mode).
+    await d.insert(systemSettings)
+      .values({ key: "ops_settings", value: JSON.stringify(s), type: "json" })
+      .onDuplicateKeyUpdate({ set: { value: JSON.stringify(s) } });
+  } else if (process.env.DATABASE_URL?.trim()) {
+    // Never write settings to memory when a DB is configured: the write
+    // would vanish on restart while the UI claimed it saved.
+    throw new Error("Settings cannot be saved: database is unreachable. Nothing was changed.");
   } else mem.settings = s;
   return input.storeSettings ? withStoreAliases(s, input.storeSettings) : s;
 }
