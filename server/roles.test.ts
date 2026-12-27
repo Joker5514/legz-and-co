@@ -38,8 +38,11 @@ describe("server-side enforcement", () => {
   it("owner is forbidden from developer-only procedures", async () => {
     const owner = appRouter.createCaller(ctx("management_admin"));
     await expect(owner.ops.commandCenter()).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(owner.payment.heldEvents()).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(owner.payment.replayHeldEvents()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // Audit High 5: held-event view/replay is owner-accessible (idempotent),
+    // so it must not be FORBIDDEN for Heather (it may still refuse while paused).
+    await expect(owner.payment.heldEvents()).resolves.toBeInstanceOf(Array);
+    const replayErr: any = await owner.payment.replayHeldEvents({ confirm: true }).catch((e) => e);
+    expect(replayErr?.code).not.toBe("FORBIDDEN");
     await expect(owner.squareConnect.disconnect()).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(owner.owner.products.delete({ id: 1 })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });

@@ -29,7 +29,7 @@ const failures = new FailureTracker();
 import { getProducts, getOrCreateCustomer } from "../db";
 import { resolvePaymentMode } from "../pricing";
 import { connectionStatus } from "../connections";
-import { isPaymentsPaused, replayHeldSquareEvents } from "../payments";
+import { deactivateOutstandingPaymentLinks, isPaymentsPaused, replayHeldSquareEvents } from "../payments";
 
 // Rate limits for public AI (in-memory, per process; move to DB/Redis when
 // running more than one instance - see PR notes, M1).
@@ -258,13 +258,19 @@ export const opsRouter = router({
       const current = await getSettings();
       const next: OpsSettings = { ...current, ...input, modes: { ...current.modes, ...(input.modes ?? {}) } };
       const saved = await saveSettings(next);
+      // Audit High 3: engaging the kill switch deactivates outstanding
+      // payment links so old Square URLs cannot keep taking money.
+      let paymentLinks = null;
+      if (input.paymentsKillSwitch === true && !current.paymentsKillSwitch) {
+        paymentLinks = await deactivateOutstandingPaymentLinks({ reason: "store_paused" }).catch(() => null);
+      }
       // C1: lifting the payments kill switch replays the Square events held meanwhile.
       let replay: { replayed: number; failed: number; outcomes: Record<string, number> } | { error: string } | null = null;
       if (current.paymentsKillSwitch && input.paymentsKillSwitch === false && !paymentsKillSwitchEnv()) {
         try { replay = await replayHeldSquareEvents(); }
         catch (err) { replay = { error: String((err as Error)?.message ?? err) }; }
       }
-      return { ...saved, replay };
+      return { ...saved, replay, paymentLinks };
     }),
 
   inboxApprove: adminProcedure

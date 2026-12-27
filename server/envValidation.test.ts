@@ -50,6 +50,17 @@ describe("validateProductionEnv", () => {
     })).toEqual([]);
   });
 
+  it("requires SQUARE_MERCHANT_ID for production Square payments", () => {
+    const problems = validateProductionEnv({
+      ...completeProd, PAYMENT_MODE: "square", SQUARE_ENVIRONMENT: "production",
+    });
+    expect(problems.join(" ")).toContain("SQUARE_MERCHANT_ID");
+    expect(validateProductionEnv({
+      ...completeProd, PAYMENT_MODE: "square", SQUARE_ENVIRONMENT: "production",
+      SQUARE_MERCHANT_ID: "merchant1",
+    }).join(" ")).not.toContain("SQUARE_MERCHANT_ID is required");
+  });
+
   it("Square connect is all-or-nothing with a real 32-byte key", () => {
     const partial = validateProductionEnv({
       ...completeProd, SQUARE_OAUTH_CLIENT_ID: "sq0idp-x",

@@ -10,7 +10,8 @@ import { addReceipt } from "../opsStore";
 import { PAYMENTS_PAUSED_MESSAGE } from "../phase4";
 import { createSquarePaymentLink } from "../square";
 import { canStartCheckout, payablePaymentStatusPredicate, pendingStatusPredicate } from "../orderState";
-import { deactivateSquarePaymentLinkForOrder, isPaymentsPaused, requestRefund, replayHeldSquareEvents, listHeldSquareEvents, resolveCheckoutLinkConflict, isDemoCheckoutNoOpSuccess, isKnownOrderPaymentLink, checkoutRestartMustAbort } from "../payments";
+import { createHash } from "crypto";
+import { deactivateSquarePaymentLinkForOrder, expireStalePaymentLinks, isPaymentsPaused, requestRefund, replayHeldSquareEvents, listHeldSquareEvents, resolveCheckoutLinkConflict, isDemoCheckoutNoOpSuccess, isKnownOrderPaymentLink, checkoutRestartMustAbort } from "../payments";
 
 /**
  * Square checkout (replaces Stripe). The old Stripe procedures
@@ -45,6 +46,9 @@ export const paymentRouter = router({
         throw new TRPCError({ code: "BAD_REQUEST", message: allowed.reason ?? "Checkout not available" });
       }
 
+      // Audit High 3: app-side link expiry sweep (Square links never expire
+      // natively), even while paused/demo. Bounded; failures receipted downstream.
+      await expireStalePaymentLinks({ db, limit: 50 }).catch(() => null);
       // H9: fail closed - unreadable settings count as paused.
       const paused = await isPaymentsPaused();
       const mode = resolvePaymentMode(process.env, paused);
@@ -120,6 +124,11 @@ export const paymentRouter = router({
 
       const previousPaymentLinkId = order.squarePaymentLinkId;
       const link = await createSquarePaymentLink({
+        // A prior link may have been deactivated (pause/archive/expiry);
+        // rotate the idempotency key so Square cannot return the dead link.
+        idempotencySuffix: previousPaymentLinkId
+          ? createHash("sha256").update(previousPaymentLinkId).digest("hex").slice(0, 12)
+          : undefined,
         orderId: order.id,
         lineItems: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitCents: l.unitCents })),
         shippingCents: totals.fulfillmentCents,
@@ -272,11 +281,18 @@ export const paymentRouter = router({
         { id: order.id, squarePaymentLinkId: targetLinkId }, "owner_retry", { db });
     }),
 
-  /** C1: Square events stored while the payments kill switch was ON, plus dead-letters. */
-  heldEvents: developerProcedure.query(async () => listHeldSquareEvents(200)),
+  /** Audit High 3: deactivate payment links past their TTL (owner or developer). */
+  expireStalePaymentLinks: adminProcedure
+    .input(z.object({ confirm: z.literal(true) }))
+    .mutation(async () => expireStalePaymentLinks()),
 
-  /** C1: replay held events through the same idempotent handler (switch must be OFF). */
-  replayHeldEvents: developerProcedure
+  /** C1: Square events stored while payments were paused, plus dead-letters.
+   * Owner-visible (audit High 5): Heather must not need Randy to see/replay. */
+  heldEvents: adminProcedure.query(async () => listHeldSquareEvents(200)),
+
+  /** C1: replay held events through the same idempotent handler (payments
+   * must be unpaused). Owner or Developer; idempotent per event id. */
+  replayHeldEvents: adminProcedure
     .input(z.object({ confirm: z.literal(true) }))
     .mutation(async () => replayHeldSquareEvents()),
 });
