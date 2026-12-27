@@ -29,6 +29,7 @@ const renderFooter = () =>
 const EXPECTED: Record<string, string> = {
   "About / Meet Owner": "/about",
   Shop: "/shop",
+  "New Releases": "/new-releases",
   "Custom Shirts": "/custom-shirts",
   "Design Studio": "/design-studio",
   Blog: "/blog",

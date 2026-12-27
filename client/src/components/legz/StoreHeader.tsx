@@ -19,6 +19,7 @@ export function StoreHeader({ secure, cartCount }: { secure?: boolean; cartCount
         ) : (
           <nav className="flex shrink-0 items-center gap-1 sm:gap-2" aria-label="Store">
             <Link href="/shop" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11 hidden sm:inline-flex">Shop</Link>
+            <Link href="/new-releases" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11 hidden lg:inline-flex">New Releases</Link>
             <Link href="/track" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11 px-3 sm:px-4" aria-label="Track order"><span className="sm:hidden">Track</span><span className="hidden sm:inline">Track order</span></Link>
             <Link href="/support" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11 hidden min-[480px]:inline-flex">Support</Link>
             <Link href="/reviews" className="legz-btn legz-btn--ghost legz-btn--sm min-h-11 hidden md:inline-flex">Reviews</Link>

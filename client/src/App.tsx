@@ -53,6 +53,7 @@ const BlogPostPage = lazy(() => import("./pages/Blog").then((m) => ({ default: m
 const Reviews = lazy(() => import("./pages/Reviews"));
 const About = lazy(() => import("./pages/About"));
 const Shop = lazy(() => import("./pages/Shop"));
+const NewReleases = lazy(() => import("./pages/NewReleases"));
 const Sourcing = lazy(() => import("./pages/Sourcing"));
 const OwnerHome = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerHome })));
 const OwnerProducts = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerProducts })));
@@ -81,6 +82,7 @@ function Router() {
         {/* Core storefront */}
         <Route path={"/"} component={Home} />
         <Route path={"/shop"} component={Shop} />
+        <Route path={"/new-releases"} component={NewReleases} />
         <Route path={"/sourcing"} component={Sourcing} />
         <Route path={"/products"} component={Products} />
         <Route path={"/products/:productId"} component={ProductDetail} />

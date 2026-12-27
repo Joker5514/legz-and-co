@@ -41,6 +41,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Shop made-to-order custom apparel from Legz & Co. — handmade care, personalization checked before printing.",
   },
+  "/new-releases": {
+    title: `New Releases | ${BRAND}`,
+    description:
+      "The newest Legz & Co. drop — 39 made-to-order 2027 tees, grouped in premium collections.",
+  },
   "/products": {
     title: `Shop All Products | ${BRAND}`,
     description:
