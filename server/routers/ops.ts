@@ -110,6 +110,20 @@ export async function handleCustomerMessage(input: {
         sendStatus: "duplicate", mode: "draft" as const, customerReply: WEBSITE_HOLDING_REPLY, duplicate: true };
     }
   }
+  // Per-sender rate limit (audit High): a single sender on any channel
+  // (webhook, email, voice transcript) cannot drive unbounded AI calls,
+  // inbox rows, tickets or outbound sends. Over-limit messages are
+  // recorded once as rate-limited and never reach the AI or a send.
+  const senderKey = input.senderId ?? input.sessionId;
+  if (rateLimited("sender:" + input.channel + ":" + senderKey, positiveIntEnv("AI_SENDER_PER_10MIN", 30))) {
+    const record = await addInbox({ channel: input.channel, externalId: input.externalId,
+      senderId: input.senderId, senderName: input.senderName, body: input.message,
+      direction: "inbound", intent: "other", aiReply: "", status: "rate_limited" });
+    return { intent: "other" as const, reply: "", confidence: 1, escalate: false,
+      source: "kb" as const, ticketId: undefined, inboxId: record.id, gate: "none" as const,
+      sendStatus: "rate_limited", mode: "draft" as const,
+      customerReply: "You're sending messages a little fast — give it a minute and try again, or leave your number and the owner will follow up." };
+  }
   const settings = await getSettings();
   const mode = settings.modes[input.channel] ?? "draft";
   // Phase 4 consent: STOP/unsubscribe honored immediately, before AI.

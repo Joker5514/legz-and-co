@@ -1,3 +1,4 @@
+import { safeError } from "./logRedact";
 import { TRPCError } from "@trpc/server";
 import { eq } from "drizzle-orm";
 import { auditLogs, systemSettings } from "../drizzle/schema";
@@ -30,7 +31,7 @@ export async function getAppearanceSettings(): Promise<AppearanceSettings> {
     if (!row?.value) return DEFAULT_APPEARANCE;
     return parseAppearanceSettings(JSON.parse(row.value));
   } catch (err) {
-    console.error("[appearance] unreadable settings - serving brand default", err);
+    console.error("[appearance] unreadable settings - serving brand default", safeError(err));
     return DEFAULT_APPEARANCE;
   }
 }

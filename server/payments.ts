@@ -15,6 +15,7 @@ import { getSettings, addReceipt, notifyOwner } from "./opsStore";
 import { isStoreLiveForPayments } from "./ownerSimple";
 import { paymentsKillSwitchEnv, type ReceiptInput } from "./phase4";
 import { moneyGateBlocksCheckout } from "./moneyGates";
+import { redactSecrets, safeError } from "./logRedact";
 import {
   payablePaymentStatusPredicate,
   pendingStatusPredicate,
@@ -42,7 +43,7 @@ export async function isPaymentsPaused(): Promise<boolean> {
     const s = await getSettings();
     return !!s.paymentsKillSwitch;
   } catch (err) {
-    console.error("[payments] settings unreadable - treating payments as PAUSED", err);
+    console.error("[payments] settings unreadable - treating payments as PAUSED", safeError(err));
     return true;
   }
 }
@@ -193,20 +194,20 @@ export async function deactivateSquarePaymentLinkForOrder(
             providerId: paymentLinkId, actor: "system", relatedType: "order", relatedId: order.id,
             detail: "Square payment link NOT deleted: Square shows completed payment " + paymentId +
               " (reconciled outcome " + outcome + "); deleting would cancel the paid Square order" })
-            .catch((err) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: String((err as Error)?.message ?? err).slice(0, 300) })));
+            .catch((err) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: redactSecrets(String((err as Error)?.message ?? err)).slice(0, 300) })));
           return { outcome: "skipped", orderId: order.id, paymentLinkId, reconciledPaymentId: paymentId, squarePaid: true };
         }
         await receipt({ kind: "square_payment_link", channel: "square", target: String(order.id), status: "failed",
           providerId: paymentLinkId, actor: "system", relatedType: "order", relatedId: order.id,
           detail: "Square payment link NOT deleted: Square shows a completed payment" +
             (paymentId ? " (" + paymentId + ")" : "") + " that could not be auto-reconciled; owner review required" })
-          .catch((err) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: String((err as Error)?.message ?? err).slice(0, 300) })));
+          .catch((err) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: redactSecrets(String((err as Error)?.message ?? err)).slice(0, 300) })));
         await notify("payments", "Square shows order #" + order.id + " was paid — link not deleted",
           "Order #" + order.id + " is " + reasonLabel + " locally, but Square shows a completed payment" +
           (paymentId ? " (" + paymentId + ")" : "") + " for its checkout. The payment link was NOT deleted " +
           "(deleting would cancel the paid Square order). Review the order and fulfil or refund.",
           "order", order.id)
-          .catch((err) => console.error(JSON.stringify({ event: "square_payment_link_notify_failed", orderId: order.id, paymentLinkId, reason, error: String((err as Error)?.message ?? err).slice(0, 300) })));
+          .catch((err) => console.error(JSON.stringify({ event: "square_payment_link_notify_failed", orderId: order.id, paymentLinkId, reason, error: redactSecrets(String((err as Error)?.message ?? err)).slice(0, 300) })));
         return { outcome: "skipped", orderId: order.id, paymentLinkId, reconciledPaymentId: paymentId, squarePaid: true };
       }
       if (squareOrder.state !== "OPEN" && squareOrder.state !== "CANCELED") {
@@ -221,22 +222,22 @@ export async function deactivateSquarePaymentLinkForOrder(
     await receipt({ kind: "square_payment_link", channel: "square", target: String(order.id), status: "sent",
       providerId: paymentLinkId, actor: "system", relatedType: "order", relatedId: order.id,
       detail: "Square payment link deactivated after order " + reasonLabel + (result.alreadyGone ? " (already gone)" : "") })
-      .catch((err) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: String((err as Error)?.message ?? err).slice(0, 300) })));
+      .catch((err) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: redactSecrets(String((err as Error)?.message ?? err)).slice(0, 300) })));
     return { outcome: "deactivated", orderId: order.id, paymentLinkId, alreadyGone: result.alreadyGone };
   } catch (err) {
-    const error = String((err as Error)?.message ?? err).slice(0, 500);
+    const error = redactSecrets(String((err as Error)?.message ?? err)).slice(0, 500);
     console.error(JSON.stringify({ event: "square_payment_link_deactivation_failed", orderId: order.id, paymentLinkId, reason, error }));
     await receipt({ kind: "square_payment_link", channel: "square", target: String(order.id), status: "failed",
       providerId: paymentLinkId, actor: "system", relatedType: "order", relatedId: order.id,
       detail: "Square payment link deactivation FAILED after order " + reasonLabel + ": " + error })
-      .catch((receiptErr) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: String((receiptErr as Error)?.message ?? receiptErr).slice(0, 300) })));
+      .catch((receiptErr) => console.error(JSON.stringify({ event: "square_payment_link_receipt_failed", orderId: order.id, paymentLinkId, reason, error: redactSecrets(String((receiptErr as Error)?.message ?? receiptErr)).slice(0, 300) })));
     await notify("payments", "Square payment link still live for order #" + order.id,
       "Order #" + order.id + " is " + reasonLabel + ", but deactivating its Square payment link (" + paymentLinkId + ") failed: " + error +
       (phase === "reconcile"
         ? ". Square payment state could not be confirmed, so the link was NOT deleted. Do not delete it manually until the payment state is confirmed — retry from the owner tools or reconcile in Square first, because deleting a paid checkout cancels its Square order."
         : ". The link may still be reusable; deactivate it in Square or retry from the owner tools."),
       "order", order.id)
-      .catch((notifyErr) => console.error(JSON.stringify({ event: "square_payment_link_notify_failed", orderId: order.id, paymentLinkId, reason, error: String((notifyErr as Error)?.message ?? notifyErr).slice(0, 300) })));
+      .catch((notifyErr) => console.error(JSON.stringify({ event: "square_payment_link_notify_failed", orderId: order.id, paymentLinkId, reason, error: redactSecrets(String((notifyErr as Error)?.message ?? notifyErr)).slice(0, 300) })));
     return { outcome: "failed", orderId: order.id, paymentLinkId, error };
   }
 }
@@ -357,13 +358,13 @@ export async function runCancellationLinkCleanup(deps: {
     }
   } catch (err) {
     console.error(JSON.stringify({ event: "square_cancellation_fresh_read_failed", orderId: deps.order.id,
-      error: String((err as Error)?.message ?? err).slice(0, 300) }));
+      error: redactSecrets(String((err as Error)?.message ?? err)).slice(0, 300) }));
   }
   try {
     return (await (deps.deactivate ?? deactivateSquarePaymentLinkForOrder)(target, "cancelled", { db: deps.db })).outcome;
   } catch (err) {
     console.error(JSON.stringify({ event: "square_cancellation_deactivation_failed", orderId: deps.order.id,
-      error: String((err as Error)?.message ?? err).slice(0, 300) }));
+      error: redactSecrets(String((err as Error)?.message ?? err)).slice(0, 300) }));
     return "failed";
   }
 }
@@ -442,7 +443,7 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
           }
         } catch (err) {
           console.error(JSON.stringify({ event: "square_duplicate_deactivation_retry_failed", eventId,
-            error: String((err as Error)?.message ?? err).slice(0, 300) }));
+            error: redactSecrets(String((err as Error)?.message ?? err)).slice(0, 300) }));
         }
       }
       return "duplicate";
@@ -578,7 +579,7 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
       await receipt({ kind: "square_webhook", channel: "square", status: "failed", providerId: result.deadLetter.eventId,
         actor: "system", relatedType: details.orderId ? "order" : undefined, relatedId: details.orderId,
         detail: type + " " + result.outcome + " - dead-letter stored for owner reconciliation (not marked processed)" })
-        .catch((err) => console.error(JSON.stringify({ event: "square_dead_letter_receipt_failed", eventId: result.deadLetter!.eventId, error: String((err as Error)?.message ?? err).slice(0, 300) })));
+        .catch((err) => console.error(JSON.stringify({ event: "square_dead_letter_receipt_failed", eventId: result.deadLetter!.eventId, error: redactSecrets(String((err as Error)?.message ?? err)).slice(0, 300) })));
       await notify("payments",
         result.outcome === "amount_mismatch"
           ? "Square payment amount mismatch" + (details.orderId ? " for order #" + details.orderId : "")
@@ -589,7 +590,7 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
           : "Square reported a completed payment (" + (details.squarePaymentId ?? "unknown") + ") for Square order " +
             (details.squareOrderId ?? "unknown") + ", which matches no order here. It was NOT applied. The event is stored as a dead-letter; fix the cause, then replay held events to reconcile.",
         details.orderId ? "order" : "webhook", details.orderId)
-        .catch((err) => console.error(JSON.stringify({ event: "square_dead_letter_notify_failed", eventId: result.deadLetter!.eventId, error: String((err as Error)?.message ?? err).slice(0, 300) })));
+        .catch((err) => console.error(JSON.stringify({ event: "square_dead_letter_notify_failed", eventId: result.deadLetter!.eventId, error: redactSecrets(String((err as Error)?.message ?? err)).slice(0, 300) })));
     }
   }
   if (result.latePaymentRecovered) {
@@ -602,7 +603,7 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
       "order", result.latePaymentRecovered.orderId)
       .catch((err) => console.error(JSON.stringify({ event: "square_late_payment_notify_failed",
         orderId: result.latePaymentRecovered!.orderId,
-        error: String((err as Error)?.message ?? err).slice(0, 300) })));
+        error: redactSecrets(String((err as Error)?.message ?? err)).slice(0, 300) })));
   }
   if (result.ignoredPayment) {
     await notifyIgnoredPayment(result.ignoredPayment.order, result.ignoredPayment.paymentId, deps);
@@ -984,7 +985,7 @@ export async function requestRefund(input: { orderId: number; amountCents?: numb
     // Ambiguous (timeout, network, 5xx): Square may have accepted it. Keep the
     // reservation so the cents stay committed; Square's refund webhook or a
     // retry with the same idempotency key settles it.
-    console.error("[refund] outcome unknown for order " + reserved.orderId + "; reservation kept", err);
+    console.error("[refund] outcome unknown for order " + reserved.orderId + "; reservation kept", safeError(err));
     throw new TRPCError({ code: "BAD_GATEWAY" as any, message: "Square did not confirm the refund. It stays reserved; retry to resend it safely with the same key, or wait for Square's update" });
   }
   const status = mapSquareRefundStatus(result.status);

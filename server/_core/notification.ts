@@ -1,3 +1,4 @@
+import { safeError } from "../logRedact";
 import { TRPCError } from "@trpc/server";
 import { ENV } from "./env";
 
@@ -108,7 +109,7 @@ export async function notifyOwner(
 
     return true;
   } catch (error) {
-    console.warn("[Notification] Error calling notification service:", error);
+    console.warn("[Notification] Error calling notification service:", safeError(error));
     return false;
   }
 }

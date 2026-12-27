@@ -8,6 +8,7 @@
  */
 import { BRAND } from "@shared/brand";
 import { handoffDecision, HANDOFF_REPLY } from "./phase4";
+import { aiBudgetExhausted } from "./rateLimit";
 
 export type Intent =
   | "order_status" | "pricing" | "custom_design" | "shipping" | "returns"
@@ -141,6 +142,9 @@ export async function answerWithAi(
   const env = opts.env ?? process.env;
   const apiKey = env.LLM_API_KEY || env.BUILT_IN_FORGE_API_KEY;
   if (!apiKey) return base;
+  // Global daily budget: inbound webhooks/voice can drive this without
+  // an account, so the KB answer is the ceiling once budget is spent.
+  if (aiBudgetExhausted(1, env)) return base;
   const baseUrl = (env.LLM_BASE_URL || env.BUILT_IN_FORGE_API_URL || "https://forge.manus.im").replace(/\/$/, "");
   const model = env.LLM_MODEL || "gemini-2.5-flash";
   const kb = (opts.kb?.length ? opts.kb : DEFAULT_KB).filter((e) => e.enabled !== false);

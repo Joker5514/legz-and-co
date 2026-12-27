@@ -14,6 +14,8 @@ import { validateProductionEnv } from "../envValidation";
 import { validateSquareConfig } from "../pricing";
 import { registerSeoRoutes } from "../seo";
 import { checkDbHealth, healthzStatus, parsePort } from "../healthz";
+import { isDevelopmentEnv, isProductionLikeEnv } from "../nodeEnv";
+import { safeError } from "../logRedact";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -39,13 +41,20 @@ async function startServer() {
   // demo mode with no SQUARE_* values remains valid and never charges.
   const problems = [
     ...validateSquareConfig(),
-    ...(process.env.NODE_ENV === "production" ? validateProductionEnv() : []),
+    ...(isProductionLikeEnv() ? validateProductionEnv() : []),
   ];
   if (problems.length) {
     throw new Error("Refusing to start: " + problems.join("; "));
   }
   const app = express();
   app.disable("x-powered-by");
+  // Rate limits key on req.ip. Only trust X-Forwarded-For when the
+  // operator declares the proxy hop count; trusting it blindly would
+  // let clients spoof IPs and evade every limit.
+  const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS);
+  if (Number.isInteger(trustProxyHops) && trustProxyHops > 0) {
+    app.set("trust proxy", trustProxyHops);
+  }
   app.use(securityHeaders());
   // Plain-HTTP health probe for the host/load balancer (staging + prod).
   // No auth, no data: liveness plus a best-effort DB ping. 503 when the DB
@@ -84,7 +93,7 @@ async function startServer() {
     })
   );
   // development mode uses Vite, production mode uses static files
-  if (process.env.NODE_ENV === "development") {
+  if (isDevelopmentEnv()) {
     await setupVite(app, server);
   } else {
     serveStatic(app);
@@ -94,7 +103,7 @@ async function startServer() {
   // Dev may shift to a free port; production/staging must bind exactly
   // the assigned port (host router + health check point there) or fail.
   const port =
-    process.env.NODE_ENV === "development"
+    isDevelopmentEnv()
       ? await findAvailablePort(preferredPort)
       : preferredPort;
 
@@ -103,7 +112,7 @@ async function startServer() {
   }
 
   server.on("error", (err) => {
-    console.error(`Failed to listen on port ${port}:`, err);
+    console.error(`Failed to listen on port ${port}:`, safeError(err));
     process.exitCode = 1;
   });
   server.listen(port, () => {
@@ -112,6 +121,6 @@ async function startServer() {
 }
 
 startServer().catch((err) => {
-  console.error(err);
+  console.error(safeError(err));
   process.exitCode = 1;
 });

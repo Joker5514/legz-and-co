@@ -4,6 +4,8 @@ import { TRPCError } from "@trpc/server";
 import { invokeLLM } from "../_core/llm";
 import { generateImage } from "../_core/imageGeneration";
 import { ENV } from "../_core/env";
+import { assertAiBudget } from "../rateLimit";
+import { safeError } from "../logRedact";
 
 // Simple per-user daily cap on AI generation (cost exposure fix).
 // In-memory: resets on restart / per instance. Move to DB/Redis before scale.
@@ -52,6 +54,7 @@ export const designGenerationRouter = router({
     )
     .mutation(async ({ input, ctx }) => {
       checkAiQuota(ctx.user.id);
+      assertAiBudget(1);
       try {
         // Enhance the prompt with design context
         const enhancedPrompt = `Create a custom t-shirt design with the following specifications:
@@ -76,7 +79,7 @@ export const designGenerationRouter = router({
           colorScheme: input.colorScheme || "vibrant",
         };
       } catch (error) {
-        console.error("Design generation error:", error);
+        console.error("Design generation error:", safeError(error));
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to generate design. Please try again.",
@@ -98,6 +101,7 @@ export const designGenerationRouter = router({
     )
     .mutation(async ({ input, ctx }) => {
       checkAiQuota(ctx.user.id, input.count);
+      assertAiBudget(input.count);
       try {
         const variations = [];
 
@@ -137,7 +141,7 @@ export const designGenerationRouter = router({
           count: variations.length,
         };
       } catch (error) {
-        console.error("Design variations generation error:", error);
+        console.error("Design variations generation error:", safeError(error));
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to generate design variations. Please try again.",
@@ -159,6 +163,7 @@ export const designGenerationRouter = router({
     .query(async ({ input, ctx }) => {
       // M2: suggestions call the LLM too, so they count against the daily cap.
       checkAiQuota(ctx.user.id);
+      assertAiBudget(1);
       try {
         // Use LLM to generate design suggestions
         const response = await invokeLLM({
@@ -222,7 +227,7 @@ Please provide 5 creative, unique design suggestions that would appeal to this a
           audience: input.audience || "unisex",
         };
       } catch (error) {
-        console.error("Design suggestions error:", error);
+        console.error("Design suggestions error:", safeError(error));
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to get design suggestions. Please try again.",
@@ -243,6 +248,7 @@ Please provide 5 creative, unique design suggestions that would appeal to this a
     )
     .mutation(async ({ input, ctx }) => {
       checkAiQuota(ctx.user.id);
+      assertAiBudget(1);
       try {
         const refinedPrompt = `Refine this t-shirt design:
 - Original Design: ${input.originalPrompt}
@@ -270,7 +276,7 @@ Please provide 5 creative, unique design suggestions that would appeal to this a
           modifications: input.modifications,
         };
       } catch (error) {
-        console.error("Design refinement error:", error);
+        console.error("Design refinement error:", safeError(error));
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to refine design. Please try again.",

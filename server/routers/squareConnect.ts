@@ -21,6 +21,23 @@ import {
   selectSquareLocation,
 } from "../squareConnect";
 
+export async function assertReconnectAllowed(
+  role: string,
+  confirmReconnect: boolean,
+  statusFn: typeof getSquareConnectionStatus = getSquareConnectionStatus,
+): Promise<void> {
+  const status = await statusFn();
+  if (!status.connected) return;
+  if (role !== "super_admin" || !confirmReconnect) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message:
+        "Square is already connected. Reconnecting replaces the connected merchant, " +
+        "so only the Developer login can do it, with explicit confirmation.",
+    });
+  }
+}
+
 async function guard<T>(fn: () => Promise<T>): Promise<T> {
   try { return await fn(); }
   catch (err: any) {
@@ -33,11 +50,21 @@ export const squareConnectRouter = router({
   /** Plain status for the Connect Square screen. Never includes tokens. */
   status: adminProcedure.query(async () => getSquareConnectionStatus()),
 
-  /** Start OAuth: returns the Square sign-in URL Heather taps. */
-  authorizeUrl: adminProcedure.mutation(async ({ ctx }) => guard(async () => {
-    const state = await createSquareOAuthState(ctx.user.id);
-    return { authorizeUrl: buildSquareAuthorizeUrl({ state }), expiresInMinutes: 10 };
-  })),
+  /**
+   * Start OAuth: returns the Square sign-in URL Heather taps.
+   * Reconnect gate (audit High): while a merchant is already connected,
+   * starting OAuth again replaces that merchant and its tokens — the
+   * same power as disconnect, which is Developer-only. So a reconnect
+   * requires the Developer login plus explicit confirmation; the first
+   * connect stays Owner-friendly.
+   */
+  authorizeUrl: adminProcedure
+    .input(z.object({ confirmReconnect: z.boolean().optional() }).optional())
+    .mutation(async ({ ctx, input }) => guard(async () => {
+      await assertReconnectAllowed(ctx.user.role, input?.confirmReconnect === true);
+      const state = await createSquareOAuthState(ctx.user.id);
+      return { authorizeUrl: buildSquareAuthorizeUrl({ state }), expiresInMinutes: 10 };
+    })),
 
   /**
    * Finish OAuth. Grok's callback page forwards Square's code+state here
@@ -47,8 +74,12 @@ export const squareConnectRouter = router({
     .input(z.object({
       code: z.string().trim().min(1).max(2000),
       state: z.string().trim().min(32).max(500),
+      confirmReconnect: z.boolean().optional(),
     }))
     .mutation(async ({ input, ctx }) => guard(async () => {
+      // Re-check at completion: a connection may have appeared (or the
+      // state may predate the gate) since authorizeUrl ran.
+      await assertReconnectAllowed(ctx.user.role, input.confirmReconnect === true);
       const ok = await consumeSquareOAuthState(input.state, ctx.user.id);
       if (!ok) throw new Error("Square sign-in expired or was already used; tap Connect Square again");
       const tokens = await exchangeSquareOAuthCode({ code: input.code });
