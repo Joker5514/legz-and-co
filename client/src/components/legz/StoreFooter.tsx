@@ -24,6 +24,7 @@ export const FOOTER_LINK_GROUPS: ReadonlyArray<{
     heading: "Shop",
     links: [
       { label: "Shop", href: "/shop" },
+      { label: "New Releases", href: "/new-releases" },
       { label: "Custom Shirts", href: "/custom-shirts" },
       { label: "Design Studio", href: "/design-studio" },
     ],

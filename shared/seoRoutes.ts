@@ -14,6 +14,7 @@
 export const PUBLIC_STATIC_PATHS = [
   "/",
   "/shop",
+  "/new-releases",
   "/products",
   "/sourcing",
   "/custom-shirts",
