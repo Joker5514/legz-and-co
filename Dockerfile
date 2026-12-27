@@ -5,7 +5,7 @@
 # automatically — set VITE_APP_ID / VITE_OAUTH_PORTAL_URL / VITE_FRONTEND_URL
 # (and REQUIRE_VITE_ENV=1) as service variables BEFORE the first build, and
 # rebuild (not just restart) after changing them.
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 RUN corepack enable
 WORKDIR /app
 # patches/ must be present before install: package.json declares
@@ -30,7 +30,7 @@ ENV VITE_APP_ID=$VITE_APP_ID VITE_OAUTH_PORTAL_URL=$VITE_OAUTH_PORTAL_URL \
     VITE_ANALYTICS_WEBSITE_ID=$VITE_ANALYTICS_WEBSITE_ID
 RUN pnpm build && pnpm prune --prod
 
-FROM node:22-alpine
+FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/dist ./dist
