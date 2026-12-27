@@ -61,13 +61,13 @@ describe("server secrets (M10)", () => {
 
 describe("login URL (H7)", () => {
   it("returns null instead of throwing when OAuth env is missing", () => {
-    expect(() => buildLoginUrl(undefined, undefined, "https://app.test")).not.toThrow();
-    expect(buildLoginUrl(undefined, "app", "https://app.test")).toBeNull();
-    expect(buildLoginUrl("", "app", "https://app.test")).toBeNull();
-    expect(buildLoginUrl("not a url", "app", "https://app.test")).toBeNull();
+    expect(() => buildLoginUrl(undefined, undefined, "https://app.test", "state")).not.toThrow();
+    expect(buildLoginUrl(undefined, "app", "https://app.test", "state")).toBeNull();
+    expect(buildLoginUrl("", "app", "https://app.test", "state")).toBeNull();
+    expect(buildLoginUrl("not a url", "app", "https://app.test", "state")).toBeNull();
   });
   it("builds the portal URL when configured", () => {
-    const u = new URL(buildLoginUrl("https://portal.test/", "app-1", "https://app.test")!);
+    const u = new URL(buildLoginUrl("https://portal.test/", "app-1", "https://app.test", "nonce-123")!);
     expect(u.origin + u.pathname).toBe("https://portal.test/app-auth");
     expect(u.searchParams.get("redirectUri")).toBe("https://app.test/api/oauth/callback");
     expect(u.searchParams.get("appId")).toBe("app-1");

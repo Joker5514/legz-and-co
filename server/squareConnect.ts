@@ -13,6 +13,8 @@ import {
 } from "../drizzle/schema";
 import { getDb } from "./db";
 import { squareBaseUrl, SQUARE_VERSION } from "./square";
+import { setMoneyGatePause, squareIdentityProblems } from "./moneyGates";
+import { deactivateOutstandingPaymentLinks } from "./payments";
 
 export const SQUARE_OAUTH_SCOPES = ["MERCHANT_PROFILE_READ", "ITEMS_READ"] as const;
 export const SQUARE_OAUTH_ENV = [
@@ -346,7 +348,7 @@ export function mapSquareCatalog(objects: any[]): SquareProductDraft[] {
   return drafts.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export type ImportAction = "create" | "update" | "unchanged" | "conflict";
+export type ImportAction = "create" | "update" | "unchanged" | "conflict" | "archive";
 export interface ImportPreviewItem {
   action: ImportAction;
   reason: string;
@@ -376,7 +378,7 @@ export function previewSquareImport(drafts: SquareProductDraft[], local: LocalPr
   const bySquareId = new Map(local.filter((p) => p.squareItemId).map((p) => [p.squareItemId!, p]));
   const bySku = new Map(local.filter((p) => p.sku).map((p) => [p.sku!.toLowerCase(), p]));
   const byName = new Map(local.map((p) => [p.name.trim().toLowerCase(), p]));
-  return drafts.map((draft) => {
+  const items: ImportPreviewItem[] = drafts.map((draft): ImportPreviewItem => {
     const linked = bySquareId.get(draft.squareItemId);
     if (linked) {
       const changes = changedFields(linked, draft);
@@ -393,9 +395,33 @@ export function previewSquareImport(drafts: SquareProductDraft[], local: LocalPr
     }
     return { action: "create", reason: "New product from Square", localProductId: null, draft, changes: ["new product"] };
   });
+  // Audit High 4: a Square-linked product missing from Square (deleted, or
+  // no longer priced) must not stay purchasable forever. It becomes an
+  // explicit archive candidate; nothing archives without owner approval.
+  const draftIds = new Set(drafts.map((d) => d.squareItemId));
+  for (const p of local) {
+    if (!p.squareItemId || draftIds.has(p.squareItemId) || p.status === "archived") continue;
+    const draft: SquareProductDraft = {
+      squareItemId: p.squareItemId, name: p.name, description: p.description,
+      category: p.category, basePriceCents: p.basePriceCents, sku: p.sku,
+      imageUrl: p.imageUrl,
+      variants: p.variants.filter((v) => v.squareVariationId).map((v) => ({
+        squareVariationId: v.squareVariationId!, name: v.name, color: v.color,
+        size: v.size, sku: v.sku, priceCents: p.basePriceCents + v.priceModifierCents,
+        priceModifierCents: v.priceModifierCents,
+      })),
+      importHash: p.squareImportHash ?? "",
+    };
+    items.push({
+      action: "archive",
+      reason: "No longer in Square (deleted there); archive it here so it cannot be bought",
+      localProductId: p.id, draft, changes: ["deleted in Square"],
+    });
+  }
+  return items;
 }
 
-export type ImportApplyOutcome = "create" | "update" | "unchanged" | "skipped" | "conflict";
+export type ImportApplyOutcome = "create" | "update" | "unchanged" | "skipped" | "conflict" | "archive";
 export function planSquareImportApply(
   items: ImportPreviewItem[],
   approvedSquareItemIds: string[],
@@ -406,6 +432,7 @@ export function planSquareImportApply(
   return items.map((item) => {
     if (!approved.has(item.draft.squareItemId)) return { item, outcome: "skipped", reason: "Not approved" };
     if (item.action === "unchanged") return { item, outcome: "unchanged", reason: item.reason };
+    if (item.action === "archive") return { item, outcome: "archive", reason: item.reason };
     if (item.action === "conflict" && !force.has(item.draft.squareItemId)) {
       return { item, outcome: "conflict", reason: item.reason };
     }
@@ -512,6 +539,19 @@ export async function saveSquareConnection(tokens: SquareTokenSet, userId: numbe
       userId, action: "SQUARE_CONNECT", entityType: "square_connection",
       changes: { merchantId: tokens.merchantId, scopes: tokens.scopes },
     });
+    // Audit High 2: reconnecting clears the disconnect pause only when the
+    // merchant (and any retained location) matches the charging env
+    // credentials; location is checked again at select/publish.
+    const mismatch = squareIdentityProblems({
+      env: { ...env, NODE_ENV: "development" },
+      connection: { merchantId: tokens.merchantId, locationId: existing?.locationId ?? null },
+      oauthConfigured: true,
+    });
+    if (!mismatch.length) {
+      await setMoneyGatePause(tx, { paused: false, reason: null, at: new Date().toISOString() });
+    } else {
+      await setMoneyGatePause(tx, { paused: true, reason: "square_merchant_mismatch", at: new Date().toISOString() });
+    }
   });
   return getSquareConnectionStatus(env);
 }
@@ -581,6 +621,14 @@ export async function selectSquareLocation(locationId: string, userId: number, e
       userId, action: "SQUARE_SELECT_LOCATION", entityType: "square_connection", entityId: row.id,
       changes: { locationId: location.id, locationName: location.name },
     });
+    const mismatch = squareIdentityProblems({
+      env: { ...env, NODE_ENV: "development" },
+      connection: { merchantId: row.merchantId, locationId: location.id },
+      oauthConfigured: true,
+    });
+    await setMoneyGatePause(tx, mismatch.length
+      ? { paused: true, reason: "square_location_mismatch", at: new Date().toISOString() }
+      : { paused: false, reason: null, at: new Date().toISOString() });
   });
   return getSquareConnectionStatus(env);
 }
@@ -589,6 +637,8 @@ export async function disconnectSquare(userId: number, env: NodeJS.ProcessEnv = 
   const db = await requireDb();
   const row = await getActiveSquareConnection();
   if (row) {
+    // Audit Highs 2-3: disconnect pauses env checkout (the env token would
+    // otherwise keep charging) and outstanding links are deactivated below.
     await db.transaction(async (tx: any) => {
       await tx.update(squareConnections).set({
         status: "disconnected", encryptedAccessToken: null, encryptedRefreshToken: null,
@@ -598,7 +648,11 @@ export async function disconnectSquare(userId: number, env: NodeJS.ProcessEnv = 
         userId, action: "SQUARE_DISCONNECT", entityType: "square_connection", entityId: row.id,
         changes: { merchantId: row.merchantId },
       });
+      await setMoneyGatePause(tx, {
+        paused: true, reason: "square_disconnected", at: new Date().toISOString(),
+      });
     });
+    await deactivateOutstandingPaymentLinks({ reason: "store_paused", env }).catch(() => null);
   }
   return getSquareConnectionStatus(env);
 }
@@ -641,6 +695,7 @@ export async function previewSquareCatalogImport(env: NodeJS.ProcessEnv = proces
       update: items.filter((i) => i.action === "update").length,
       unchanged: items.filter((i) => i.action === "unchanged").length,
       conflict: items.filter((i) => i.action === "conflict").length,
+      archive: items.filter((i) => i.action === "archive").length,
     },
   };
 }
@@ -659,7 +714,8 @@ export async function applySquareCatalogImport(opts: {
   const preview = await previewSquareCatalogImport(env, opts.fetchFn);
   const db = await requireDb();
   const connection = await getActiveSquareConnection();
-  const result = { created: 0, updated: 0, unchanged: 0, skipped: 0, conflicts: 0, items: [] as any[] };
+  const result = { created: 0, updated: 0, unchanged: 0, skipped: 0, conflicts: 0, archived: 0, items: [] as any[] };
+  const linkSweepProductIds: number[] = [];
 
   await db.transaction(async (tx: any) => {
     const decisions = planSquareImportApply(preview.items, Array.from(approved), Array.from(force));
@@ -680,6 +736,18 @@ export async function applySquareCatalogImport(opts: {
         result.items.push({ squareItemId: draft.squareItemId, name: draft.name, outcome, reason, localProductId: item.localProductId });
         continue;
       }
+      if (outcome === "archive" && item.localProductId) {
+        // Deleted in Square + owner approved: archive product and options
+        // so neither stays purchasable; links swept after commit.
+        await tx.update(products).set({ status: "archived", updatedAt: new Date() })
+          .where(eq(products.id, item.localProductId));
+        await tx.update(productVariants).set({ status: "archived", updatedAt: new Date() })
+          .where(eq(productVariants.productId, item.localProductId));
+        result.archived++;
+        linkSweepProductIds.push(item.localProductId);
+        result.items.push({ squareItemId: draft.squareItemId, name: draft.name, outcome: "archived", localProductId: item.localProductId });
+        continue;
+      }
       // SKU collisions with a different local row cannot be forced past the
       // unique constraint; skip as a conflict instead of failing the run.
       const skuConflict = await findSkuConflict(tx, draft, item.localProductId);
@@ -696,10 +764,14 @@ export async function applySquareCatalogImport(opts: {
       };
       let productId = item.localProductId;
       if (productId) {
-        await tx.update(products).set(productValues).where(eq(products.id, productId));
+        // Audit High 4: an import update lands as draft (inactive), never
+        // straight onto the live store past the publish snapshot. The
+        // owner reviews and republishes to make it sellable again.
+        await tx.update(products).set({ ...productValues, status: "inactive" }).where(eq(products.id, productId));
         result.updated++;
+        linkSweepProductIds.push(productId);
       } else {
-        const inserted: any = await tx.insert(products).values({ ...productValues, status: "active" });
+        const inserted: any = await tx.insert(products).values({ ...productValues, status: "inactive" });
         productId = Number(inserted?.[0]?.insertId ?? inserted?.insertId);
         if (!productId) throw new Error("Imported product did not return an id");
         result.created++;
@@ -717,6 +789,16 @@ export async function applySquareCatalogImport(opts: {
         if (existing) await tx.update(productVariants).set(variantValues).where(eq(productVariants.id, existing.id));
         else await tx.insert(productVariants).values(variantValues);
       }
+      // Options deleted from this Square item archive here too.
+      const keptVariationIds = new Set(draft.variants.map((v) => v.squareVariationId));
+      const localVariants = await tx.select().from(productVariants)
+        .where(eq(productVariants.productId, productId));
+      for (const lv of localVariants) {
+        if (lv.squareVariationId && !keptVariationIds.has(lv.squareVariationId) && lv.status !== "archived") {
+          await tx.update(productVariants).set({ status: "archived", updatedAt: new Date() })
+            .where(eq(productVariants.id, lv.id));
+        }
+      }
       result.items.push({
         squareItemId: draft.squareItemId, name: draft.name,
         outcome: item.localProductId ? "updated" : "created", localProductId: productId,
@@ -731,10 +813,14 @@ export async function applySquareCatalogImport(opts: {
       userId: opts.actorUserId, action: "SQUARE_CATALOG_IMPORT", entityType: "square_import",
       changes: {
         created: result.created, updated: result.updated, unchanged: result.unchanged,
-        skipped: result.skipped, conflicts: result.conflicts,
+        skipped: result.skipped, conflicts: result.conflicts, archived: result.archived,
       },
     });
   });
+  // Archived/repriced-by-import products must not keep selling via old links.
+  for (const productId of Array.from(new Set(linkSweepProductIds))) {
+    await deactivateOutstandingPaymentLinks({ reason: "product_archived", productId, env }).catch(() => null);
+  }
   return result;
 }
 

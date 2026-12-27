@@ -28,8 +28,8 @@ boot with blanks exactly as before. Startup errors name keys, never values.
 
 | Feature | Keys |
 |---|---|
-| Square payments (`PAYMENT_MODE=square`, enforced in every env by `validateSquareConfig`) | `SQUARE_ACCESS_TOKEN`, `SQUARE_LOCATION_ID`, `SQUARE_WEBHOOK_SIGNATURE_KEY`, `SQUARE_WEBHOOK_NOTIFICATION_URL` (exact https webhook URL), `SQUARE_ENVIRONMENT` (`sandbox`/`production`) |
-| Square connect/import (owner signs in to Square) | `SQUARE_OAUTH_CLIENT_ID`, `SQUARE_OAUTH_CLIENT_SECRET`, `SQUARE_OAUTH_REDIRECT_URI` (https), `SQUARE_TOKEN_ENCRYPTION_KEY` (32-byte base64/hex, keep stable) |
+| Square payments (`PAYMENT_MODE=square`, enforced in every env by `validateSquareConfig`) | `SQUARE_ACCESS_TOKEN`, `SQUARE_LOCATION_ID`, `SQUARE_WEBHOOK_SIGNATURE_KEY`, `SQUARE_WEBHOOK_NOTIFICATION_URL` (exact https webhook URL), `SQUARE_ENVIRONMENT` (`sandbox`/`production`), `SQUARE_MERCHANT_ID` (required when `SQUARE_ENVIRONMENT=production`; must match the OAuth-connected merchant or publish/checkout pause) |
+| Square connect/import (owner signs in to Square) | `SQUARE_OAUTH_CLIENT_ID`, `SQUARE_OAUTH_CLIENT_SECRET`, `SQUARE_OAUTH_REDIRECT_URI` (https, path must be `/owner/switch` — that page completes the connect), `SQUARE_TOKEN_ENCRYPTION_KEY` (32-byte base64/hex, keep stable) |
 | Manus Forge (LLM/image/storage) | `BUILT_IN_FORGE_API_URL`, `BUILT_IN_FORGE_API_KEY` |
 | LLM (OpenAI-compatible; falls back to Forge, then KB) | `LLM_API_KEY` (+ optional `LLM_BASE_URL`, `LLM_MODEL`) |
 | Meta / Instagram | `META_PAGE_ID` + `META_PAGE_ACCESS_TOKEN`; `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `INSTAGRAM_ACCOUNT_ID` for webhooks/IG |
@@ -45,9 +45,9 @@ boot with blanks exactly as before. Startup errors name keys, never values.
 
 `PORT` (3000), `APP_ORIGINS` (extra CSRF origins), `PAYMENTS_KILL_SWITCH`
 (owner emergency stop), `SQUARE_REDIRECT_URL` (defaults to frontend URL),
-`AI_DAILY_LIMIT_PER_USER` (20), `AI_CHAT_IP_LIMIT` (60),
+`SQUARE_PAYMENT_LINK_TTL_HOURS` (72; unpaid Square links are deactivated after this), `AI_DAILY_LIMIT_PER_USER` (20), `AI_CHAT_IP_LIMIT` (60),
 `AI_CHAT_DAILY_CAP` (2000), `META_GRAPH_VERSION` (v21.0),
-`TIKTOK_PRIVACY_LEVEL` (SELF_ONLY), `REQUIRE_VITE_ENV` (build-time guard),
+`TIKTOK_PRIVACY_LEVEL` (SELF_ONLY), `REQUIRE_VITE_ENV` (build-time guard; Dockerfile defaults it to `1` — on Railway set `1`, never blank),
 `ENABLE_MOCK_DEMO_ROUTES` (dev only; refused in production).
 
 ## Local/staging tooling only (never on the production host)

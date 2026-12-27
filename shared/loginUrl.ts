@@ -6,9 +6,13 @@
 export function buildLoginUrl(
   oauthPortalUrl: string | undefined | null,
   appId: string | undefined | null,
-  origin: string
+  origin: string,
+  state: string | undefined | null
 ): string | null {
-  if (!oauthPortalUrl || !appId) return null;
+  // State must be the server-minted, browser-bound nonce (see
+  // server/_core/oauthState.ts). Never fabricate one client-side:
+  // a predictable state is a login-CSRF hole.
+  if (!oauthPortalUrl || !appId || !state) return null;
   let url: URL;
   try {
     url = new URL(oauthPortalUrl.replace(/\/$/, "") + "/app-auth");
@@ -19,7 +23,7 @@ export function buildLoginUrl(
   const redirectUri = origin + "/api/oauth/callback";
   url.searchParams.set("appId", appId);
   url.searchParams.set("redirectUri", redirectUri);
-  url.searchParams.set("state", btoa(redirectUri));
+  url.searchParams.set("state", state);
   url.searchParams.set("type", "signIn");
   return url.toString();
 }

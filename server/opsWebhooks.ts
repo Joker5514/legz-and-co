@@ -14,6 +14,14 @@ import { answerWithAi } from "./customerService";
 import { getKb } from "./opsStore";
 import { twimlGreeting, twimlAnswer, twimlVoicemailDone, isBusinessHours } from "./voice";
 import { getProducts } from "./db";
+import { rateLimited as ipRateLimited, positiveIntEnv } from "./rateLimit";
+import { safeError } from "./logRedact";
+
+/** Per-IP webhook ceiling (audit High): signature checks and AI work
+ *  are not free; a flood gets 429 before either runs. */
+function webhookRateLimited(req: any): boolean {
+  return ipRateLimited("webhook:" + (req.ip ?? req.socket?.remoteAddress ?? "unknown"), positiveIntEnv("WEBHOOK_PER_MINUTE", 300));
+}
 
 function publicBase(req: any): string {
   return process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get("host")}`;
@@ -28,6 +36,7 @@ export function registerOpsWebhooks(app: Express) {
     return res.status(403).send("Forbidden");
   });
   app.post("/api/webhooks/meta", express.raw({ type: "*/*", limit: "2mb" }), async (req, res) => {
+    if (webhookRateLimited(req)) return res.status(429).json({ error: "Too many requests" });
     const secret = process.env.META_APP_SECRET;
     if (!secret) return res.status(503).json({ error: "Meta webhook not configured" });
     if (!verifyMetaSignature(req.body as Buffer, req.get("x-hub-signature-256"), secret))
@@ -45,7 +54,7 @@ export function registerOpsWebhooks(app: Express) {
         });
       }
     } catch (e) {
-      console.error("[meta webhook]", e);
+      console.error("[meta webhook]", safeError(e));
       return res.status(500).json({ error: "Processing failed" });
     }
     return res.status(200).json({ received: true });
@@ -53,6 +62,7 @@ export function registerOpsWebhooks(app: Express) {
 
   // Twilio SMS / WhatsApp
   const twilioMessage = (channel: "sms" | "whatsapp") => async (req: any, res: any) => {
+    if (webhookRateLimited(req)) return res.status(429).send("Too many requests");
     const token = process.env.TWILIO_AUTH_TOKEN;
     if (!token) return res.status(503).send("Twilio not configured");
     const url = `${publicBase(req)}/api/webhooks/twilio/${channel}`;
@@ -67,7 +77,7 @@ export function registerOpsWebhooks(app: Express) {
       });
     } catch (e) {
       // M3: never leave Twilio hanging; 500 lets it retry.
-      console.error("[twilio webhook]", e);
+      console.error("[twilio webhook]", safeError(e));
       return res.status(500).type("text/xml").send(`<?xml version="1.0" encoding="UTF-8"?><Response></Response>`);
     }
     // If AUTO sent via API already, ack empty; if draft/escalated, no TwiML reply.
@@ -79,6 +89,7 @@ export function registerOpsWebhooks(app: Express) {
 
   // Generic email / form intake with shared secret header
   app.post("/api/webhooks/email", express.json({ limit: "1mb" }), async (req, res) => {
+    if (webhookRateLimited(req)) return res.status(429).json({ error: "Too many requests" });
     if (!process.env.INBOUND_WEBHOOK_SECRET) return res.status(503).json({ error: "Inbound webhook not configured" });
     if (!verifySharedSecret(req.get("x-legz-secret"), process.env.INBOUND_WEBHOOK_SECRET))
       return res.status(401).json({ error: "Invalid secret" });
@@ -91,13 +102,14 @@ export function registerOpsWebhooks(app: Express) {
       });
       return res.json({ received: true, intent: r.intent, escalated: r.escalate });
     } catch (e) {
-      console.error("[email webhook]", e);
+      console.error("[email webhook]", safeError(e));
       return res.status(500).json({ error: "Processing failed" });
     }
   });
 
   // ---- Twilio Voice ----
   const voiceGuard = (path: string) => (req: any, res: any, next: any) => {
+    if (webhookRateLimited(req)) return res.status(429).send("Too many requests");
     const token = process.env.TWILIO_AUTH_TOKEN;
     if (!token) return res.status(503).type("text/xml").send(`<?xml version="1.0" encoding="UTF-8"?><Response><Say>Phone service is not configured yet. Please message us on the website.</Say></Response>`);
     const url = `${publicBase(req)}${path}`;

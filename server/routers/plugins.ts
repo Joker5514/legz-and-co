@@ -17,7 +17,9 @@ import {
   buildSaveDesignToCart,
   type DesignPreviewResult,
 } from "@shared/plugins";
-import { getPluginModes, getPluginStatus, publicModuleVisibility, redactPluginStatusForRole, setPluginMode } from "../plugins/registry";
+import { assertPluginUsable, getPluginModes, getPluginStatus, publicModuleVisibility, redactPluginStatusForRole, setPluginMode } from "../plugins/registry";
+import { assertAiRateLimit } from "../rateLimit";
+import type { PluginId, PluginMode } from "@shared/plugins";
 import { createPost, deletePost, getPublicPost, listAdminPosts, listPublicPosts, updatePost } from "../plugins/blog";
 import {
   createAiCallsStub,
@@ -38,6 +40,38 @@ const designRequestSchema = z.object({
   shirtColor: z.string().trim().min(1).max(40),
   placement: z.enum(DESIGN_PLACEMENTS),
 });
+
+/**
+ * Customer design surfaces require the module AUTO (customer-visible)
+ * and provider-configured. DRAFT is admin preview only; OFF must block
+ * saveToCart exactly like generate (audit High: saveToCart bypassed
+ * the module switch entirely).
+ */
+export function assertDesignStudioCustomerUsable(
+  modes: Record<PluginId, PluginMode>,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  assertPluginUsable("design_studio", modes, env);
+  if (modes.design_studio !== "AUTO") {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "Design Studio is not switched on for customers yet.",
+    });
+  }
+}
+
+/** Preview artwork must be a public https URL, never an internal host. */
+export function isSafePreviewUrl(value: string): boolean {
+  let url: URL;
+  try { url = new URL(value); } catch { return false; }
+  if (url.protocol !== "https:") return false;
+  const host = url.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return false;
+  if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host)) return false;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false;
+  if (host === "::1" || host.startsWith("[")) return false;
+  return true;
+}
 
 const designPreviewSchema = z.object({
   imageUrl: z.string().url(),
@@ -174,6 +208,17 @@ export const pluginsRouter = router({
         }),
       )
       .mutation(async ({ ctx, input }) => {
+        assertDesignStudioCustomerUsable(await getPluginModes());
+        assertAiRateLimit("design-save", ctx.user.id, 30);
+        if (!isSafePreviewUrl(input.preview.imageUrl) || !isSafePreviewUrl(input.preview.transparentPngUrl)) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Design preview artwork must be a public https URL.",
+          });
+        }
+        // Server QA: the client's qaStatus claim is ignored; the gate
+        // recomputes pass/fail from exactText vs spelling read-back
+        // inside buildSaveDesignToCart before anything touches the cart.
         let line;
         try {
           line = buildSaveDesignToCart({

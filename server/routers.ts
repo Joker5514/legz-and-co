@@ -1,3 +1,4 @@
+import { safeError } from "./logRedact";
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
@@ -481,7 +482,7 @@ export const appRouter = router({
           relatedType: "order",
           relatedId: created.id,
         }).catch((err) => {
-          console.error("[orders] owner alert failed", err);
+          console.error("[orders] owner alert failed", safeError(err));
           return { status: "failed" as const, detail: "Owner alert could not be sent." };
         });
 

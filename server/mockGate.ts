@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { isProductionLikeEnv } from "./nodeEnv";
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 
@@ -9,7 +10,8 @@ const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
  *
  *   NODE_ENV=development ENABLE_MOCK_DEMO_ROUTES=1
  *
- * The flag is deliberately ignored in production, so copying a demo env
+ * The flag is deliberately ignored outside explicit development/test
+ * (unset/staging/typo NODE_ENV fails closed), so copying a demo env
  * into a live deployment cannot re-enable fabricated behavior. The gated
  * mock routers (marketplace/spinner/referral/design/marketing) were
  * deleted Dec 24, 2026; this gate now guards only the inline
@@ -18,7 +20,7 @@ const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 export function isMockDemoEnabled(
   env: NodeJS.ProcessEnv = process.env
 ): boolean {
-  if (env.NODE_ENV === "production") return false;
+  if (isProductionLikeEnv(env)) return false;
   return TRUE_VALUES.has(
     (env.ENABLE_MOCK_DEMO_ROUTES ?? "").trim().toLowerCase()
   );

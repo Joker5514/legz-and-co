@@ -29,7 +29,7 @@ const failures = new FailureTracker();
 import { getProducts, getOrCreateCustomer } from "../db";
 import { resolvePaymentMode } from "../pricing";
 import { connectionStatus } from "../connections";
-import { isPaymentsPaused, replayHeldSquareEvents } from "../payments";
+import { deactivateOutstandingPaymentLinks, isPaymentsPaused, replayHeldSquareEvents } from "../payments";
 
 // Rate limits for public AI (in-memory, per process; move to DB/Redis when
 // running more than one instance - see PR notes, M1).
@@ -109,6 +109,20 @@ export async function handleCustomerMessage(input: {
         source: "kb" as const, ticketId: prior.ticketId ?? undefined, inboxId: prior.id, gate: "none" as const,
         sendStatus: "duplicate", mode: "draft" as const, customerReply: WEBSITE_HOLDING_REPLY, duplicate: true };
     }
+  }
+  // Per-sender rate limit (audit High): a single sender on any channel
+  // (webhook, email, voice transcript) cannot drive unbounded AI calls,
+  // inbox rows, tickets or outbound sends. Over-limit messages are
+  // recorded once as rate-limited and never reach the AI or a send.
+  const senderKey = input.senderId ?? input.sessionId;
+  if (rateLimited("sender:" + input.channel + ":" + senderKey, positiveIntEnv("AI_SENDER_PER_10MIN", 30))) {
+    const record = await addInbox({ channel: input.channel, externalId: input.externalId,
+      senderId: input.senderId, senderName: input.senderName, body: input.message,
+      direction: "inbound", intent: "other", aiReply: "", status: "rate_limited" });
+    return { intent: "other" as const, reply: "", confidence: 1, escalate: false,
+      source: "kb" as const, ticketId: undefined, inboxId: record.id, gate: "none" as const,
+      sendStatus: "rate_limited", mode: "draft" as const,
+      customerReply: "You're sending messages a little fast — give it a minute and try again, or leave your number and the owner will follow up." };
   }
   const settings = await getSettings();
   const mode = settings.modes[input.channel] ?? "draft";
@@ -258,13 +272,19 @@ export const opsRouter = router({
       const current = await getSettings();
       const next: OpsSettings = { ...current, ...input, modes: { ...current.modes, ...(input.modes ?? {}) } };
       const saved = await saveSettings(next);
+      // Audit High 3: engaging the kill switch deactivates outstanding
+      // payment links so old Square URLs cannot keep taking money.
+      let paymentLinks = null;
+      if (input.paymentsKillSwitch === true && !current.paymentsKillSwitch) {
+        paymentLinks = await deactivateOutstandingPaymentLinks({ reason: "store_paused" }).catch(() => null);
+      }
       // C1: lifting the payments kill switch replays the Square events held meanwhile.
       let replay: { replayed: number; failed: number; outcomes: Record<string, number> } | { error: string } | null = null;
       if (current.paymentsKillSwitch && input.paymentsKillSwitch === false && !paymentsKillSwitchEnv()) {
         try { replay = await replayHeldSquareEvents(); }
         catch (err) { replay = { error: String((err as Error)?.message ?? err) }; }
       }
-      return { ...saved, replay };
+      return { ...saved, replay, paymentLinks };
     }),
 
   inboxApprove: adminProcedure

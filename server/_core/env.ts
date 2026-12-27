@@ -1,3 +1,5 @@
+import { isProductionLikeEnv } from "../nodeEnv";
+
 export const ENV = {
   appId: process.env.VITE_APP_ID ?? "",
   cookieSecret: process.env.JWT_SECRET ?? "",
@@ -6,7 +8,7 @@ export const ENV = {
   ownerOpenId: process.env.OWNER_OPEN_ID ?? "", // legacy: developer (Randy)
   developerOpenId: process.env.DEVELOPER_OPEN_ID ?? "",
   storeOwnerOpenId: process.env.STORE_OWNER_OPEN_ID ?? "", // Heather
-  isProduction: process.env.NODE_ENV === "production",
+  isProduction: isProductionLikeEnv(),
   forgeApiUrl: process.env.BUILT_IN_FORGE_API_URL ?? "",
   forgeApiKey: process.env.BUILT_IN_FORGE_API_KEY ?? "",
 };

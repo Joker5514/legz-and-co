@@ -1,3 +1,4 @@
+import { safeError } from "./logRedact";
 import { randomUUID } from "crypto";
 import { TRPCError } from "@trpc/server";
 import { and, count, desc, eq, gte, inArray, like, or, sql } from "drizzle-orm";
@@ -19,6 +20,7 @@ import { getDb } from "./db";
 import { getSettings } from "./opsStore";
 import { paymentsKillSwitchEnv } from "./phase4";
 import { formatCents, resolvePaymentMode, toCents } from "./pricing";
+import { publishPaymentProblems } from "./moneyGates";
 import { checkoutBlockers, defaultFulfillmentMethod, fulfillmentPolicyText } from "./pricing";
 import { CONEW_CATALOG } from "../shared/conewCatalog";
 import {
@@ -51,6 +53,27 @@ export async function requireOwnerDb(): Promise<Db> {
     });
   }
   return db;
+}
+
+
+/**
+ * Audit High 3/5 post-commit money cleanup. Dynamic import avoids the
+ * payments <-> ownerSimple cycle. Never throws into the owner action that
+ * already committed; failures are receipted/owner-notified downstream and
+ * surfaced in the returned summary where the caller exposes one.
+ */
+async function sweepPaymentLinks(
+  reason: "store_paused" | "product_archived" | "price_changed",
+  scope: { productId?: number; variantId?: number } = {},
+) {
+  try {
+    const { deactivateOutstandingPaymentLinks } = await import("./payments");
+    return await deactivateOutstandingPaymentLinks({ reason, ...scope });
+  } catch (err) {
+    console.error(JSON.stringify({ event: "owner_link_sweep_failed", reason, ...scope,
+      error: String((err as Error)?.message ?? err).slice(0, 300) }));
+    return null;
+  }
 }
 
 function isDuplicateKeyError(err: unknown): boolean {
@@ -397,9 +420,11 @@ export async function createOwnerProduct(actor: OwnerActor, input: OwnerProductC
 
 export async function updateOwnerProduct(actor: OwnerActor, input: OwnerProductUpdate) {
   const db = await requireOwnerDb();
+  let beforeProduct: any = null;
   try {
     await db.transaction(async (tx: any) => {
       const current = await getProductRow(tx, input.id);
+      beforeProduct = current;
       if (input.sku !== undefined) await assertSkuAvailable(tx, input.sku, { productId: input.id });
       const nextBaseCents = input.basePriceCents ?? toCents(current.basePrice);
       if (input.basePriceCents !== undefined) {
@@ -426,6 +451,14 @@ export async function updateOwnerProduct(actor: OwnerActor, input: OwnerProductU
         patch: { ...input, id: undefined },
       });
     });
+    // Audit High 3: archiving or repricing must kill outstanding links
+    // that would still sell it at the old state/price.
+    if (input.status === "archived" && beforeProduct?.status !== "archived") {
+      await sweepPaymentLinks("product_archived", { productId: input.id });
+    } else if (input.basePriceCents !== undefined && beforeProduct &&
+        input.basePriceCents !== toCents(beforeProduct.basePrice)) {
+      await sweepPaymentLinks("price_changed", { productId: input.id });
+    }
     return productWithVariants(db, input.id);
   } catch (err) {
     if (isDuplicateKeyError(err)) {
@@ -447,6 +480,7 @@ export async function setOwnerProductStatus(
     await tx.update(products).set({ status, updatedAt: new Date() }).where(eq(products.id, id));
     await audit(tx, actor, action, "product", id, { from: current.status, to: status });
   });
+  if (status === "archived") await sweepPaymentLinks("product_archived", { productId: id });
   return productWithVariants(db, id);
 }
 
@@ -580,9 +614,11 @@ export async function updateOwnerVariant(
 ) {
   const db = await requireOwnerDb();
   let productId = 0;
+  let beforeVariant: any = null;
   try {
     await db.transaction(async (tx: any) => {
       const current = await getVariantRow(tx, input.id);
+      beforeVariant = current;
       productId = current.productId;
       const product = await getProductRow(tx, current.productId);
       const nextModifier = input.priceModifierCents ?? toCents(current.priceModifier);
@@ -604,6 +640,12 @@ export async function updateOwnerVariant(
         patch: { ...input, id: undefined },
       });
     });
+    if (input.status === "archived" && beforeVariant?.status !== "archived") {
+      await sweepPaymentLinks("product_archived", { variantId: input.id });
+    } else if (input.priceModifierCents !== undefined && beforeVariant &&
+        input.priceModifierCents !== toCents(beforeVariant.priceModifier)) {
+      await sweepPaymentLinks("price_changed", { variantId: input.id });
+    }
     const product = await productWithVariants(db, productId);
     return { product, variant: product.variants.find((v) => v.id === input.id) };
   } catch (err) {
@@ -669,6 +711,7 @@ export async function updateOwnerStoreSettings(
   confirmStoreRules = false,
 ) {
   const db = await requireOwnerDb();
+  let moneyChanged = false;
   const settings = await db.transaction(async (tx: any) => {
     const [row] = await tx
       .select()
@@ -689,6 +732,10 @@ export async function updateOwnerStoreSettings(
         });
       }
     }
+    moneyChanged =
+      current.taxRateBps !== next.taxRateBps ||
+      JSON.stringify(current.shipping) !== JSON.stringify(next.shipping) ||
+      JSON.stringify((current as any).delivery) !== JSON.stringify((next as any).delivery);
     await upsertSystemSetting(tx, OWNER_STORE_SETTINGS_KEY, next);
     await audit(tx, actor, confirmStoreRules ? "OWNER_STORE_RULES_CONFIRM" : "OWNER_STORE_SETTINGS_UPDATE", "store_settings", undefined, {
       patch,
@@ -696,6 +743,8 @@ export async function updateOwnerStoreSettings(
     });
     return next;
   });
+  // Audit High 3: tax/fee changes stale outstanding link totals.
+  if (moneyChanged) await sweepPaymentLinks("price_changed");
   return { settings, blockers: storeSettingsBlockers(settings) };
 }
 
@@ -827,28 +876,6 @@ export async function getPublishRecord(db?: Db): Promise<PublishRecord> {
 export async function isStoreLiveForPayments(): Promise<boolean> {
   const record = await getPublishRecord();
   return record.state === "live";
-}
-
-async function setPaymentsKillSwitch(tx: any, paused: boolean) {
-  const [row] = await tx
-    .select()
-    .from(systemSettings)
-    .where(eq(systemSettings.key, "ops_settings"))
-    .limit(1);
-  let current: Record<string, unknown> = {};
-  if (row) {
-    if (!row.value || !row.value.trim()) throw new Error("ops_settings row is empty");
-    const parsed = JSON.parse(row.value);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("ops_settings is not an object");
-    }
-    current = parsed;
-  }
-  await upsertSystemSetting(tx, "ops_settings", {
-    ...current,
-    paymentsKillSwitch: paused,
-    settingsVersion: 2,
-  });
 }
 
 async function catalogSnapshot(
@@ -999,6 +1026,9 @@ export async function getOwnerPublishStatus() {
     paymentMode: resolvePaymentMode(process.env, paymentsPaused),
     storeRulesConfirmed: settingsResult.settings.storeRulesConfirmed,
     blockers: settingsResult.blockers,
+    paymentBlockers: await publishPaymentProblems(process.env, db).catch(
+      () => ["Payment readiness could not be verified"],
+    ),
   };
 }
 
@@ -1019,6 +1049,19 @@ export async function transitionPublishState(
       : DEFAULT_PUBLISH_RECORD;
     const check = canPublishTransition(current.state, action);
     if (!check.ok) throw new TRPCError({ code: "BAD_REQUEST", message: check.reason });
+
+    // Audit Highs 1-2: going live requires real Square production payments
+    // settling to the connected merchant/location, not demo/sandbox or a
+    // disconnected/mismatched Square account.
+    if (action === "publish" || action === "resume" || action === "rollback") {
+      const paymentProblems = await publishPaymentProblems(process.env, tx as any);
+      if (paymentProblems.length) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Payments are not ready for live sales. " + paymentProblems.join(" "),
+        });
+      }
+    }
 
     const now = new Date();
     let next: PublishRecord = {
@@ -1112,8 +1155,12 @@ export async function transitionPublishState(
       };
     }
 
-    const live = next.state === "live";
-    await setPaymentsKillSwitch(tx, !live);
+    // Kill-switch split (audit High): publishing/pausing must NOT
+    // overwrite the Developer's manual payments kill switch. The
+    // publish state already pauses payments on its own
+    // (isPaymentsPaused checks both), so writing the switch here only
+    // served to silently lift a manual switch on publish — and to
+    // re-engage it on pause, stranding held events.
     await upsertSystemSetting(tx, OWNER_PUBLISH_STATE_KEY, next);
     await audit(tx, actor, `OWNER_STORE_${action.toUpperCase()}`, "store_publish", undefined, {
       from: current.state,
@@ -1123,10 +1170,37 @@ export async function transitionPublishState(
     });
     return next;
   });
+  // Audit High 3: pausing/drafting deactivates outstanding payment links
+  // so an old Square URL cannot keep taking money. Audit High 5: going
+  // live replays held webhook events instead of waiting for a developer.
+  // Kill-switch split: the manual (ops) switch is preserved and still
+  // pauses sales / blocks replay even when the store goes live.
+  const ops = await getSettings().catch(() => null);
+  const manualKillSwitch = ops ? ops.paymentsKillSwitch : true; // fail closed
+  const paused = record.state !== "live" || manualKillSwitch || paymentsKillSwitchEnv();
+  let paymentLinks: Awaited<ReturnType<typeof sweepPaymentLinks>> = null;
+  let heldReplay: { replayed: number; failed: number; outcomes: Record<string, number> } | { error: string } | null = null;
+  if (record.state !== "live") {
+    paymentLinks = await sweepPaymentLinks("store_paused");
+  } else {
+    if (action === "publish" || action === "rollback") {
+      paymentLinks = await sweepPaymentLinks("price_changed");
+    }
+    if (!manualKillSwitch && !paymentsKillSwitchEnv()) {
+      try {
+        const { replayHeldSquareEvents } = await import("./payments");
+        heldReplay = await replayHeldSquareEvents();
+      } catch (err) {
+        heldReplay = { error: String((err as Error)?.message ?? err).slice(0, 300) };
+      }
+    }
+  }
   return {
     ...publicPublishRecord(record),
-    salesPaused: record.state !== "live" || paymentsKillSwitchEnv(),
-    paymentsPaused: record.state !== "live" || paymentsKillSwitchEnv(),
+    salesPaused: paused,
+    paymentsPaused: paused,
+    paymentLinks,
+    heldReplay,
   };
 }
 
@@ -1217,7 +1291,7 @@ export async function getPublicStoreStatus() {
       checkoutBlockers: checkoutBlockers(settings, defaultFulfillmentMethod(settings)),
     };
   } catch (err) {
-    console.error("[owner] public store status unreadable - failing closed", err);
+    console.error("[owner] public store status unreadable - failing closed", safeError(err));
     return {
       state: "draft" as PublishState,
       acceptingOrders: false,

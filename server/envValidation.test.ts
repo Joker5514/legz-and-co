@@ -50,6 +50,17 @@ describe("validateProductionEnv", () => {
     })).toEqual([]);
   });
 
+  it("requires SQUARE_MERCHANT_ID for production Square payments", () => {
+    const problems = validateProductionEnv({
+      ...completeProd, PAYMENT_MODE: "square", SQUARE_ENVIRONMENT: "production",
+    });
+    expect(problems.join(" ")).toContain("SQUARE_MERCHANT_ID");
+    expect(validateProductionEnv({
+      ...completeProd, PAYMENT_MODE: "square", SQUARE_ENVIRONMENT: "production",
+      SQUARE_MERCHANT_ID: "merchant1",
+    }).join(" ")).not.toContain("SQUARE_MERCHANT_ID is required");
+  });
+
   it("Square connect is all-or-nothing with a real 32-byte key", () => {
     const partial = validateProductionEnv({
       ...completeProd, SQUARE_OAUTH_CLIENT_ID: "sq0idp-x",
@@ -61,7 +72,7 @@ describe("validateProductionEnv", () => {
       ...completeProd,
       SQUARE_OAUTH_CLIENT_ID: "sq0idp-x",
       SQUARE_OAUTH_CLIENT_SECRET: "secret-value",
-      SQUARE_OAUTH_REDIRECT_URI: "https://shop.example.com/admin/square/callback",
+      SQUARE_OAUTH_REDIRECT_URI: "https://shop.example.com/owner/switch",
       SQUARE_TOKEN_ENCRYPTION_KEY: "too-short",
     });
     expect(badKey.join(" ")).toContain("32-byte");
@@ -71,7 +82,7 @@ describe("validateProductionEnv", () => {
       ...completeProd,
       SQUARE_OAUTH_CLIENT_ID: "sq0idp-x",
       SQUARE_OAUTH_CLIENT_SECRET: "secret-value",
-      SQUARE_OAUTH_REDIRECT_URI: "https://shop.example.com/admin/square/callback",
+      SQUARE_OAUTH_REDIRECT_URI: "https://shop.example.com/owner/switch",
       SQUARE_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
     })).toEqual([]);
   });
