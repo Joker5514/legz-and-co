@@ -118,6 +118,14 @@ export function validateProductionEnv(
   if (present(env, "SQUARE_OAUTH_REDIRECT_URI") &&
       !isUrl(env.SQUARE_OAUTH_REDIRECT_URI!, ["https:"])) {
     problems.push("SQUARE_OAUTH_REDIRECT_URI must be a valid https:// URL in production");
+  } else if (present(env, "SQUARE_OAUTH_REDIRECT_URI")) {
+    // Callback alignment: only /owner/switch completes the connect.
+    try {
+      const redirect = new URL(env.SQUARE_OAUTH_REDIRECT_URI!.trim());
+      if (redirect.pathname !== "/owner/switch" || redirect.search || redirect.hash) {
+        problems.push("SQUARE_OAUTH_REDIRECT_URI must be exactly https://<your-domain>/owner/switch (the Owner Switch page completes the Square connect)");
+      }
+    } catch { /* invalid URL already reported above */ }
   }
   if (present(env, "SQUARE_TOKEN_ENCRYPTION_KEY") &&
       !isTokenEncryptionKey(env.SQUARE_TOKEN_ENCRYPTION_KEY)) {

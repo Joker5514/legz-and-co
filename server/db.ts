@@ -23,7 +23,7 @@ import {
   sourcedProducts,
   addresses,
 } from "../drizzle/schema";
-import { normalizePersonalization, toCents, type PricedLine } from "./pricing";
+import { assertVariantStock, normalizePersonalization, toCents, type PricedLine } from "./pricing";
 import type { StoreSettings } from "./storeSettings";
 import { ENV } from "./_core/env";
 import { roleForOpenId } from "@shared/roles";
@@ -347,6 +347,8 @@ export async function priceItems(
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   const lines: PricedLine[] = [];
+  // Duplicate lines for one variant must not sum past its stock.
+  const variantQty = new Map<number, number>();
   for (const item of items) {
     if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 999) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "Quantity must be a whole number between 1 and 999" });
@@ -373,6 +375,18 @@ export async function priceItems(
       const variant = variantRows[0];
       if (!variant || variant.productId !== item.productId || (variant.status ?? "active") !== "active") {
         throw new TRPCError({ code: "BAD_REQUEST", message: `Variant ${item.variantId} does not belong to product ${item.productId}` });
+      }
+      // Overselling guard: tracked stock 0 / quantity above stock is
+      // refused here, before any order or Square checkout is created.
+      try {
+        const cumulative = (variantQty.get(variant.id) ?? 0) + item.quantity;
+        variantQty.set(variant.id, cumulative);
+        assertVariantStock({
+          productName: product.name, variantName: variant.name,
+          stock: variant.stock, quantity: cumulative,
+        });
+      } catch (e) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: e instanceof Error ? e.message : "Out of stock" });
       }
       unitCents += toCents(variant.priceModifier);
       name = `${product.name} (${variant.name})`;

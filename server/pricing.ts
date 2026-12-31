@@ -375,6 +375,30 @@ export function buildCartQuote(
   };
 }
 
+/**
+ * Stock overselling guard (Dec 31, 2026): a tracked variant with stock 0
+ * — or less stock than the quantity ordered — is refused at pricing time,
+ * before any order or Square checkout exists. Null stock means untracked /
+ * made-to-order and passes; the owner sets a real count to arm the guard.
+ */
+export function assertVariantStock(input: {
+  productName: string;
+  variantName: string;
+  stock: number | null | undefined;
+  quantity: number;
+}): void {
+  if (input.stock === null || input.stock === undefined) return;
+  if (input.stock <= 0) {
+    throw new Error(`${input.productName} (${input.variantName}) is out of stock.`);
+  }
+  if (input.quantity > input.stock) {
+    throw new Error(
+      `${input.productName} (${input.variantName}) has only ${input.stock} in stock; ` +
+      `reduce the quantity to ${input.stock} or less.`,
+    );
+  }
+}
+
 /** Ownership guard: throws unless the record belongs to the customer (or admin). */
 export function assertOwnership(
   recordCustomerId: number | null | undefined,
