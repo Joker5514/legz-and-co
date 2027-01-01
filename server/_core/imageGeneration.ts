@@ -1,12 +1,20 @@
 /**
- * Image generation helper.
+ * Image generation helper (Design-with-AI text / variations / refine).
  *
- * Provider order (server-side, env presence only):
- * 1. Google Gemini image API (GEMINI_API_KEY / GOOGLE_API_KEY) — Randy's
- *    chosen text-to-image provider, Jan 1 2027. See _core/geminiImage.ts.
- *    Returns a data URL (or a stored URL when Forge storage is also set).
- * 2. Internal Forge ImageService (BUILT_IN_FORGE_API_URL/KEY) — legacy.
- * Neither set = explicit error; callers show the honest demo state.
+ * Provider chain (server-side, env presence only), Randy Jan 1 2027:
+ * 1. NVIDIA NIM free-credit key (NVIDIA_API_KEY / NVIDIA_NIM_API_KEY) —
+ *    FLUX.1-schnell text-to-image, FLUX.1-kontext-dev single-image edit
+ *    for refine. Free trial credits, amount unpublished, prototyping
+ *    terms; kontext hosted-preview editing of real photos is UNVERIFIED
+ *    (see _core/nvidiaImage.ts). NVIDIA_IMAGE_EDIT_ENABLED=0 skips the
+ *    edit step only.
+ * 2. Google Gemini image API (GEMINI_API_KEY / GOOGLE_API_KEY) —
+ *    ~$0.039/render, no free tier. See _core/geminiImage.ts. NVIDIA
+ *    failures fall through to Gemini when it is configured, so spent
+ *    free credits or a rejected kontext edit still render (paid).
+ * 3. Internal Forge ImageService (BUILT_IN_FORGE_API_URL/KEY) — legacy.
+ * None set = explicit error; callers show the honest demo state. The
+ * provider that actually rendered is returned in `provider` metadata.
  *
  * Example usage:
  *   const { url: imageUrl } = await generateImage({
@@ -20,6 +28,13 @@ import {
   generateGeminiImage,
   type GeminiInputImage,
 } from "./geminiImage";
+import {
+  editNvidiaImage,
+  generateNvidiaImage,
+  nvidiaImageConfigured,
+  nvidiaImageEditEnabled,
+  NvidiaImageError,
+} from "./nvidiaImage";
 
 export type GenerateImageOptions = {
   prompt: string;
@@ -30,22 +45,30 @@ export type GenerateImageOptions = {
   }>;
 };
 
+export type ImageProvider = "nvidia" | "gemini" | "forge";
+
 export type GenerateImageResponse = {
   url?: string;
+  /** Which provider in the chain actually rendered. */
+  provider?: ImageProvider;
 };
+
+function forgeConfigured(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(
+    (env.BUILT_IN_FORGE_API_URL?.trim() || ENV.forgeApiUrl) &&
+      (env.BUILT_IN_FORGE_API_KEY?.trim() || ENV.forgeApiKey),
+  );
+}
 
 /** True when any image provider is plugged in (honest demo state in UI). */
 export function imageGenerationConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  return (
-    geminiImageConfigured(env) ||
-    Boolean(env.BUILT_IN_FORGE_API_URL?.trim() && env.BUILT_IN_FORGE_API_KEY?.trim())
-  );
+  return nvidiaImageConfigured(env) || geminiImageConfigured(env) || forgeConfigured(env);
 }
 
 const MAX_INPUT_IMAGE_BYTES = 5 * 1024 * 1024;
 
-/** Resolve an original image to inline bytes for Gemini. */
-async function toGeminiInputImage(
+/** Resolve an original image to inline bytes for NVIDIA/Gemini. */
+async function toInputImage(
   image: NonNullable<GenerateImageOptions["originalImages"]>[number],
   fetchFn: typeof fetch,
 ): Promise<GeminiInputImage> {
@@ -80,50 +103,100 @@ async function toGeminiInputImage(
   return { mimeType: contentType, base64: bytes.toString("base64") };
 }
 
+/**
+ * Prefer a stored URL when Forge storage is configured; a data URL works
+ * everywhere an <img src> does and keeps key-only setups live.
+ */
+async function maybeStore(
+  result: { mimeType: string; base64: string; dataUrl: string },
+  provider: ImageProvider,
+): Promise<GenerateImageResponse> {
+  if (ENV.forgeApiUrl && ENV.forgeApiKey) {
+    try {
+      const ext = result.mimeType.split("/")[1]?.replace("jpeg", "jpg") ?? "png";
+      const { url } = await storagePut(
+        `generated/${Date.now()}.${ext}`,
+        Buffer.from(result.base64, "base64"),
+        result.mimeType,
+      );
+      return { url, provider };
+    } catch {
+      return { url: result.dataUrl, provider };
+    }
+  }
+  return { url: result.dataUrl, provider };
+}
+
 export async function generateImage(
   options: GenerateImageOptions,
   env: NodeJS.ProcessEnv = process.env,
   fetchFn: typeof fetch = fetch,
 ): Promise<GenerateImageResponse> {
-  if (geminiImageConfigured(env)) {
-    const images: GeminiInputImage[] = [];
+  const hasOriginals = (options.originalImages?.length ?? 0) > 0;
+  const nvidia = nvidiaImageConfigured(env);
+  const nvidiaEdit = nvidia && nvidiaImageEditEnabled(env);
+  const gemini = geminiImageConfigured(env);
+  const forge = forgeConfigured(env);
+
+  // Resolve originals once for the NVIDIA/Gemini edit steps. A bad or
+  // internal original URL fails explicitly here — never silently dropped
+  // into a text-only render the customer did not ask for. (Forge-only
+  // setups keep the legacy pass-through below.)
+  let images: GeminiInputImage[] = [];
+  if (hasOriginals && (nvidiaEdit || gemini)) {
     for (const original of options.originalImages ?? []) {
-      images.push(await toGeminiInputImage(original, fetchFn));
+      images.push(await toInputImage(original, fetchFn));
     }
-    const result = await generateGeminiImage(
-      { prompt: options.prompt, images },
-      env,
-      fetchFn,
-    );
-    // Prefer a stored URL when Forge storage is configured; a data URL
-    // works everywhere an <img src> does and keeps Gemini-only setups live.
-    if (ENV.forgeApiUrl && ENV.forgeApiKey) {
-      try {
-        const ext = result.mimeType.split("/")[1]?.replace("jpeg", "jpg") ?? "png";
-        const { url } = await storagePut(
-          `generated/${Date.now()}.${ext}`,
-          Buffer.from(result.base64, "base64"),
-          result.mimeType,
-        );
-        return { url };
-      } catch {
-        return { url: result.dataUrl };
-      }
-    }
-    return { url: result.dataUrl };
   }
 
-  if (!ENV.forgeApiUrl) {
-    throw new Error("BUILT_IN_FORGE_API_URL is not configured");
+  // 1. NVIDIA free credits first.
+  if (nvidia && (!hasOriginals || nvidiaEdit)) {
+    try {
+      const result = hasOriginals
+        ? await editNvidiaImage({ prompt: options.prompt, image: images[0] }, env, fetchFn)
+        : await generateNvidiaImage({ prompt: options.prompt, width: 1024, height: 1024 }, env, fetchFn);
+      return maybeStore(result, "nvidia");
+    } catch (error) {
+      // Fall through to Gemini/Forge when configured (spent credits,
+      // rejected kontext preview edit, quota...). With no fallback the
+      // honest NVIDIA error surfaces — never a fake image.
+      if (!(error instanceof NvidiaImageError) || (!gemini && !forge)) throw error;
+    }
   }
-  if (!ENV.forgeApiKey) {
+
+  // 2. Gemini paid fallback.
+  if (gemini) {
+    try {
+      const result = await generateGeminiImage(
+        { prompt: options.prompt, images },
+        env,
+        fetchFn,
+      );
+      return maybeStore(result, "gemini");
+    } catch (error) {
+      if (!forge) throw error;
+      // else fall through to legacy Forge below.
+    }
+  }
+
+  // 3. Legacy Forge.
+  const forgeApiUrl = env.BUILT_IN_FORGE_API_URL?.trim() || ENV.forgeApiUrl;
+  const forgeApiKey = env.BUILT_IN_FORGE_API_KEY?.trim() || ENV.forgeApiKey;
+  if (!forgeApiUrl) {
+    throw new Error(
+      nvidia && hasOriginals && !nvidiaEdit
+        ? "NVIDIA image editing is disabled (NVIDIA_IMAGE_EDIT_ENABLED) and no Gemini/Forge fallback is configured"
+        : "No image provider is configured (set NVIDIA_API_KEY or GEMINI_API_KEY in hosting settings)",
+    );
+  }
+  if (!forgeApiKey) {
     throw new Error("BUILT_IN_FORGE_API_KEY is not configured");
   }
 
   // Build the full URL by appending the service path to the base URL
-  const baseUrl = ENV.forgeApiUrl.endsWith("/")
-    ? ENV.forgeApiUrl
-    : `${ENV.forgeApiUrl}/`;
+  const baseUrl = forgeApiUrl.endsWith("/")
+    ? forgeApiUrl
+    : `${forgeApiUrl}/`;
   const fullUrl = new URL(
     "images.v1.ImageService/GenerateImage",
     baseUrl
@@ -135,7 +208,7 @@ export async function generateImage(
       accept: "application/json",
       "content-type": "application/json",
       "connect-protocol-version": "1",
-      authorization: `Bearer ${ENV.forgeApiKey}`,
+      authorization: `Bearer ${forgeApiKey}`,
     },
     body: JSON.stringify({
       prompt: options.prompt,
@@ -156,16 +229,13 @@ export async function generateImage(
       mimeType: string;
     };
   };
-  const base64Data = result.image.b64Json;
-  const buffer = Buffer.from(base64Data, "base64");
-
-  // Save to S3
-  const { url } = await storagePut(
-    `generated/${Date.now()}.png`,
-    buffer,
-    result.image.mimeType
+  const mimeType = result.image.mimeType || "image/png";
+  return maybeStore(
+    {
+      mimeType,
+      base64: result.image.b64Json,
+      dataUrl: `data:${mimeType};base64,${result.image.b64Json}`,
+    },
+    "forge",
   );
-  return {
-    url,
-  };
 }

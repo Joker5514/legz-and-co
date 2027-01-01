@@ -36,7 +36,7 @@ function checkAiQuota(userId: number, cost = 1) {
 export const designGenerationRouter = router({
   /** Is AI image generation actually connected? (honest demo state in UI) */
   status: protectedProcedure.query(() => ({
-    // Gemini (GEMINI_API_KEY) or legacy Forge — presence only, never values.
+    // NVIDIA free key, Gemini, or legacy Forge — presence only, never values.
     configured: imageGenerationConfigured(),
     dailyLimit: DAILY_AI_LIMIT,
   })),
@@ -75,6 +75,7 @@ export const designGenerationRouter = router({
         return {
           success: true,
           designUrl: result.url,
+          provider: result.provider ?? null,
           prompt: input.prompt,
           style: input.style || "modern",
           colorScheme: input.colorScheme || "vibrant",
@@ -132,6 +133,7 @@ export const designGenerationRouter = router({
           variations.push({
             id: i + 1,
             designUrl: result.url,
+            provider: result.provider ?? null,
             style,
             prompt: input.prompt,
           });
@@ -275,6 +277,7 @@ Please provide 5 creative, unique design suggestions that would appeal to this a
         return {
           success: true,
           refinedDesignUrl: result.url,
+          provider: result.provider ?? null,
           originalPrompt: input.originalPrompt,
           modifications: input.modifications,
         };

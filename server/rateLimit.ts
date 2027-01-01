@@ -82,17 +82,29 @@ export function assertAiBudget(cost = 1): void {
 }
 
 /**
- * Store-wide daily cap for PAID image renders (Gemini ~$0.039/render is
- * real money on Randy's Google account). GEMINI_IMAGE_DAILY_LIMIT_GLOBAL
- * overrides; default 100/day (~$3.90/day worst case). Invalid values fall
- * back to the default, never disable the cap. Demo/free paths must not
- * call this. Returns true when exhausted.
+ * Store-wide daily cap for AI image renders across the whole provider
+ * chain (NVIDIA free credits first, then Gemini ~$0.039/render, then the
+ * generic provider). IMAGE_DAILY_LIMIT_GLOBAL overrides;
+ * GEMINI_IMAGE_DAILY_LIMIT_GLOBAL remains a working alias (the new name
+ * wins when both are valid). Default 100/day (~$3.90/day worst case if
+ * every render lands on Gemini). Invalid values fall back, never disable
+ * the cap. Demo renders must not call this.
  */
+export function imageDailyLimit(env: NodeJS.ProcessEnv = process.env): number {
+  const primary = env.IMAGE_DAILY_LIMIT_GLOBAL;
+  if (primary !== undefined && primary.trim() !== "") {
+    const n = Number(primary);
+    if (Number.isInteger(n) && n > 0) return n;
+  }
+  return positiveIntEnv("GEMINI_IMAGE_DAILY_LIMIT_GLOBAL", 100, env);
+}
+
+/** Returns true when the store-wide daily image cap is exhausted. */
 export function imageDailyBudgetExhausted(
   cost = 1,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  const limit = positiveIntEnv("GEMINI_IMAGE_DAILY_LIMIT_GLOBAL", 100, env);
+  const limit = imageDailyLimit(env);
   let over = false;
   for (let i = 0; i < cost; i++) {
     if (rateLimited("image-budget:global", limit, DAY_MS)) over = true;
