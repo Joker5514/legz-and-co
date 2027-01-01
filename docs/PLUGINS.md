@@ -19,7 +19,7 @@ adapters; the only bridge is `server/routers/plugins.ts`.
 | `suppliers` | Jiffy | S&S Activewear, SanMar (trade), Printify/Printful (POD fallback) | Price/COGS lookup only; never places orders |
 | `ai_calls` | Retell voice runtime on a **Twilio-owned number** | TwiML → shop cell → voicemail + SMS | FAQ, order status, SMS Square link, warm transfer; never card by voice |
 | `outreach_social_ads` | Zernio | Buffer | Schedules already-approved drafts only; draft-approval gate always |
-| `virtual_try_on` | internal demo composite | image-edit provider (optional) | Customer preview only at `/try-on`; never price/cart/checkout |
+| `virtual_try_on` | Gemini image API (optional) + internal demo composite | generic image-edit provider (fallback) | Customer preview only at `/try-on`; never price/cart/checkout |
 
 Contracts live in `shared/plugins.ts`; registry/gates in
 `server/plugins/registry.ts`; adapter interfaces + stubs in
@@ -136,16 +136,34 @@ Legz & Co's own try-on — no third-party workflow platform. Customer surface
   sliders, size-aware width, PNG download). The photo is never uploaded or
   stored. Labeled "Demo preview — not an AI render" everywhere, including
   the downloaded image.
-- **AI mode (optional):** set `TRYON_PROVIDER_URL` + `TRYON_PROVIDER_API_KEY`
-  in hosting settings. Server POSTs `{garmentImageUrl, personImageBase64,
-  mimeType, size, color}` with a Bearer key and expects `{imageUrl}` (https).
-  Photo passes through for generation only; this server stores nothing.
-  Provider failure errors explicitly — never a fake AI image. Result labeled
-  "AI preview — fit and colors are approximate".
+- **AI mode (optional, Gemini first):** set `GEMINI_API_KEY` (or
+  `GOOGLE_API_KEY`) in hosting settings. Server calls Google Gemini
+  `generateContent` (`server/_core/geminiImage.ts`) with the person photo
+  (image 1) + garment image (image 2) + a preserve-face/background,
+  exact-design prompt; result returns as a data URL, labeled "AI preview —
+  fit and colors are approximate". Photo passes through for generation
+  only; this server stores nothing. The same adapter powers Design-with-AI
+  text-to-design (`server/_core/imageGeneration.ts`, Gemini before legacy
+  Forge; honest demo until a key is plugged in).
+  - **Cost:** ~$0.039/render, **no free API tier** — billing must be
+    enabled on Randy's Google project or calls fail with an auth error.
+    Worst case at defaults: per-user try-on cap 20/day = $0.78/user/day;
+    store-wide image cap `GEMINI_IMAGE_DAILY_LIMIT_GLOBAL` (default
+    100/day, shared with Design-with-AI) = ~$3.90/day ceiling.
+  - **Model:** `GEMINI_IMAGE_MODEL`, default `gemini-2.5-flash-image` (GA,
+    multi-image fusion up to 3 inputs). Earliest shutdown **Mar 15 2027**.
+    Google recommends `gemini-3.1-flash-lite-image` (~$0.0336/1K) but it is
+    NOT optimized for multiple reference inputs — do not switch try-on to
+    it without verifying multi-reference quality; switching is env-only.
+  - **Generic fallback:** with no Gemini key, `TRYON_PROVIDER_URL` +
+    `TRYON_PROVIDER_API_KEY` still work (POST JSON, expects `{imageUrl}`
+    https). Provider failure errors explicitly — never a fake AI image.
 - **Gates:** OFF blocks all; DRAFT = Owner/Developer preview; AUTO =
   customers. Generate requires sign-in, consent checkbox ("my photo / I have
   permission"), JPG/PNG/WebP ≤5 MB with magic-byte check, burst limit
-  10/min and daily cap `TRYON_DAILY_LIMIT_PER_USER` (default 20).
-- Contract: `shared/tryOn.ts`; adapter: `server/plugins/tryOn.ts`; route:
+  10/min, daily cap `TRYON_DAILY_LIMIT_PER_USER` (default 20), and the
+  store-wide paid-image cap above (demo renders never consume it).
+- Contract: `shared/tryOn.ts`; adapter: `server/plugins/tryOn.ts` +
+  `server/_core/geminiImage.ts`; tests also `server/geminiImage.test.ts`; route:
   `plugins.virtualTryOn` in `server/routers/plugins.ts`; page:
   `client/src/pages/VirtualTryOn.tsx`; tests: `server/tryOn.test.ts`.

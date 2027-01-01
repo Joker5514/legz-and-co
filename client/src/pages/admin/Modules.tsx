@@ -108,7 +108,7 @@ function ModulesBody() {
               <p className="legz-muted" style={{ marginTop: 12, fontSize: 14 }}>
                 Plain-English: OFF hides try-on. DRAFT lets you preview it at <code>/try-on</code>. AUTO shows it to customers.
                 It works right away as a demo preview on the customer's own device — no keys, no cost.
-                AI renders are optional later; the Developer plugs that in through hosting settings.
+                AI renders are optional: once the Developer sets the Gemini key in hosting settings, each AI preview costs about 4 cents on Randy's Google account, with a daily store cap so it can't run away.
               </p>
             )}
           </section>

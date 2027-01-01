@@ -2,9 +2,8 @@ import { router, protectedProcedure } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { invokeLLM } from "../_core/llm";
-import { generateImage } from "../_core/imageGeneration";
-import { ENV } from "../_core/env";
-import { assertAiBudget } from "../rateLimit";
+import { generateImage, imageGenerationConfigured } from "../_core/imageGeneration";
+import { assertAiBudget, assertImageDailyBudget } from "../rateLimit";
 import { safeError } from "../logRedact";
 
 // Simple per-user daily cap on AI generation (cost exposure fix).
@@ -37,7 +36,8 @@ function checkAiQuota(userId: number, cost = 1) {
 export const designGenerationRouter = router({
   /** Is AI image generation actually connected? (honest demo state in UI) */
   status: protectedProcedure.query(() => ({
-    configured: Boolean(ENV.forgeApiUrl && ENV.forgeApiKey),
+    // Gemini (GEMINI_API_KEY) or legacy Forge — presence only, never values.
+    configured: imageGenerationConfigured(),
     dailyLimit: DAILY_AI_LIMIT,
   })),
 
@@ -55,6 +55,7 @@ export const designGenerationRouter = router({
     .mutation(async ({ input, ctx }) => {
       checkAiQuota(ctx.user.id);
       assertAiBudget(1);
+      if (imageGenerationConfigured()) assertImageDailyBudget(1);
       try {
         // Enhance the prompt with design context
         const enhancedPrompt = `Create a custom t-shirt design with the following specifications:
@@ -102,6 +103,7 @@ export const designGenerationRouter = router({
     .mutation(async ({ input, ctx }) => {
       checkAiQuota(ctx.user.id, input.count);
       assertAiBudget(input.count);
+      if (imageGenerationConfigured()) assertImageDailyBudget(input.count);
       try {
         const variations = [];
 
@@ -249,6 +251,7 @@ Please provide 5 creative, unique design suggestions that would appeal to this a
     .mutation(async ({ input, ctx }) => {
       checkAiQuota(ctx.user.id);
       assertAiBudget(1);
+      if (imageGenerationConfigured()) assertImageDailyBudget(1);
       try {
         const refinedPrompt = `Refine this t-shirt design:
 - Original Design: ${input.originalPrompt}

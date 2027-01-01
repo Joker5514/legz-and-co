@@ -31,13 +31,14 @@ boot with blanks exactly as before. Startup errors name keys, never values.
 | Square payments (`PAYMENT_MODE=square`, enforced in every env by `validateSquareConfig`) | `SQUARE_ACCESS_TOKEN`, `SQUARE_LOCATION_ID`, `SQUARE_WEBHOOK_SIGNATURE_KEY`, `SQUARE_WEBHOOK_NOTIFICATION_URL` (exact https webhook URL), `SQUARE_ENVIRONMENT` (`sandbox`/`production`), `SQUARE_MERCHANT_ID` (required when `SQUARE_ENVIRONMENT=production`; must match the OAuth-connected merchant or publish/checkout pause) |
 | Square connect/import (owner signs in to Square) | `SQUARE_OAUTH_CLIENT_ID`, `SQUARE_OAUTH_CLIENT_SECRET`, `SQUARE_OAUTH_REDIRECT_URI` (https, path must be `/owner/switch` — that page completes the connect), `SQUARE_TOKEN_ENCRYPTION_KEY` (32-byte base64/hex, keep stable) |
 | Manus Forge (LLM/image/storage) | `BUILT_IN_FORGE_API_URL`, `BUILT_IN_FORGE_API_KEY` |
+| Gemini image API (Design-with-AI + Virtual Try-On AI renders; ~$0.039/render, NO free tier — billing must be enabled on the Google project) | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`); optional `GEMINI_IMAGE_MODEL` (default `gemini-2.5-flash-image`), `GEMINI_IMAGE_DAILY_LIMIT_GLOBAL` (default 100/day store-wide) |
 | LLM (OpenAI-compatible; falls back to Forge, then KB) | `LLM_API_KEY` (+ optional `LLM_BASE_URL`, `LLM_MODEL`) |
 | Meta / Instagram | `META_PAGE_ID` + `META_PAGE_ACCESS_TOKEN`; `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `INSTAGRAM_ACCOUNT_ID` for webhooks/IG |
 | WhatsApp | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` |
 | Twilio SMS/calls | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` (+ `OWNER_TRANSFER_NUMBER` for warm transfer) |
 | Email | `RESEND_API_KEY` + `EMAIL_FROM`; `INBOUND_WEBHOOK_SECRET` for inbound |
 | Social publishing | `THREADS_USER_ID`+`THREADS_ACCESS_TOKEN`, `X_ACCESS_TOKEN`, `TIKTOK_ACCESS_TOKEN`, `PINTEREST_ACCESS_TOKEN`+`PINTEREST_BOARD_ID` |
-| Plugins (OFF by default; presence = "configured") | `IDEOGRAM_API_KEY`, `CUSTOMER_SERVICE_PROVIDER_API_KEY`, `SUPPLIER_PROVIDER_API_KEY`, `RETELL_API_KEY`, `OUTREACH_PROVIDER_API_KEY`; Virtual Try-On demo needs no keys, optional AI renders use `TRYON_PROVIDER_URL` + `TRYON_PROVIDER_API_KEY` (+ `TRYON_DAILY_LIMIT_PER_USER`, default 20) |
+| Plugins (OFF by default; presence = "configured") | `IDEOGRAM_API_KEY`, `CUSTOMER_SERVICE_PROVIDER_API_KEY`, `SUPPLIER_PROVIDER_API_KEY`, `RETELL_API_KEY`, `OUTREACH_PROVIDER_API_KEY`; Virtual Try-On demo needs no keys; AI renders use Gemini above, generic `TRYON_PROVIDER_URL` + `TRYON_PROVIDER_API_KEY` only as fallback when no Gemini key (+ `TRYON_DAILY_LIMIT_PER_USER`, default 20) |
 | Store Owner login (Heather, management_admin) | `STORE_OWNER_OPEN_ID` — not boot-enforced (staging demo boots before her openId exists), but required before she can sign in as owner |
 | Analytics (Umami, build-time) | `VITE_ANALYTICS_ENDPOINT` + `VITE_ANALYTICS_WEBSITE_ID` (both or neither; Docker build args) |
 
