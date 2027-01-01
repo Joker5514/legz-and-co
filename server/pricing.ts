@@ -426,6 +426,7 @@ export function validateSquareConfig(env: NodeJS.ProcessEnv = process.env): stri
       !name.startsWith("SQUARE_OAUTH_") && name !== "SQUARE_TOKEN_ENCRYPTION_KEY" &&
       // Identity/expiry settings alone do not arm payments.
       name !== "SQUARE_MERCHANT_ID" && name !== "SQUARE_PAYMENT_LINK_TTL_HOURS" &&
+      name !== "SQUARE_TERMINAL_DEVICE_ID" &&
       // SQUARE_ENVIRONMENT is shared: it only signals partial PAYMENT config
       // when OAuth connect is not the reason it is set.
       !(name === "SQUARE_ENVIRONMENT" && oauthConnectConfigured) &&

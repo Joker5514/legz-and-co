@@ -36,6 +36,13 @@
       "when": 1798192966929,
       "tag": "0004_blog_module",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1798845425500,
+      "tag": "0005_pos_in_person_sales",
+      "breakpoints": true
     }
   ]
 }

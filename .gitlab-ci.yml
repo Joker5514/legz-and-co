@@ -1,0 +1,36 @@
+# GitLab mirror CI for Legz & Co. GitHub (Joker5514/legz-and-co) is the
+# source of truth; this pipeline proves the mirrored code installs, type-
+# checks, tests, builds, and that the PWA/Capacitor app config is valid.
+# No deploy, no secrets, no database: DB-backed integration tests stay out.
+image: node:24
+
+stages:
+  - verify
+
+variables:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  DATABASE_URL: "mysql://user:pass@127.0.0.1:3306/legz_ci"
+
+cache:
+  key:
+    files:
+      - pnpm-lock.yaml
+  paths:
+    - .pnpm-store/
+
+verify:
+  stage: verify
+  before_script:
+    - corepack enable
+    - corepack prepare pnpm@10.34.10 --activate
+    - pnpm config set store-dir .pnpm-store
+    - pnpm install --frozen-lockfile
+  script:
+    - pnpm check
+    - pnpm test
+    - pnpm build
+    - pnpm app:check
+    # Migration drift: generating from schema must produce no new files.
+    - pnpm exec drizzle-kit generate
+    - git diff --exit-code -- drizzle/meta
+    - test -z "$(git status --porcelain --untracked-files=all -- drizzle/meta 'drizzle/0*.sql')"

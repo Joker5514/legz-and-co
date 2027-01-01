@@ -16,6 +16,8 @@ import { isStoreLiveForPayments } from "./ownerSimple";
 import { paymentsKillSwitchEnv, type ReceiptInput } from "./phase4";
 import { moneyGateBlocksCheckout } from "./moneyGates";
 import { redactSecrets, safeError } from "./logRedact";
+import { applyTerminalCheckout } from "./posState";
+import { parseTerminalCheckout } from "./squareTerminal";
 import {
   payablePaymentStatusPredicate,
   pendingStatusPredicate,
@@ -488,6 +490,35 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
         }
         return r;
       };
+
+      if (type === "terminal.checkout.updated" || type === "terminal.checkout.created") {
+        // Square Terminal (in-person POS): amount-verified, forward-only.
+        // COMPLETED marks the sale paid; CANCELED returns it to unpaid;
+        // anything else just records the terminal status. A completed
+        // checkout for an unknown/mismatched sale dead-letters like a
+        // payment mismatch — money may have been taken.
+        const checkout = parseTerminalCheckout(event?.data?.object);
+        if (!checkout) return finalize({ outcome: "ignored" });
+        const [order] = await tx.select().from(orders)
+          .where(eq(orders.squareTerminalCheckoutId, checkout.checkoutId)).limit(1).for("update");
+        if (!order) {
+          if (checkout.status.toUpperCase() === "COMPLETED") {
+            return finalize({ outcome: "order_not_found", deadLetter: { eventId: "", created: false,
+              details: { squareOrderId: checkout.squareOrderId ?? undefined,
+                receivedCents: checkout.amountCents ?? undefined, currency: checkout.currency ?? undefined } } });
+          }
+          return finalize({ outcome: "ignored" });
+        }
+        const outcome = await applyTerminalCheckout(tx as unknown as Db, order, checkout);
+        if (outcome === "amount_mismatch") {
+          return finalize({ outcome: "amount_mismatch", deadLetter: { eventId: "", created: false,
+            details: { orderId: order.id, squareOrderId: checkout.squareOrderId ?? undefined,
+              expectedCents: toCents(order.total), receivedCents: checkout.amountCents ?? undefined,
+              currency: checkout.currency ?? undefined } } });
+        }
+        return finalize({ outcome: outcome === "marked_paid" ? "marked_paid"
+          : outcome === "already_paid" ? "already_paid" : "ignored" });
+      }
 
       if (type === "payment.created" || type === "payment.updated") {
         if (payment?.status !== "COMPLETED" || !payment.order_id) return finalize({ outcome: "ignored" });

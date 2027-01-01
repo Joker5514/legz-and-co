@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { BrandName, GoldLegzText } from "./BrandName";
+import { InstallAppButton } from "@/components/InstallAppButton";
 
 /**
  * Storefront footer with the subpage link map.
@@ -97,6 +98,8 @@ export function StoreFooter() {
             </div>
           ))}
         </nav>
+
+        <InstallAppButton className="mt-8 max-w-sm" />
 
         <div
           className="mt-8 border-t pt-6 text-sm legz-faint"

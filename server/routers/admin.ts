@@ -133,7 +133,7 @@ export const adminRouter = router({
       const [address] = order.shippingAddressId
         ? await db.select().from(addresses).where(eq(addresses.id, order.shippingAddressId)).limit(1) : [];
       const [customer] = await db.select({ name: users.name, email: users.email, phone: customers.phone }).from(customers)
-        .leftJoin(users, eq(customers.userId, users.id)).where(eq(customers.id, order.customerId)).limit(1);
+        .leftJoin(users, eq(customers.userId, users.id)).where(eq(customers.id, order.customerId ?? -1)).limit(1);
       const refundRows = await db.select().from(refunds).where(eq(refunds.orderId, order.id)).orderBy(desc(refunds.createdAt));
       const [job] = await db.select().from(productionJobs).where(eq(productionJobs.orderId, order.id)).limit(1);
       return {

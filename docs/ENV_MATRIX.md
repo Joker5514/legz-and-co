@@ -47,7 +47,7 @@ boot with blanks exactly as before. Startup errors name keys, never values.
 
 `PORT` (3000), `APP_ORIGINS` (extra CSRF origins), `PAYMENTS_KILL_SWITCH`
 (owner emergency stop), `SQUARE_REDIRECT_URL` (defaults to frontend URL),
-`SQUARE_PAYMENT_LINK_TTL_HOURS` (72; unpaid Square links are deactivated after this), `AI_DAILY_LIMIT_PER_USER` (20), `AI_CHAT_IP_LIMIT` (60),
+`SQUARE_PAYMENT_LINK_TTL_HOURS` (72; unpaid Square links are deactivated after this), `SQUARE_TERMINAL_DEVICE_ID` (paired Square Terminal for in-person POS; unset = Terminal method unavailable, see docs/APP.md), `AI_DAILY_LIMIT_PER_USER` (20), `AI_CHAT_IP_LIMIT` (60),
 `AI_CHAT_DAILY_CAP` (2000), `META_GRAPH_VERSION` (v21.0),
 `TIKTOK_PRIVACY_LEVEL` (SELF_ONLY), `REQUIRE_VITE_ENV` (build-time guard; Dockerfile defaults it to `1` — on Railway set `1`, never blank),
 `ENABLE_MOCK_DEMO_ROUTES` (dev only; refused in production).

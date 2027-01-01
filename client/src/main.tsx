@@ -6,6 +6,8 @@ import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
 import { getLoginUrl } from "./const";
+import { apiUrl } from "./lib/apiBase";
+import { registerServiceWorker } from "./lib/pwa";
 import "./index.css";
 
 const queryClient = new QueryClient();
@@ -40,7 +42,7 @@ queryClient.getMutationCache().subscribe(event => {
 const trpcClient = trpc.createClient({
   links: [
     httpBatchLink({
-      url: "/api/trpc",
+      url: apiUrl("/api/trpc"),
       transformer: superjson,
       // H4: required by the server's CSRF guard on every tRPC POST.
       headers: () => ({ "x-legz-csrf": "1" }),
@@ -66,6 +68,8 @@ if (analyticsEndpoint?.trim() && analyticsWebsiteId?.trim()) {
   script.dataset.websiteId = analyticsWebsiteId;
   document.body.appendChild(script);
 }
+
+registerServiceWorker();
 
 createRoot(document.getElementById("root")!).render(
   <trpc.Provider client={trpcClient} queryClient={queryClient}>
