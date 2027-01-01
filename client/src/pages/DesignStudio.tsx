@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
+import { loadHandoff } from "@/lib/designHandoff";
 
 /**
  * Text-bar shirt design studio (plugin: design_studio, OFF by default).
@@ -36,7 +37,11 @@ type Preview = {
 };
 
 export default function DesignStudio() {
-  const [prompt, setPrompt] = useState("");
+  // Design/prompt carried over from the AI generator or design chat —
+  // previously dropped on navigation. Prompt prefills the description;
+  // exact shirt words are never guessed from it.
+  const [handoff] = useState(() => loadHandoff(window.location.search));
+  const [prompt, setPrompt] = useState(handoff.prompt ?? "");
   const [exactText, setExactText] = useState("");
   const [style, setStyle] = useState<(typeof STYLES)[number]>("bold-slogan");
   const [size, setSize] = useState<(typeof SIZES)[number]>("M");
@@ -132,6 +137,20 @@ export default function DesignStudio() {
             </Link>
           </div>
         </section>
+
+        {handoff.designUrl && (
+          <section className="legz-card mb-6" aria-labelledby="carried-design-h">
+            <h2 id="carried-design-h" className="legz-h3">Your generated design came with you</h2>
+            <img src={handoff.designUrl} alt={handoff.prompt ? `Generated design: ${handoff.prompt}` : "Your generated design"}
+              className="mx-auto mt-4 max-h-80 w-auto max-w-full rounded-md border object-contain bg-black/40" />
+            {handoff.prompt && <p className="legz-muted mt-3 text-sm">Prompt: {handoff.prompt}</p>}
+            <p className="legz-muted mt-2 text-sm">
+              It is not in your cart yet. Set the exact words below and generate a
+              preview here so spelling can be checked before anything is saved
+              on a real product.
+            </p>
+          </section>
+        )}
 
         <Card>
         <CardHeader>

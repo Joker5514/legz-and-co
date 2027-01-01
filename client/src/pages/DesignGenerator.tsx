@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,8 @@ import { Loader2, Sparkles, ShoppingCart, Download } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
+import { StoreShell } from "@/components/legz/StoreShell";
+import { handoffPath, loadHandoff, saveHandoff } from "@/lib/designHandoff";
 
 interface GeneratedDesign {
   id: number;
@@ -22,15 +24,25 @@ interface GeneratedDesign {
  */
 export default function DesignGenerator() {
   const [, navigate] = useLocation();
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(() => loadHandoff(window.location.search).prompt ?? "");
   const [style, setStyle] = useState("modern");
   const [colorScheme, setColorScheme] = useState("vibrant");
   const [productType, setProductType] = useState("t-shirt");
   const [occasion, setOccasion] = useState("casual");
   const [audience, setAudience] = useState("unisex");
-  const [generatedDesigns, setGeneratedDesigns] = useState<GeneratedDesign[]>([]);
+  const [generatedDesigns, setGeneratedDesigns] = useState<GeneratedDesign[]>(() => {
+    try {
+      const raw = sessionStorage.getItem("legz-generated-designs");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((d: any) => d && typeof d.designUrl === "string") : [];
+    } catch { return []; }
+  });
   const [suggestions, setSuggestions] = useState<any[]>([]);
-  const [selectedDesign, setSelectedDesign] = useState<string | null>(null);
+  const [selectedDesign, setSelectedDesign] = useState<string | null>(() => loadHandoff(window.location.search).designUrl ?? null);
+  // Persist generated work so a reload / trip to the studio never drops it.
+  useEffect(() => {
+    try { sessionStorage.setItem("legz-generated-designs", JSON.stringify(generatedDesigns.slice(0, 12))); } catch { /* quota */ }
+  }, [generatedDesigns]);
   const [isGenerating, setIsGenerating] = useState(false);
 
   const generateDesignMutation = trpc.designGeneration.generateDesign.useMutation();
@@ -140,12 +152,16 @@ export default function DesignGenerator() {
       toast.error("Please select a design first");
       return;
     }
-    toast.info("This preview isn't in your cart yet — finish it in the design studio so it's saved on a real product.");
-    navigate("/design-studio");
+    const chosen = generatedDesigns.find((d) => d.designUrl === selectedDesign);
+    const handoff = { designUrl: selectedDesign, prompt: chosen?.prompt || prompt, style: chosen?.style || style };
+    saveHandoff(handoff);
+    toast.info("This preview isn't in your cart yet — finish it in the design studio so it's saved on a real product. Your design and prompt are carried over.");
+    navigate(handoffPath("/design-studio", handoff));
   };
 
   return (
-    <main className="min-h-screen bg-background py-8">
+    <StoreShell>
+    <main className="bg-background py-8 px-4">
       <div className="container mx-auto">
         <div className="max-w-6xl mx-auto">
           {/* Header */}
@@ -170,7 +186,7 @@ export default function DesignGenerator() {
                   <CardContent className="flex justify-center bg-muted p-8">
                     <img
                       src={selectedDesign}
-                      alt="Generated design"
+                      alt={prompt ? `Generated design: ${prompt}` : "Generated design"}
                       className="max-w-full h-auto rounded-lg shadow-lg max-h-96"
                     />
                   </CardContent>
@@ -191,7 +207,10 @@ export default function DesignGenerator() {
                       {generatedDesigns.map((design) => (
                         <button
                           key={design.id}
-                          onClick={() => setSelectedDesign(design.designUrl)}
+                          type="button"
+                          aria-pressed={selectedDesign === design.designUrl}
+                          aria-label={`Select design: ${design.prompt || design.id}`}
+                          onClick={() => { setSelectedDesign(design.designUrl); if (design.prompt) setPrompt(design.prompt); }}
                           className={`relative rounded-lg overflow-hidden border-2 transition-all ${
                             selectedDesign === design.designUrl
                               ? "border-primary"
@@ -200,8 +219,8 @@ export default function DesignGenerator() {
                         >
                           <img
                             src={design.designUrl}
-                            alt={`Design ${design.id}`}
-                            className="w-full h-32 object-cover"
+                            alt={design.prompt ? `Generated design: ${design.prompt}` : `Design ${design.id}`}
+                            className="w-full h-32 object-contain bg-black/40"
                           />
                           <div className="absolute inset-0 bg-black/0 hover:bg-black/20 transition-all" />
                         </button>
@@ -244,7 +263,7 @@ export default function DesignGenerator() {
                           id="style"
                           value={style}
                           onChange={(e) => setStyle(e.target.value)}
-                          className="w-full border rounded-md px-3 py-2 bg-background"
+                          className="w-full min-h-11 border rounded-md px-3 py-2 bg-background"
                         >
                           <option value="minimalist">Minimalist</option>
                           <option value="bold">Bold & Vibrant</option>
@@ -261,7 +280,7 @@ export default function DesignGenerator() {
                           id="colorScheme"
                           value={colorScheme}
                           onChange={(e) => setColorScheme(e.target.value)}
-                          className="w-full border rounded-md px-3 py-2 bg-background"
+                          className="w-full min-h-11 border rounded-md px-3 py-2 bg-background"
                         >
                           <option value="vibrant">Vibrant</option>
                           <option value="monochrome">Monochrome</option>
@@ -275,7 +294,7 @@ export default function DesignGenerator() {
                         <Button
                           onClick={handleGenerateDesign}
                           disabled={isGenerating || !prompt.trim()}
-                          className="w-full"
+                          className="w-full min-h-11"
                         >
                           {isGenerating ? (
                             <>
@@ -294,7 +313,7 @@ export default function DesignGenerator() {
                           onClick={handleGenerateVariations}
                           disabled={isGenerating || !prompt.trim()}
                           variant="outline"
-                          className="w-full"
+                          className="w-full min-h-11"
                         >
                           {isGenerating ? (
                             <>
@@ -326,7 +345,7 @@ export default function DesignGenerator() {
                           id="productType"
                           value={productType}
                           onChange={(e) => setProductType(e.target.value)}
-                          className="w-full border rounded-md px-3 py-2 bg-background"
+                          className="w-full min-h-11 border rounded-md px-3 py-2 bg-background"
                         >
                           <option value="t-shirt">T-Shirt</option>
                           <option value="hoodie">Hoodie</option>
@@ -341,7 +360,7 @@ export default function DesignGenerator() {
                           id="occasion"
                           value={occasion}
                           onChange={(e) => setOccasion(e.target.value)}
-                          className="w-full border rounded-md px-3 py-2 bg-background"
+                          className="w-full min-h-11 border rounded-md px-3 py-2 bg-background"
                         >
                           <option value="casual">Casual</option>
                           <option value="professional">Professional</option>
@@ -357,7 +376,7 @@ export default function DesignGenerator() {
                           id="audience"
                           value={audience}
                           onChange={(e) => setAudience(e.target.value)}
-                          className="w-full border rounded-md px-3 py-2 bg-background"
+                          className="w-full min-h-11 border rounded-md px-3 py-2 bg-background"
                         >
                           <option value="unisex">Unisex</option>
                           <option value="men">Men</option>
@@ -411,13 +430,13 @@ export default function DesignGenerator() {
                   <Button
                     onClick={() => handleDownloadDesign(selectedDesign)}
                     variant="outline"
-                    className="w-full"
+                    className="w-full min-h-11"
                   >
                     <Download className="w-4 h-4 mr-2" />
                     Download
                   </Button>
 
-                  <Button onClick={handleAddToCart} className="w-full">
+                  <Button onClick={handleAddToCart} className="w-full min-h-11">
                     <ShoppingCart className="w-4 h-4 mr-2" />
                     Finish in design studio
                   </Button>
@@ -428,5 +447,6 @@ export default function DesignGenerator() {
         </div>
       </div>
     </main>
+    </StoreShell>
   );
 }

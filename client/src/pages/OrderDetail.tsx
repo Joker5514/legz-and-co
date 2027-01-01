@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { StoreFooter } from "@/components/legz/StoreFooter";
 import { EmptyState } from "@/components/legz/EmptyState";
 import { ErrorState } from "@/components/legz/ErrorState";
 import { MoneyText } from "@/components/legz/MoneyText";
@@ -151,6 +152,7 @@ export default function OrderDetail() {
           </>
         )}
       </main>
+      <StoreFooter />
     </div>
   );
 }

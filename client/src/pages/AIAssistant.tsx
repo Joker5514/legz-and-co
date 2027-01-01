@@ -6,6 +6,8 @@ import { Loader2, Send, MessageCircle, Sparkles } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { AssistantMarkdown } from "@/components/AssistantMarkdown";
 import { GoldLegzText } from "@/components/legz/BrandName";
+import { StoreShell } from "@/components/legz/StoreShell";
+import { decimalToCents, formatCents } from "@/components/legz/money";
 
 interface Message {
   role: "user" | "assistant";
@@ -84,7 +86,7 @@ export default function AIAssistant() {
   useEffect(() => {
     if (recommendationsData && isLoading) {
       const recommendationText = `Here are my top ${recommendationsData.count} recommendations for you:\n\n${(recommendationsData.recommendations as any[])
-        .map((p: any) => `• **${p.name}** - $${p.basePrice}`)
+        .map((p: any) => `• **${p.name}** - ${decimalToCents(p.basePrice) !== null ? formatCents(decimalToCents(p.basePrice) as number) : "price at checkout"}`)
         .join("\n")}\n\nWould you like more details about any of these products?`;
 
       setMessages((prev) => [
@@ -96,7 +98,8 @@ export default function AIAssistant() {
   }, [recommendationsData, isLoading]);
 
   return (
-    <main className="min-h-screen bg-background">
+    <StoreShell>
+    <main className="bg-background">
       <div className="container mx-auto px-4 py-8">
         <div className="max-w-4xl mx-auto">
           {/* Header */}
@@ -120,7 +123,7 @@ export default function AIAssistant() {
                 <CardContent className="space-y-2">
                   <Button
                     variant="outline"
-                    className="w-full justify-start text-left h-auto py-2"
+                    className="w-full justify-start text-left h-auto min-h-11 py-2"
                     onClick={() => handleGetRecommendations("casual t-shirts")}
                     disabled={isLoading}
                   >
@@ -129,7 +132,7 @@ export default function AIAssistant() {
                   </Button>
                   <Button
                     variant="outline"
-                    className="w-full justify-start text-left h-auto py-2"
+                    className="w-full justify-start text-left h-auto min-h-11 py-2"
                     onClick={() => handleGetRecommendations("hoodies and sweatshirts")}
                     disabled={isLoading}
                   >
@@ -138,7 +141,7 @@ export default function AIAssistant() {
                   </Button>
                   <Button
                     variant="outline"
-                    className="w-full justify-start text-left h-auto py-2"
+                    className="w-full justify-start text-left h-auto min-h-11 py-2"
                     onClick={() => handleGetRecommendations("athletic wear")}
                     disabled={isLoading}
                   >
@@ -147,7 +150,7 @@ export default function AIAssistant() {
                   </Button>
                   <Button
                     variant="outline"
-                    className="w-full justify-start text-left h-auto py-2"
+                    className="w-full justify-start text-left h-auto min-h-11 py-2"
                     onClick={() => handleGetRecommendations("vintage style apparel")}
                     disabled={isLoading}
                   >
@@ -223,12 +226,13 @@ export default function AIAssistant() {
                       value={input}
                       onChange={(e) => setInput(e.target.value)}
                       disabled={isLoading}
-                      className="flex-1"
+                      className="flex-1 min-h-11"
                     />
                     <Button
                       type="submit"
                       aria-label="Send message"
                       disabled={isLoading || !input.trim()}
+                      className="min-h-11 min-w-11"
                       size="icon"
                     >
                       {isLoading ? (
@@ -245,5 +249,6 @@ export default function AIAssistant() {
         </div>
       </div>
     </main>
+    </StoreShell>
   );
 }

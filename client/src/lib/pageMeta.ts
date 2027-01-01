@@ -218,6 +218,24 @@ export function productPageMeta(product: {
   };
 }
 
+/**
+ * Metadata for a staging-preview product (/products/preview-<slug>).
+ * The design is real but not orderable yet, so the page carries its own
+ * title/description/image and canonical preview URL while staying
+ * noindex until it goes live as a real product. (Before this, the
+ * preview slug was parseInt-ed to NaN, the meta effect never matched,
+ * and all 67 previews shared the generic indexable product meta with
+ * no product title or image.)
+ */
+export function previewProductMeta(product: {
+  name?: string | null;
+  description?: string | null;
+  category?: string | null;
+  imageUrl?: string | null;
+}): PageMeta {
+  return { ...productPageMeta({ ...product, status: "staging" }), noindex: true };
+}
+
 /** Dynamic metadata for one published blog post (article OG type). */
 export function blogPostPageMeta(post: {
   title?: string | null;

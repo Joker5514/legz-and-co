@@ -6,6 +6,9 @@ import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
 import { LegzWordmark } from "@/components/legz/BrandName";
 import { productCategories, type ShopProduct } from "./storefront";
+import { MoneyText } from "@/components/legz/MoneyText";
+import { decimalToCents } from "@/components/legz/money";
+import { StoreFooter } from "@/components/legz/StoreFooter";
 
 /** Legz gold for page headings (brand direction, Dec 25 2026). */
 export const LEGZ_GOLD = "#d4af37";
@@ -140,9 +143,9 @@ export function ShopLanding({ products, catalogState }: ShopLandingProps) {
             {catalog.filter((p) => p.imageUrl).slice(0, 6).map((p) => (
               <li key={p.id} className="legz-card legz-card--raised overflow-hidden">
                 <Link href={p.id < 0 && p.slug ? "/products/preview-" + p.slug : "/products/" + p.id}>
-                  <img src={p.imageUrl ?? ""} alt={p.name} className="w-full aspect-[4/5] object-cover rounded-xl" style={{ border: "1px solid rgba(212,175,55,.35)" }} loading="lazy" />
+                  <img src={p.imageUrl ?? ""} alt={p.name} className="w-full aspect-[4/5] object-contain bg-black/40 rounded-xl" style={{ border: "1px solid rgba(212,175,55,.35)" }} loading="lazy" />
                   <span className="block mt-3 font-semibold">{p.name}</span>
-                  <span className="block text-sm" style={gold}>${Number(p.basePrice ?? 0).toFixed(0)} · {p.category}</span>
+                  <span className="block text-sm" style={gold}><MoneyText cents={decimalToCents(p.basePrice)} fallback="Price at launch" />{p.category ? " · " + p.category : ""}</span>
                 </Link>
               </li>
             ))}
@@ -253,6 +256,7 @@ export default function Shop() {
         products={(query.data && query.data.length > 0 ? query.data : stagingCatalog) as ShopProduct[]}
         catalogState={query.isLoading ? "loading" : "ready"}
       />
+      <StoreFooter />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { StoreFooter } from "@/components/legz/StoreFooter";
 import { MoneyText } from "@/components/legz/MoneyText";
 
 /**
@@ -153,6 +154,7 @@ export default function TrackOrder() {
           </section>
         )}
       </main>
+      <StoreFooter />
     </div>
   );
 }

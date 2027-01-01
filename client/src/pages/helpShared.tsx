@@ -4,6 +4,7 @@ import { ChevronDown, Clock, MapPin, Truck, Zap } from "lucide-react";
 import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
 import { LegzWordmark } from "@/components/legz/BrandName";
+import { turnaroundCopy, VERIFIED_TURNAROUND } from "@/lib/shopFacts";
 
 /**
  * Shared shell + verified shop facts for the Help / FAQ / Contact / Policies
@@ -23,7 +24,7 @@ export const SHOP = {
   pickup: "Free local pickup by appointment in Theodore.",
   deliveryFee: "$15",
   deliveryAreas: ["Mobile", "West Mobile", "Theodore", "Irvington", "Grand Bay", "Saraland"],
-  turnaround: "Made to order in 2–3 business days after payment.",
+  turnaround: VERIFIED_TURNAROUND,
   rush: "$20 rush is available on some orders when the schedule allows — message us to confirm before you count on it.",
   spelling: "Exact spelling and placement are confirmed with you before printing.",
 } as const;
@@ -90,7 +91,7 @@ export function ShopInfoCard({ turnaround }: { turnaround?: string | null }) {
       `Local delivery — ${SHOP.deliveryFee}`,
       `To ${SHOP.deliveryAreas.join(", ")}. Message us to confirm delivery to your address.`],
     [<Clock key="i" className="h-5 w-5 shrink-0" aria-hidden="true" style={{ color: "#d4af37" }} />,
-      "Turnaround", turnaround ? `Turnaround set by the store: ${turnaround}.` : SHOP.turnaround],
+      "Turnaround", turnaroundCopy(turnaround)],
     [<Zap key="i" className="h-5 w-5 shrink-0" aria-hidden="true" style={{ color: "#d4af37" }} />,
       "Rush orders", SHOP.rush],
   ];
@@ -119,9 +120,7 @@ export type FaqItem = [string, ReactNode];
 export function buildFaqs(turnaround?: string | null): FaqItem[] {
   return [
     ["How long does my order take?",
-      turnaround
-        ? <>Turnaround set by the store: {turnaround}. If timing matters for a gift or event, message us before ordering so we can confirm.</>
-        : <>Pieces are made to order in 2–3 business days after payment. If you need it by a certain date, message us before ordering so we can confirm it works.</>],
+      <>{turnaroundCopy(turnaround)} If you need it by a certain date, message us before ordering so we can confirm it works.</>],
     ["Can I rush my order?",
       <>Sometimes. A $20 rush is available on some orders when the schedule allows. Message us to confirm rush is open for your piece before you count on a date — we would rather tell you straight than promise and miss.</>],
     ["How do I get my order?",

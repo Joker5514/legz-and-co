@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { ContactCta, HelpShell, LegzGold, SHOP, ShopInfoCard } from "./helpShared";
+import { turnaroundCopy } from "@/lib/shopFacts";
 
 /**
  * /policies — current shop info stated plainly. Owner-posted policy text from
@@ -19,9 +20,7 @@ export default function Policies() {
     ["Shipping beyond the local area",
       <>Shipping outside the local delivery towns is not posted as a standard option right now. Message us to confirm whether we can ship your order and what it would cost.</>],
     ["Turnaround & rush",
-      s?.turnaround
-        ? <>Turnaround set by the store: {s.turnaround}. {SHOP.rush}</>
-        : <>{SHOP.turnaround} {SHOP.rush}</>],
+      <>{turnaroundCopy(s?.turnaround)} {SHOP.rush}</>],
     ["Personalization & spelling",
       <>{SHOP.spelling} Please double-check names, sizes, and colors when you confirm your order — custom pieces are made especially for you. If you spot a mistake after ordering, message us right away with your order number.</>],
     ["Deposit & proof approval",

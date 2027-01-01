@@ -4,6 +4,8 @@ import { StoreHeader } from "@/components/legz/StoreHeader";
 import { StoreFooter } from "@/components/legz/StoreFooter";
 import { LegzWordmark } from "@/components/legz/BrandName";
 import { stagingCatalog } from "../../../shared/conewCatalog";
+import { MoneyText } from "@/components/legz/MoneyText";
+import { decimalToCents } from "@/components/legz/money";
 
 /**
  * /new-releases — Mosaic-style catalog front door for the newest drop:
@@ -57,12 +59,12 @@ export default function NewReleases() {
                 {c.items.map((p) => (
                   <article key={p.slug} className="legz-card legz-card--raised flex flex-col overflow-hidden p-0">
                     <Link href={`/products/preview-${p.slug}`} aria-label={p.name}>
-                      <img src={p.imageUrl} alt={p.name} loading="lazy" className="aspect-[4/3] w-full object-cover" />
+                      <img src={p.imageUrl} alt={p.name} loading="lazy" className="aspect-[4/3] w-full object-contain bg-black/40" />
                     </Link>
                     <div className="flex flex-1 flex-col p-5">
                       <h3 className="legz-display text-lg leading-snug">{p.name}</h3>
                       <p className="legz-muted mt-2 text-sm">{p.colors.join(", ")} · Sizes {p.sizes.join("–")}</p>
-                      <p className="mt-3 text-xl font-semibold text-gold-gradient">${Number(p.basePrice).toFixed(2)}</p>
+                      <p className="mt-3 text-xl font-semibold text-gold-gradient"><MoneyText cents={decimalToCents(p.basePrice)} fallback="Price at launch" /></p>
                       <Link href={`/products/preview-${p.slug}`} className="legz-btn legz-btn--primary legz-btn--block mt-4">View design</Link>
                     </div>
                   </article>

@@ -15,6 +15,7 @@ import { TrustBar } from "@/components/legz/TrustBar";
 import { EMPTY_FORM, FIELD_ORDER, validateCheckout, type CheckoutForm, type FieldErrors } from "./checkoutValidation";
 import { customizationSummary, fulfillmentOptions, personalizationFromCustomization, validateFulfillment, type FulfillmentKind } from "./storefront";
 import { SignInCta } from "@/components/legz/SignInCta";
+import { turnaroundCopy } from "@/lib/shopFacts";
 
 const STEPS = [
   { label: "Cart", state: "done" as const },
@@ -283,9 +284,7 @@ export default function Checkout() {
               )}
             </div>
             {fulfillmentError && <p id="fulfillment-err" className="legz-err" role="alert">{fulfillmentError}</p>}
-            {storeStatus.data?.turnaround && (
-              <p className="text-sm legz-muted">Turnaround: {storeStatus.data.turnaround}.</p>
-            )}
+            <p className="text-sm legz-muted">{turnaroundCopy(storeStatus.data?.turnaround)}</p>
             {fulfillOpts.length > 0 && (
               <p className="text-sm legz-faint">The fee above is the store's set fee. The server total on the right is exactly what Square charges — check it matches before you pay, and contact us if it doesn't.</p>
             )}

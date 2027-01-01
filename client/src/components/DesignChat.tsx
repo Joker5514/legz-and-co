@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { BRAND } from "@shared/brand";
 import { getLoginUrl } from "@/const";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Loader2, Sparkles, RefreshCw, Shirt, X } from "lucide-react";
+import { handoffPath, saveHandoff } from "@/lib/designHandoff";
 
 type Design = { designUrl: string; style: string; prompt: string; demo?: boolean };
 type Msg =
@@ -24,6 +25,7 @@ const STYLES = ["premium gold", "minimalist", "bold", "vintage", "modern"];
  */
 export default function DesignChat() {
   const [open, setOpen] = useState(false);
+  const [suppressed, setSuppressed] = useState(false);
   const [input, setInput] = useState("");
   const [style, setStyle] = useState("premium gold");
   const [lastPrompt, setLastPrompt] = useState("");
@@ -35,6 +37,22 @@ export default function DesignChat() {
     },
   ]);
   const [, navigate] = useLocation();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const close = () => { setOpen(false); window.dispatchEvent(new CustomEvent("legz-float-close", { detail: "design" })); setTimeout(() => triggerRef.current?.focus(), 50); };
+  useEffect(() => {
+    if (open) {
+      window.dispatchEvent(new CustomEvent("legz-float-open", { detail: "design" }));
+      inputRef.current?.focus();
+    }
+  }, [open]);
+  useEffect(() => {
+    const onOther = (e: Event) => { if ((e as CustomEvent).detail !== "design") { setOpen(false); setSuppressed(true); } };
+    const onClose = (e: Event) => { if ((e as CustomEvent).detail !== "design") setSuppressed(false); };
+    window.addEventListener("legz-float-open", onOther);
+    window.addEventListener("legz-float-close", onClose);
+    return () => { window.removeEventListener("legz-float-open", onOther); window.removeEventListener("legz-float-close", onClose); };
+  }, []);
   const { isAuthenticated } = useAuth();
   const status = trpc.designGeneration.status.useQuery(undefined, {
     enabled: open && isAuthenticated,
@@ -122,14 +140,21 @@ export default function DesignChat() {
 
   const applyToGarment = (d: Design) => {
     setOpen(false);
-    navigate(`/customize?design=${encodeURIComponent(d.designUrl)}&prompt=${encodeURIComponent(d.prompt)}`);
+    window.dispatchEvent(new CustomEvent("legz-float-close", { detail: "design" }));
+    const handoff = { designUrl: d.designUrl, prompt: d.prompt, style: d.style };
+    saveHandoff(handoff);
+    navigate(handoffPath("/customize", handoff));
   };
 
+  if (suppressed && !open) return null;
   if (!open)
     return (
       <Button
+        ref={triggerRef}
         data-legz-float
-        className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-4 z-50 min-h-11 rounded-full shadow-[0_8px_30px_rgba(212,175,55,0.35)]"
+        aria-haspopup="dialog"
+        aria-expanded={false}
+        className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] left-4 z-50 min-h-11 rounded-full shadow-[0_8px_30px_rgba(212,175,55,0.35)] min-[560px]:bottom-[calc(1rem+env(safe-area-inset-bottom,0px))]"
         onClick={() => setOpen(true)}
         aria-label="Design with AI chat"
       >
@@ -138,7 +163,9 @@ export default function DesignChat() {
     );
 
   return (
-    <div data-legz-float className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-4 z-50 w-[94vw] max-w-md rounded-2xl border border-gold/30 bg-background shadow-[0_20px_60px_rgba(0,0,0,0.7)] flex flex-col overflow-hidden">
+    <div data-legz-float role="dialog" aria-modal="false" aria-label="Design with AI"
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}
+      className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-4 z-50 flex max-h-[calc(100dvh-5.5rem)] w-[calc(100vw-2rem)] max-w-md flex-col overflow-hidden rounded-2xl border border-gold/30 bg-background shadow-[0_20px_60px_rgba(0,0,0,0.7)]">
       <div className="flex items-center justify-between px-4 py-3 border-b premium-hero sparkle-field">
         <div className="flex items-center gap-2">
           <img src={BRAND.logoDark} alt="" className="h-9 w-auto" />
@@ -147,7 +174,7 @@ export default function DesignChat() {
             <div className="text-xs text-muted-foreground">Describe it. We generate the picture.</div>
           </div>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => setOpen(false)} aria-label="Close design chat">
+        <Button variant="ghost" size="sm" className="min-h-11 min-w-11" onClick={close} aria-label="Close design chat">
           <X className="w-4 h-4" />
         </Button>
       </div>
@@ -161,7 +188,7 @@ export default function DesignChat() {
         </div>
       )}
 
-      <div className="h-96 overflow-y-auto p-3 space-y-3">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3" aria-live="polite">
         {msgs.map((m, i) => (
           <div key={i} className={m.from === "you" ? "text-right" : "text-left"}>
             <span
@@ -175,12 +202,12 @@ export default function DesignChat() {
               <div className="grid grid-cols-1 gap-3 mt-2">
                 {m.designs.map((d, j) => (
                   <div key={j} className="rounded-xl overflow-hidden border border-gold/25 bg-black">
-                    <img src={d.designUrl} alt={d.demo ? `Demo preview (not AI-generated): ${d.prompt}` : `Generated design: ${d.prompt}`} className="w-full aspect-square object-cover" />
+                    <img src={d.designUrl} alt={d.demo ? `Demo preview (not AI-generated): ${d.prompt}` : `Generated design: ${d.prompt}`} className="w-full aspect-square object-contain bg-black" />
                     <div className="flex gap-2 p-2">
-                      <Button size="sm" className="flex-1" onClick={() => applyToGarment(d)}>
+                      <Button size="sm" className="flex-1 min-h-11" onClick={() => applyToGarment(d)}>
                         <Shirt className="w-4 h-4" /> Put on a garment
                       </Button>
-                      <Button size="sm" variant="outline" disabled={busy} onClick={() => run(d.prompt, "one")}>
+                      <Button size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => run(d.prompt, "one")}>
                         <RefreshCw className="w-4 h-4" /> Redo
                       </Button>
                     </div>
@@ -211,9 +238,10 @@ export default function DesignChat() {
         ))}
         {lastPrompt && (
           <button
+            type="button"
             onClick={() => run(lastPrompt, "variations")}
             disabled={busy}
-            className="text-xs rounded-full px-2.5 py-1 border border-gold/40 text-gold-bright"
+            className="min-h-11 text-xs rounded-full px-3 py-1 border border-gold/40 text-gold-bright"
           >
             3 variations
           </button>
@@ -222,6 +250,8 @@ export default function DesignChat() {
 
       <div className="flex gap-2 p-3">
         <Input
+          ref={inputRef}
+          className="min-h-11"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && run(input, "one")}
@@ -230,11 +260,11 @@ export default function DesignChat() {
           aria-label="Describe your design"
         />
         {isAuthenticated ? (
-          <Button onClick={() => run(input, "one")} disabled={busy || !input.trim()}>
+          <Button className="min-h-11" onClick={() => run(input, "one")} disabled={busy || !input.trim()}>
             Generate
           </Button>
         ) : (
-          <Button onClick={() => (window.location.href = getLoginUrl())}>Sign in</Button>
+          <Button className="min-h-11" onClick={() => (window.location.href = getLoginUrl())}>Sign in</Button>
         )}
       </div>
     </div>

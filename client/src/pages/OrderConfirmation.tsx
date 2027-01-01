@@ -8,10 +8,10 @@ import { EmptyState } from "@/components/legz/EmptyState";
 import { ErrorState } from "@/components/legz/ErrorState";
 import { MoneyText } from "@/components/legz/MoneyText";
 import { decimalToCents } from "@/components/legz/money";
-import { Placeholder } from "@/components/legz/Placeholder";
+import { StoreFooter } from "@/components/legz/StoreFooter";
+import { turnaroundCopy } from "@/lib/shopFacts";
 import { Reveal } from "@/components/legz/Reveal";
 import { StoreHeader } from "@/components/legz/StoreHeader";
-import { GoldLegzText } from "@/components/legz/BrandName";
 import { TeeStage } from "@/components/legz/TeeStage";
 import { Tilt } from "@/components/legz/Tilt";
 import { paymentView, progressSteps } from "./orderConfirmationState";
@@ -86,9 +86,9 @@ export default function OrderConfirmation() {
             <>
               <CheckoutStepper steps={progressSteps(s.status)} label="Order progress" className="justify-center my-2" />
               <p className="text-sm legz-muted">
-                Estimated delivery:{" "}
-                {/* TODO(owner): delivery estimate (date range) shown after payment. */}
-                <Placeholder>DATE RANGE</Placeholder>
+                {turnaroundCopy()} We don't post a delivery date range yet —
+                your order page shows every status change, and we'll confirm
+                pickup or delivery timing with you directly.
               </p>
             </>
           )}
@@ -106,9 +106,9 @@ export default function OrderConfirmation() {
             <li>Once payment is confirmed, your order goes into production.</li>
             <li>You'll see every status change on your order page.</li>
             <li>
-              Turnaround and shipping times:{" "}
-              {/* TODO(owner): production turnaround and shipping times - not stated until the owner sets them. */}
-              <Placeholder>set by the owner</Placeholder>
+              {turnaroundCopy()} Pickup, local delivery and any shipping
+              timing are confirmed with you — message us if you need it by
+              a certain date.
             </li>
           </ol>
           {totalCents !== null && (
@@ -127,19 +127,12 @@ export default function OrderConfirmation() {
       <CutoffBanner />
       <StoreHeader />
       <main className="mx-auto max-w-[880px] px-4 pb-16 pt-8 sm:px-10 sm:pt-10">{content}</main>
-      <footer className="mt-8 border-t py-8 text-[13px] legz-faint" style={{ borderColor: "var(--line-700)" }}>
-        <div className="mx-auto flex max-w-[1280px] flex-wrap justify-between gap-4 px-4 sm:px-10">
-          <span><GoldLegzText text="Legz & Co." /> · Custom apparel &amp; design · Made to order</span>
-          <span>
-            {/* TODO(owner): public contact email and phone. */}
-            Contact: <Placeholder>email — owner provides</Placeholder> <Placeholder>phone — owner provides</Placeholder>
-          </span>
-          <span>
-            {/* TODO(owner): returns policy and shipping policy pages. */}
-            Returns policy <Placeholder>owner writes</Placeholder> · Shipping policy <Placeholder>owner confirms</Placeholder>
-          </span>
-        </div>
-      </footer>
+      <div className="mx-auto flex max-w-[880px] flex-wrap gap-x-6 gap-y-1 px-4 pb-10 sm:px-10">
+        <Link href="/support" className="legz-link inline-flex min-h-11 items-center text-sm">Contact the store</Link>
+        <Link href="/policies" className="legz-link inline-flex min-h-11 items-center text-sm">Pickup, delivery &amp; policies</Link>
+        <Link href="/track" className="legz-link inline-flex min-h-11 items-center text-sm">Track your order</Link>
+      </div>
+      <StoreFooter />
     </div>
   );
 }

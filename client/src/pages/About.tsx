@@ -1,5 +1,6 @@
 import { Link } from "wouter";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { StoreFooter } from "@/components/legz/StoreFooter";
 import { GoldLegzText } from "@/components/legz/BrandName";
 
 /** Public About / Meet the Founder page. Bio copy is the owner-approved
@@ -69,6 +70,7 @@ export default function About() {
           </section>
         </div>
       </main>
+      <StoreFooter />
     </>
   );
 }

@@ -13,6 +13,7 @@ import { Tilt } from "@/components/legz/Tilt";
 import { TrustBar } from "@/components/legz/TrustBar";
 import { customizationSummary } from "./storefront";
 import { SignInCta } from "@/components/legz/SignInCta";
+import { turnaroundCopy } from "@/lib/shopFacts";
 
 /**
  * Cart (mockup c05). Every amount is integer cents from cart.quote, which
@@ -170,7 +171,7 @@ export default function Cart() {
             <MoneyText cents={totals?.totalCents} className="text-[22px] font-bold" />
           </div>
           <p className="text-xs legz-faint">Totals are priced on the server; the order is charged exactly this on Square.</p>
-          {status.data?.turnaround && <p className="text-sm legz-muted">Turnaround: {status.data.turnaround}. Pickup / delivery / shipping is chosen at checkout, before you pay.</p>}
+          <p className="text-sm legz-muted">{turnaroundCopy(status.data?.turnaround)} Pickup / delivery / shipping is chosen at checkout, before you pay.</p>
           <button type="button" className="legz-btn legz-btn--primary legz-btn--lg legz-btn--block legz-desktop-only" disabled={!totals} onClick={() => navigate("/checkout")}>
             Checkout
           </button>
