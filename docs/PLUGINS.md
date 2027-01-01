@@ -19,6 +19,7 @@ adapters; the only bridge is `server/routers/plugins.ts`.
 | `suppliers` | Jiffy | S&S Activewear, SanMar (trade), Printify/Printful (POD fallback) | Price/COGS lookup only; never places orders |
 | `ai_calls` | Retell voice runtime on a **Twilio-owned number** | TwiML → shop cell → voicemail + SMS | FAQ, order status, SMS Square link, warm transfer; never card by voice |
 | `outreach_social_ads` | Zernio | Buffer | Schedules already-approved drafts only; draft-approval gate always |
+| `virtual_try_on` | internal demo composite | image-edit provider (optional) | Customer preview only at `/try-on`; never price/cart/checkout |
 
 Contracts live in `shared/plugins.ts`; registry/gates in
 `server/plugins/registry.ts`; adapter interfaces + stubs in
@@ -123,3 +124,28 @@ customer side.
   published), public `/blog` + `/blog/:slug` when AUTO. No fake posts.
 - Other modules remain honest contract stubs until providers are plugged
   in: no fake AI replies, calls, sends, or posts.
+
+
+## Virtual Try-On (`virtual_try_on`, Jan 1 2027)
+
+Legz & Co's own try-on — no third-party workflow platform. Customer surface
+`/try-on`, linked from product pages; footer link renders only in AUTO.
+
+- **Demo mode (default, no keys, no cost):** garment image overlaid on the
+  customer's photo or a stock pose entirely in their browser (position/scale
+  sliders, size-aware width, PNG download). The photo is never uploaded or
+  stored. Labeled "Demo preview — not an AI render" everywhere, including
+  the downloaded image.
+- **AI mode (optional):** set `TRYON_PROVIDER_URL` + `TRYON_PROVIDER_API_KEY`
+  in hosting settings. Server POSTs `{garmentImageUrl, personImageBase64,
+  mimeType, size, color}` with a Bearer key and expects `{imageUrl}` (https).
+  Photo passes through for generation only; this server stores nothing.
+  Provider failure errors explicitly — never a fake AI image. Result labeled
+  "AI preview — fit and colors are approximate".
+- **Gates:** OFF blocks all; DRAFT = Owner/Developer preview; AUTO =
+  customers. Generate requires sign-in, consent checkbox ("my photo / I have
+  permission"), JPG/PNG/WebP ≤5 MB with magic-byte check, burst limit
+  10/min and daily cap `TRYON_DAILY_LIMIT_PER_USER` (default 20).
+- Contract: `shared/tryOn.ts`; adapter: `server/plugins/tryOn.ts`; route:
+  `plugins.virtualTryOn` in `server/routers/plugins.ts`; page:
+  `client/src/pages/VirtualTryOn.tsx`; tests: `server/tryOn.test.ts`.

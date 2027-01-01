@@ -37,7 +37,7 @@ boot with blanks exactly as before. Startup errors name keys, never values.
 | Twilio SMS/calls | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` (+ `OWNER_TRANSFER_NUMBER` for warm transfer) |
 | Email | `RESEND_API_KEY` + `EMAIL_FROM`; `INBOUND_WEBHOOK_SECRET` for inbound |
 | Social publishing | `THREADS_USER_ID`+`THREADS_ACCESS_TOKEN`, `X_ACCESS_TOKEN`, `TIKTOK_ACCESS_TOKEN`, `PINTEREST_ACCESS_TOKEN`+`PINTEREST_BOARD_ID` |
-| Plugins (OFF by default; presence = "configured") | `IDEOGRAM_API_KEY`, `CUSTOMER_SERVICE_PROVIDER_API_KEY`, `SUPPLIER_PROVIDER_API_KEY`, `RETELL_API_KEY`, `OUTREACH_PROVIDER_API_KEY` |
+| Plugins (OFF by default; presence = "configured") | `IDEOGRAM_API_KEY`, `CUSTOMER_SERVICE_PROVIDER_API_KEY`, `SUPPLIER_PROVIDER_API_KEY`, `RETELL_API_KEY`, `OUTREACH_PROVIDER_API_KEY`; Virtual Try-On demo needs no keys, optional AI renders use `TRYON_PROVIDER_URL` + `TRYON_PROVIDER_API_KEY` (+ `TRYON_DAILY_LIMIT_PER_USER`, default 20) |
 | Store Owner login (Heather, management_admin) | `STORE_OWNER_OPEN_ID` — not boot-enforced (staging demo boots before her openId exists), but required before she can sign in as owner |
 | Analytics (Umami, build-time) | `VITE_ANALYTICS_ENDPOINT` + `VITE_ANALYTICS_WEBSITE_ID` (both or neither; Docker build args) |
 

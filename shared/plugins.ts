@@ -17,6 +17,7 @@ export const PLUGIN_IDS = [
   "customer_service",
   "outreach_social_ads",
   "design_studio",
+  "virtual_try_on",
   "suppliers",
 ] as const;
 export type PluginId = (typeof PLUGIN_IDS)[number];
@@ -79,6 +80,19 @@ export const PLUGIN_DEFINITIONS: Record<PluginId, PluginDefinition> = {
     credentialGuidance: "Set IDEOGRAM_API_KEY in the hosting environment (Ideogram dashboard > API keys). Never paste it in chat or the admin page.",
     pilotOrder: 1,
   },
+  virtual_try_on: {
+    id: "virtual_try_on",
+    label: "Virtual Try-On",
+    primaryProvider: "internal",
+    fallbackProviders: ["image-edit-provider"],
+    requiredEnv: [],
+    autoScope: "Customer preview only: demo composite in the browser, or AI preview when a provider is plugged in. Never changes price, cart, or checkout.",
+    description: "Customers preview a garment on their own photo or a stock pose at /try-on. Works as an honest in-browser demo with no provider; an image-edit provider can be plugged in later for AI renders.",
+    category: "creative",
+    customerSurface: "/try-on",
+    credentialGuidance: "No credentials needed for the demo preview. Optional AI renders: set TRYON_PROVIDER_URL and TRYON_PROVIDER_API_KEY in hosting settings. Never paste them in chat or the admin page.",
+    pilotOrder: 6,
+  },
   customer_service: {
     id: "customer_service",
     label: "Customer-service inbox",
@@ -140,6 +154,7 @@ export const DEFAULT_PLUGIN_MODES: Record<PluginId, PluginMode> = {
   customer_service: "OFF",
   outreach_social_ads: "OFF",
   design_studio: "OFF",
+  virtual_try_on: "OFF",
   suppliers: "OFF",
 };
 
