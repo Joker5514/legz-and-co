@@ -370,7 +370,7 @@ export async function lookupOrderTracking(input: {
   const [customer] = await db
     .select()
     .from(customers)
-    .where(eq(customers.id, order.customerId))
+    .where(eq(customers.id, order.customerId ?? -1))
     .limit(1);
   if (customer) {
     knownContacts.push(customer.phone);

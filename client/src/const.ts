@@ -1,4 +1,5 @@
 import { LOGIN_UNAVAILABLE_PATH } from "@shared/loginUrl";
+import { apiUrl } from "./lib/apiBase";
 export { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
 
 // Sign-in starts at the server login route, which mints a crypto-random,
@@ -15,5 +16,5 @@ export const getLoginUrl = (): string => {
     }
     return LOGIN_UNAVAILABLE_PATH;
   }
-  return "/api/oauth/login";
+  return apiUrl("/api/oauth/login");
 };

@@ -26,7 +26,7 @@ export const PERMISSIONS = [
   "square.connect", "square.import", "support.manage", "blog.manage",
   "modules.credentials", "diagnostics.view", "env.health", "danger.zone",
   "payments.held_events", "payments.kill_switch", "square.disconnect",
-  "products.hard_delete", "publish.history",
+  "products.hard_delete", "publish.history", "pos.sell", "pos.devices",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -34,7 +34,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const DEVELOPER_ONLY: ReadonlySet<Permission> = new Set<Permission>([
   "modules.auto", "modules.credentials", "diagnostics.view", "env.health",
   "danger.zone", "payments.held_events", "payments.kill_switch",
-  "square.disconnect", "products.hard_delete", "publish.history",
+  "square.disconnect", "products.hard_delete", "publish.history", "pos.devices",
 ]);
 
 export function can(role: string | null | undefined, permission: Permission): boolean {

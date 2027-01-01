@@ -155,6 +155,7 @@ const PREFIX_META: Array<[string, PageMeta]> = [
   ["/orders/", { title: `Order Details | ${BRAND}`, description: "Your Legz & Co. order details.", noindex: true }],
   ["/order-confirmation/", { title: `Order Confirmation | ${BRAND}`, description: "Your Legz & Co. order confirmation.", noindex: true }],
   ["/owner", { title: `Owner | ${BRAND}`, description: "Legz & Co. owner tools.", noindex: true }],
+  ["/owner/sell", { title: `Sell in person | ${BRAND}`, description: "Legz & Co. in-person sales.", noindex: true }],
   ["/admin", { title: `Admin | ${BRAND}`, description: "Legz & Co. admin.", noindex: true }],
 ];
 

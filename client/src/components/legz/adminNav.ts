@@ -1,4 +1,4 @@
-import { Blocks, Boxes, Diamond, Flag, Home, Inbox, LayoutDashboard, Megaphone, Palette, Power, ScrollText, Settings2, Shirt, Store, Truck, Users, type LucideIcon } from "lucide-react";
+import { Blocks, Boxes, Diamond, Flag, Home, Inbox, LayoutDashboard, Megaphone, Nfc, Palette, Power, ScrollText, Settings2, Shirt, Store, Truck, Users, type LucideIcon } from "lucide-react";
 
 export type BadgeKey = "orders" | "inbox" | "escalations" | "social";
 export type NavCounts = Partial<Record<BadgeKey, number>>;
@@ -24,7 +24,8 @@ export const OWNER_NAV: AdminNavItem[] = [
   { key: "home", label: "Your store", short: "Home", href: "/owner", icon: Home, tab: true },
   { key: "orders", label: "Orders", href: "/admin/orders", icon: Boxes, badge: "orders", tab: true },
   { key: "products", label: "Products & prices", short: "Products", href: "/owner/products", icon: Shirt, tab: true },
-  { key: "switch", label: "Switch my store", short: "Switch", href: "/owner/switch", icon: Store, tab: true },
+  { key: "sell", label: "Sell in person", short: "Sell", href: "/owner/sell", icon: Nfc, tab: true },
+  { key: "switch", label: "Switch my store", short: "Switch", href: "/owner/switch", icon: Store },
   { key: "appearance", label: "Store look", short: "Look", href: "/owner/appearance", icon: Palette },
   // Owner runs modules OFF/DRAFT + blog (docs/ROLES.md); AUTO + credentials stay Developer-only, enforced server-side.
   { key: "modules", label: "Modules & plug-ins", href: "/admin/modules", icon: Blocks },

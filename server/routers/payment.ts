@@ -85,7 +85,16 @@ export const paymentRouter = router({
       // order time (legacy orders fall back to current owner settings);
       // never trust stored client-era totals blindly. Unconfirmed settings
       // or a changed catalog total blocks checkout plainly.
+      // In-person POS sales are collected at the counter (tap/terminal/
+      // link/cash), never through online checkout; custom-amount lines
+      // have no catalog product to re-price here.
+      if (order.channel === "in_person") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "In-person sales are paid at the counter, not through online checkout." });
+      }
       const items = await getOrderItems(order.id);
+      if (items.some((i) => !i.productId)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "This order has custom lines and cannot use online checkout." });
+      }
       const settings = settingsFromSnapshot(order.settingsSnapshot) ?? (await getCheckoutSettings());
       const method = (order.fulfillmentMethod ?? "shipping") as FulfillmentMethod;
       let lines;
@@ -93,7 +102,7 @@ export const paymentRouter = router({
       try {
         lines = await priceItems(
           items.map((i) => ({
-            productId: i.productId,
+            productId: i.productId!,
             variantId: i.variantId ?? undefined,
             quantity: i.quantity,
             personalization: (i.personalization as any) ?? undefined,
