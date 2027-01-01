@@ -574,8 +574,8 @@ export default function ProductCustomizer() {
                     value={variantId ?? ""} onChange={(e) => setVariantId(e.target.value ? Number(e.target.value) : null)}>
                     <option value="">Pick an option…</option>
                     {variants.map((v: any) => (
-                      <option key={v.id} value={v.id} disabled={typeof v.stock === "number" && v.stock <= 0}>
-                        {v.name}{v.size ? ` · Size ${v.size}` : ""}{v.color ? ` · ${v.color}` : ""}{typeof v.stock === "number" && v.stock <= 0 ? " · Sold out" : ""}
+                      <option key={v.id} value={v.id}>
+                        {v.name}{v.size ? ` · Size ${v.size}` : ""}{v.color ? ` · ${v.color}` : ""}{v.stock == null || v.stock === 0 ? " · Made to order" : ""}
                       </option>
                     ))}
                   </select>

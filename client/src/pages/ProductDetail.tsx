@@ -196,16 +196,17 @@ export default function ProductDetail() {
                 aria-invalid={variantError ? true : undefined} aria-describedby={variantError ? "variant-err" : undefined}>
                 {variants.map((v: any) => {
                   const selected = v.id === variantId;
-                  const out = typeof v.stock === "number" && v.stock <= 0;
+                  // Positive stock is tracked; zero or null means made to order.
+                  const madeToOrder = v.stock == null || v.stock === 0;
                   return (
-                    <button key={v.id} type="button" role="radio" aria-checked={selected} disabled={out}
+                    <button key={v.id} type="button" role="radio" aria-checked={selected}
                       className={"legz-option text-left min-h-11" + (selected ? " legz-option--selected" : "")}
                       onClick={() => { setVariantId(v.id); setVariantError(null); }}>
                       <span>
                         <strong>{v.name}</strong>
                         <span className="block text-sm legz-muted">
                           {[v.size && "Size " + v.size, v.color, v.material].filter(Boolean).join(" · ") || "Standard"}
-                          {out ? " · Sold out" : ""}
+                          {madeToOrder ? " · Made to order" : ""}
                         </span>
                       </span>
                       {decimalToCents(v.priceModifier) ? <MoneyText cents={decimalToCents(v.priceModifier)} /> : null}

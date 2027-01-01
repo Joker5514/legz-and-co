@@ -375,6 +375,24 @@ export function buildCartQuote(
   };
 }
 
+/**
+ * Enforce only positive tracked stock. Zero, null and undefined stock mean
+ * made-to-order / untracked, matching the rule from PR #42.
+ */
+export function assertVariantStock(input: {
+  productName: string;
+  variantName: string;
+  stock: number | null | undefined;
+  quantity: number;
+}): void {
+  const stock = input.stock ?? 0;
+  if (stock > 0 && input.quantity > stock) {
+    throw new Error(
+      `Only ${stock} left of ${input.productName} (${input.variantName}). Lower the quantity or contact the store.`,
+    );
+  }
+}
+
 /** Ownership guard: throws unless the record belongs to the customer (or admin). */
 export function assertOwnership(
   recordCustomerId: number | null | undefined,
