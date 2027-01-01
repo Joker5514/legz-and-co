@@ -11,6 +11,8 @@ import { MoneyText } from "@/components/legz/MoneyText";
 import { decimalToCents } from "@/components/legz/money";
 import { filterSortProducts, productCategories, type SortKey } from "./storefront";
 import { stagingCatalog } from "@shared/conewCatalog";
+import { StoreFooter } from "@/components/legz/StoreFooter";
+import { turnaroundCopy } from "@/lib/shopFacts";
 
 /** Shop: search + category/customizable filter + sort over the real catalog. */
 export default function Products() {
@@ -42,7 +44,7 @@ export default function Products() {
           <h1 className="legz-h1 legz-gradient-text mt-2">Shop the collection</h1>
           <p className="legz-muted mt-2">
             Custom apparel, made to order.
-            {status.data?.turnaround ? " Turnaround: " + status.data.turnaround + "." : ""}
+            {" " + turnaroundCopy(status.data?.turnaround)}
           </p>
           <nav className="mt-3 flex flex-wrap gap-x-5 gap-y-1" aria-label="Shop information">
             <Link href="/shop" className="legz-link inline-flex min-h-11 items-center text-sm font-semibold">Shop home</Link>
@@ -118,7 +120,7 @@ export default function Products() {
               {shown.map((p: any) => (
                 <li key={p.id} className="legz-card legz-card--raised flex flex-col gap-3 overflow-hidden">
                   {p.imageUrl ? (
-                    <img src={p.imageUrl} alt={p.name} className="w-full aspect-[4/5] object-cover rounded-xl" style={{ border: "1px solid rgba(212,175,55,.35)" }} loading="lazy" />
+                    <img src={p.imageUrl} alt={p.name} className="w-full aspect-[4/5] object-contain bg-black/40 rounded-xl" style={{ border: "1px solid rgba(212,175,55,.35)" }} loading="lazy" />
                   ) : (
                     <div className="w-full h-52 rounded-xl flex items-center justify-center legz-muted"
                       style={{ background: "var(--ink-800)" }} aria-hidden="true"><BrandName /></div>
@@ -138,6 +140,7 @@ export default function Products() {
           </>
         )}
       </main>
+      <StoreFooter />
     </div>
   );
 }

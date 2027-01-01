@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { ArrowRight, ClipboardCheck, Eye, MessageSquareHeart, Shirt, UserRound } from "lucide-react";
 import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { StoreFooter } from "@/components/legz/StoreFooter";
 import { LegzWordmark } from "@/components/legz/BrandName";
 import { LEGZ_GOLD } from "./Shop";
 
@@ -139,6 +140,7 @@ export default function Sourcing() {
       <CutoffBanner />
       <StoreHeader />
       <SourcingContent />
+      <StoreFooter />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { Loader2, Package } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { StoreFooter } from "@/components/legz/StoreFooter";
 import { EmptyState } from "@/components/legz/EmptyState";
 import { ErrorState } from "@/components/legz/ErrorState";
 import { MoneyText } from "@/components/legz/MoneyText";
@@ -69,6 +70,7 @@ export default function OrderHistory() {
           </ul>
         )}
       </main>
+      <StoreFooter />
     </div>
   );
 }

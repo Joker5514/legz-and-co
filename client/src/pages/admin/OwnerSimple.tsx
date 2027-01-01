@@ -676,7 +676,7 @@ function OwnerSwitchBody() {
           {!!checks.shipping && field("shippingFee", "Shipping fee ($)", { inputMode: "decimal", placeholder: "6.95" })}
           <div className="grid gap-4 sm:grid-cols-2">
             {field("taxPercent", "Tax percent (9 means 9%)", { inputMode: "decimal" })}
-            {field("turnaround", "Turnaround customers should expect", { placeholder: "e.g. Made to order in 3-5 days" })}
+            {field("turnaround", "Turnaround customers should expect", { placeholder: "e.g. Made to order in 2–3 business days after payment" })}
             {field("alertEmail", "Email for new-order alerts", { type: "email", inputMode: "email" })}
             {field("alertPhone", "Phone for new-order alerts", { type: "tel", inputMode: "tel" })}
             {field("nameAddOnFee", "Paid name add-on fee per item ($)", { inputMode: "decimal", placeholder: "5.00" })}

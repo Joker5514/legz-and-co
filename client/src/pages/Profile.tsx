@@ -5,6 +5,7 @@ import { User, LogOut } from "lucide-react";
 import { Link } from "wouter";
 import { toast } from "sonner";
 import { SignInCta } from "@/components/legz/SignInCta";
+import { StoreShell } from "@/components/legz/StoreShell";
 
 /**
  * Profile: read-only account facts from the signed-in session plus real
@@ -21,22 +22,25 @@ export default function Profile() {
 
   if (!loading && !isAuthenticated) {
     return (
-      <main className="min-h-screen bg-background">
+      <StoreShell>
+      <main className="bg-background">
         <div className="container mx-auto px-4 py-12 max-w-xl">
           <h1 className="text-4xl font-bold mb-2 text-foreground">My Profile</h1>
           <p className="text-muted-foreground mb-8">
             Sign in to see your account and orders. You can track an order
             without an account on the{" "}
-            <Link href="/track" className="underline">tracking page</Link>.
+            <Link href="/track" className="underline inline-flex min-h-11 items-center">tracking page</Link>.
           </p>
           <SignInCta label="Sign in" />
         </div>
       </main>
+      </StoreShell>
     );
   }
 
   return (
-    <main className="min-h-screen bg-background">
+    <StoreShell>
+    <main className="bg-background">
       <div className="container mx-auto px-4 py-12">
         <h1 className="text-4xl font-bold mb-2 text-foreground">My Profile</h1>
         <p className="text-muted-foreground mb-8">Your account information</p>
@@ -97,5 +101,6 @@ export default function Profile() {
         </div>
       </div>
     </main>
+    </StoreShell>
   );
 }

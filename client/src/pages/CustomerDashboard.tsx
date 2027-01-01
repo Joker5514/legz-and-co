@@ -1,5 +1,6 @@
 import { Link } from "wouter";
 import { StoreHeader } from "@/components/legz/StoreHeader";
+import { StoreFooter } from "@/components/legz/StoreFooter";
 import { SignInCta } from "@/components/legz/SignInCta";
 import { useAuth } from "@/_core/hooks/useAuth";
 
@@ -29,6 +30,7 @@ export default function CustomerDashboard() {
           </nav>
         )}
       </main>
+      <StoreFooter />
     </div>
   );
 }

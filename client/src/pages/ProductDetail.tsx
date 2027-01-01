@@ -13,7 +13,9 @@ import { MoneyText } from "@/components/legz/MoneyText";
 import { SignInCta } from "@/components/legz/SignInCta";
 import { decimalToCents } from "@/components/legz/money";
 import { fulfillmentOptions, nameRequired, validatePersonalization } from "./storefront";
-import { applyPageMeta, productPageMeta, unavailablePageMeta } from "@/lib/pageMeta";
+import { applyPageMeta, previewProductMeta, productPageMeta, unavailablePageMeta } from "@/lib/pageMeta";
+import { StoreFooter } from "@/components/legz/StoreFooter";
+import { turnaroundCopy } from "@/lib/shopFacts";
 import { stagingBySlug } from "@shared/conewCatalog";
 
 /**
@@ -27,7 +29,9 @@ export default function ProductDetail() {
   const [, navigate] = useLocation();
   const previewSlug = params?.productId?.startsWith("preview-") ? params.productId.slice(8) : null;
   const preview = previewSlug ? stagingBySlug(previewSlug) : undefined;
-  const productId = params?.productId ? parseInt(params.productId, 10) : 0;
+  // Strict numeric id: preview slugs must never parseInt to NaN (that
+  // poisoned the meta path to /products/NaN for all 67 staging designs).
+  const productId = params?.productId && /^\d+$/.test(params.productId) ? Number(params.productId) : 0;
   const { isAuthenticated, loading: authLoading } = useAuth();
   const productQ = trpc.products.getById.useQuery({ id: productId }, { enabled: productId > 0, retry: false });
   const variantsQ = trpc.products.getVariants.useQuery({ productId }, { enabled: productId > 0, retry: false });
@@ -48,13 +52,19 @@ export default function ProductDetail() {
   // Dynamic SEO/social meta from the real product (name, description,
   // image); missing/inactive products are noindexed, never shared as live.
   useEffect(() => {
-    const path = `/products/${productId}`;
+    if (previewSlug) {
+      const path = `/products/preview-${previewSlug}`;
+      applyPageMeta(document, path, window.location.origin,
+        preview ? previewProductMeta(preview) : unavailablePageMeta(path));
+      return;
+    }
+    const path = `/products/${params?.productId ?? ""}`;
     if (product) {
       applyPageMeta(document, path, window.location.origin, productPageMeta(product));
     } else if (productId <= 0 || productQ.isError || (productQ.isSuccess && !product)) {
       applyPageMeta(document, path, window.location.origin, unavailablePageMeta(path));
     }
-  }, [product, productId, productQ.isError, productQ.isSuccess]);
+  }, [preview, previewSlug, params?.productId, product, productId, productQ.isError, productQ.isSuccess]);
   const variants = useMemo(() => variantsQ.data ?? [], [variantsQ.data]);
   const variant = variants.find((v: any) => v.id === variantId) ?? null;
   const mustName = nameRequired({ isCustomizable: product?.isCustomizable, variantName: variant?.name, addName });
@@ -108,7 +118,7 @@ export default function ProductDetail() {
   if (previewSlug) {
     body = preview ? (
       <div className="grid gap-8 mt-6 md:grid-cols-2">
-        <img src={preview.imageUrl} alt={preview.name} className="w-full max-h-[640px] object-cover rounded-2xl" style={{ border: "1px solid rgba(212,175,55,.4)" }} />
+        <img src={preview.imageUrl} alt={preview.name} className="w-full max-h-[640px] object-contain bg-black/40 rounded-2xl" style={{ border: "1px solid rgba(212,175,55,.4)" }} />
         <div className="flex flex-col gap-5">
           <div>
             <p className="text-[0.7rem] font-semibold uppercase tracking-[0.22em]" style={{ color: "#d4af37" }}>{preview.category} · Staging preview</p>
@@ -152,7 +162,7 @@ export default function ProductDetail() {
       <div className="grid gap-8 mt-6 md:grid-cols-2">
         <div>
           {product.imageUrl ? (
-            <img src={product.imageUrl} alt={product.name} className="w-full max-h-[560px] object-cover rounded-2xl" />
+            <img src={product.imageUrl} alt={product.name} className="w-full max-h-[560px] object-contain bg-black/40 rounded-2xl" />
           ) : (
             <div className="w-full h-96 rounded-2xl flex items-center justify-center legz-muted"
               style={{ background: "var(--ink-800)" }} aria-hidden="true"><BrandName /></div>
@@ -169,7 +179,7 @@ export default function ProductDetail() {
             <p className="text-sm legz-muted mt-3">
               {product.category ? product.category + " · " : ""}
               {product.isCustomizable ? "Can be personalized with a name." : "Ready-made design."}
-              {status.data?.turnaround ? " Turnaround: " + status.data.turnaround + "." : ""}
+              {" " + turnaroundCopy(status.data?.turnaround)}
             </p>
             {options.length > 0 && (
               <p className="text-sm legz-muted">
@@ -293,6 +303,7 @@ export default function ProductDetail() {
         <Link href="/products" className="legz-btn legz-btn--ghost legz-btn--sm">← Back to shop</Link>
         {body}
       </main>
+      <StoreFooter />
     </div>
   );
 }

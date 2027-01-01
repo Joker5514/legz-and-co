@@ -4,8 +4,9 @@ import NotFound from "@/pages/NotFound";
 import { Route, Switch, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { applyPageMeta } from "./lib/pageMeta";
+import { shouldHideFloatingPills } from "./lib/shopFacts";
 import SignInUnavailableNotice from "./components/SignInUnavailableNotice";
 
 // Eagerly loaded (critical path — landing page only; every other route
@@ -67,13 +68,33 @@ import { AppearanceProvider } from "./components/legz/AppearanceProvider";
 const ChatWidget = lazy(() => import("./components/ChatWidget"));
 const DesignChat = lazy(() => import("./components/DesignChat"));
 
-/** Keeps title/description/canonical/OG/robots in sync with the route. */
+/** Keeps title/description/canonical/OG/robots in sync with the route,
+ * scrolls to top, and moves focus to the page heading/main so keyboard
+ * and screen-reader users start at the new page, not the old position. */
 function PageMeta() {
   const [location] = useLocation();
+  const first = useRef(true);
   useEffect(() => {
     applyPageMeta(document, location, window.location.origin);
+    if (first.current) { first.current = false; return; }
+    if (window.location.hash) return; // in-page anchor: let the browser land there
+    window.scrollTo({ top: 0 });
+    const target = document.querySelector<HTMLElement>("main h1, main, #main-content");
+    target?.setAttribute("tabindex", "-1");
+    target?.focus({ preventScroll: true });
   }, [location]);
   return null;
+}
+
+function FloatingPills() {
+  const [location] = useLocation();
+  if (shouldHideFloatingPills(location)) return null;
+  return (
+    <Suspense fallback={null}>
+      <ChatWidget />
+      <DesignChat />
+    </Suspense>
+  );
 }
 
 function Router() {
@@ -173,13 +194,10 @@ function App() {
           <SignInUnavailableNotice />
           {/* Bottom padding so fixed Design/Chat pills never cover page
               content at the fold or page end (44px pill + offset + safe area). */}
-          <div id="main-content" tabIndex={-1} style={{ paddingBottom: "calc(5.5rem + env(safe-area-inset-bottom, 0px))" }}>
+          <div id="main-content" tabIndex={-1} className="pb-[calc(8.75rem+env(safe-area-inset-bottom,0px))] min-[560px]:pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]">
             <Router />
           </div>
-          <Suspense fallback={null}>
-            <ChatWidget />
-            <DesignChat />
-          </Suspense>
+          <FloatingPills />
           </AppearanceProvider>
         </TooltipProvider>
       </ThemeProvider>

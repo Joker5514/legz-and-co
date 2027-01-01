@@ -6,6 +6,8 @@ import { CutoffBanner } from "@/components/legz/CutoffBanner";
 import { StoreHeader } from "@/components/legz/StoreHeader";
 import { MoneyText } from "@/components/legz/MoneyText";
 import { fulfillmentOptions } from "./storefront";
+import { turnaroundCopy } from "@/lib/shopFacts";
+import { StoreFooter } from "@/components/legz/StoreFooter";
 
 /**
  * /support hub (distinct /help, /faq, /contact, /policies live alongside).
@@ -22,8 +24,7 @@ export default function SupportCenter() {
   const options = fulfillmentOptions(s as any);
   const faq: Array<[string, React.ReactNode]> = [
     ["How long does my order take?",
-      s?.turnaround ? <>Turnaround set by the store: {s.turnaround}.</>
-        : "The store hasn't posted a turnaround time yet — ask us below before you order if timing matters."],
+      <>{turnaroundCopy(s?.turnaround)} If timing matters for a gift or event, message us before ordering so we can confirm.</>],
     ["How do I get my order?",
       options.length ? (
         <ul className="list-disc pl-5">
@@ -36,7 +37,7 @@ export default function SupportCenter() {
     ["Can I put a name on it?",
       "Yes on customizable products — tick “Add a name to it” on the product page and type the name exactly how it should read. If you paid for a name add-on, the name is required before it can go in your cart."],
     ["How do I check my order?",
-      <>Use <Link href="/track" className="legz-link">Track your order</Link> with your order number and the email or phone from checkout — no account needed. Signed in? <Link href="/orders" className="legz-link">My orders</Link> shows the same status.</>],
+      <>Use <Link href="/track" className="legz-link inline-flex min-h-11 items-center">Track your order</Link> with your order number and the email or phone from checkout — no account needed. Signed in? <Link href="/orders" className="legz-link inline-flex min-h-11 items-center">My orders</Link> shows the same status.</>],
     ["What if something's wrong with my order?",
       s?.policies?.refund ? s.policies.refund
         : "Contact us below with your order number and a photo of the problem. The store hasn't posted a written refund policy yet, so we'll handle it with you directly."],
@@ -91,6 +92,7 @@ export default function SupportCenter() {
 
         <div className="mt-6"><ContactForm idPrefix="sup" /></div>
       </main>
+      <StoreFooter />
     </div>
   );
 }

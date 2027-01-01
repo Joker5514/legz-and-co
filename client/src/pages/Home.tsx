@@ -2,24 +2,24 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { trpc } from "@/lib/trpc";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Loader2, Sparkles, Zap, Heart, Share2 } from "lucide-react";
 import { getLoginUrl } from "@/const";
 import { BRAND } from "@shared/brand";
 import { BrandName, GoldLegzText } from "@/components/legz/BrandName";
+import { MoneyText } from "@/components/legz/MoneyText";
+import { decimalToCents } from "@/components/legz/money";
+import { stagingCatalog } from "@shared/conewCatalog";
 
 export default function Home() {
   const { user, loading: authLoading, isAuthenticated } = useAuth();
   const [, navigate] = useLocation();
-  const { data: products, isLoading: productsLoading } = trpc.products.list.useQuery({ limit: 6 });
-
-  if (authLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="animate-spin w-8 h-8" />
-      </div>
-    );
-  }
+  const { data: liveProducts, isLoading: productsLoading } = trpc.products.list.useQuery({ limit: 6 }, { retry: false });
+  // Never block the page on auth, and never show an empty featured row
+  // while the live catalog is empty/unreachable: fall back to the real
+  // staging designs (preview links, ordering opens at launch).
+  const stagingFallback = !productsLoading && (!liveProducts || liveProducts.length === 0);
+  const products = (stagingFallback ? stagingCatalog.slice(0, 6) : liveProducts ?? []) as Array<any>;
 
   return (
     <div className="min-h-screen bg-background">
@@ -28,32 +28,40 @@ export default function Home() {
         <div className="container mx-auto px-4 h-16 flex items-center justify-between">
           {/* No small header logo on home (Randy, Dec 25): the large hero
               logo below is the one logo on this page. */}
-          <span className="tracking-[0.25em] uppercase text-xs text-muted-foreground">Custom Apparel &amp; Design</span>
-          <div className="flex items-center gap-4">
-            {isAuthenticated ? (
+          <span className="hidden min-[420px]:block tracking-[0.25em] uppercase text-xs text-muted-foreground">Custom Apparel &amp; Design</span>
+          <div className="ml-auto flex items-center gap-1 sm:gap-4">
+            {authLoading ? (
               <>
-                <Button variant="ghost" onClick={() => navigate("/products")}>
+                <Button variant="ghost" className="min-h-11 px-3 sm:px-4" onClick={() => navigate("/products")}>Shop</Button>
+                <Button variant="ghost" className="min-h-11 px-3 sm:px-4" onClick={() => navigate("/cart")}>Cart</Button>
+                <span role="status" aria-label="Checking sign-in" className="inline-flex min-h-11 items-center px-2">
+                  <Loader2 className="animate-spin motion-reduce:animate-none w-5 h-5" aria-hidden="true" />
+                </span>
+              </>
+            ) : isAuthenticated ? (
+              <>
+                <Button variant="ghost" className="min-h-11 px-3 sm:px-4" onClick={() => navigate("/products")}>
                   Shop
                 </Button>
-                <Button variant="ghost" onClick={() => navigate("/dashboard")}>
+                <Button variant="ghost" className="min-h-11 px-3 sm:px-4 hidden sm:inline-flex" onClick={() => navigate("/dashboard")}>
                   Dashboard
                 </Button>
-                <Button variant="ghost" onClick={() => navigate("/cart")}>
+                <Button variant="ghost" className="min-h-11 px-3 sm:px-4" onClick={() => navigate("/cart")}>
                   Cart
                 </Button>
                 {user?.role === "management_admin" && (
-                  <Button variant="ghost" onClick={() => navigate("/owner")}>
+                  <Button variant="ghost" className="min-h-11 px-3 sm:px-4 hidden md:inline-flex" onClick={() => navigate("/owner")}>
                     Admin
                   </Button>
                 )}
                 {user?.role === "super_admin" && (
-                  <Button variant="ghost" onClick={() => navigate("/owner")}>
+                  <Button variant="ghost" className="min-h-11 px-3 sm:px-4 hidden md:inline-flex" onClick={() => navigate("/owner")}>
                     Super Admin
                   </Button>
                 )}
               </>
             ) : (
-              <Button onClick={() => (window.location.href = getLoginUrl())}>
+              <Button className="min-h-11" onClick={() => (window.location.href = getLoginUrl())}>
                 Sign In
               </Button>
             )}
@@ -125,41 +133,50 @@ export default function Home() {
           <h2 className="text-3xl md:text-4xl font-bold mb-12 text-gold-gradient">Featured Products</h2>
 
           {productsLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="animate-spin w-8 h-8" />
-            </div>
-          ) : products && products.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {products.map((product) => (
-                <Card
-                  key={product.id}
-                  className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow"
-                  onClick={() => navigate(`/products/${product.id}`)}
-                >
-                  {product.imageUrl ? (
-                    <img src={product.imageUrl} alt={product.name} className="h-48 w-full object-cover" loading="lazy" />
-                  ) : (
-                    <div className="bg-muted h-48 flex items-center justify-center" aria-hidden="true">
-                      <span className="text-muted-foreground"><BrandName variant="and" /></span>
-                    </div>
-                  )}
-                  <div className="p-4">
-                    <h3 className="text-lg font-semibold mb-2">{product.name}</h3>
-                    <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
-                      {product.description}
-                    </p>
-                    <div className="flex items-center justify-between">
-                      <span className="text-2xl font-bold">${product.basePrice}</span>
-                      <Button size="sm">View</Button>
-                    </div>
-                  </div>
-                </Card>
-              ))}
+            <div className="flex items-center justify-center py-12" role="status">
+              <Loader2 className="animate-spin motion-reduce:animate-none w-8 h-8" aria-hidden="true" />
+              <span className="sr-only">Loading featured products…</span>
             </div>
           ) : (
-            <div className="text-center py-12">
-              <p className="text-muted-foreground mb-4">No products available yet. Check back soon!</p>
-            </div>
+            <>
+              {stagingFallback && (
+                <p className="text-center text-muted-foreground mb-8" role="status">
+                  Staging preview — these real designs are staged for owner approval; ordering opens at launch.
+                </p>
+              )}
+              <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {products.map((product) => {
+                  const href = product.id < 0 && product.slug ? `/products/preview-${product.slug}` : `/products/${product.id}`;
+                  return (
+                    <li key={product.id}>
+                      <Card className="overflow-hidden hover:shadow-lg transition-shadow h-full">
+                        <Link href={href} className="block focus-visible:outline-2" aria-label={`View ${product.name}`}>
+                          {product.imageUrl ? (
+                            <img src={product.imageUrl} alt={product.name} className="h-56 w-full object-contain bg-black/40" loading="lazy" />
+                          ) : (
+                            <div className="bg-muted h-56 flex items-center justify-center" aria-hidden="true">
+                              <span className="text-muted-foreground"><BrandName variant="and" /></span>
+                            </div>
+                          )}
+                        </Link>
+                        <div className="p-4">
+                          <h3 className="text-lg font-semibold mb-2">
+                            <Link href={href} className="inline-flex min-h-11 items-center hover:underline">{product.name}</Link>
+                          </h3>
+                          <p className="text-sm text-muted-foreground mb-4 line-clamp-2">{product.description}</p>
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-2xl font-bold"><MoneyText cents={decimalToCents(product.basePrice)} fallback="Price at launch" /></span>
+                            <Button size="sm" className="min-h-11" asChild>
+                              <Link href={href} aria-label={`View ${product.name}`}>View</Link>
+                            </Button>
+                          </div>
+                        </div>
+                      </Card>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
 
           <div className="text-center mt-12">
@@ -198,33 +215,33 @@ export default function Home() {
             <div>
               <h4 className="font-semibold mb-4">Shop</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="/products" className="hover:text-foreground">Products</a></li>
-                <li><a href="/shop" className="hover:text-foreground">Shop all</a></li>
-                <li><a href="/reviews" className="hover:text-foreground">Reviews</a></li>
+                <li><a href="/products" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">Products</a></li>
+                <li><a href="/shop" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">Shop all</a></li>
+                <li><a href="/reviews" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">Reviews</a></li>
               </ul>
             </div>
             <div>
               <h4 className="font-semibold mb-4">Support</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="/help" className="hover:text-foreground">Help Center</a></li>
-                <li><a href="/contact" className="hover:text-foreground">Contact</a></li>
-                <li><a href="/policies" className="hover:text-foreground">Pickup, delivery &amp; shipping</a></li>
+                <li><a href="/help" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">Help Center</a></li>
+                <li><a href="/contact" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">Contact</a></li>
+                <li><a href="/policies" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">Pickup, delivery &amp; shipping</a></li>
               </ul>
             </div>
             <div>
               <h4 className="font-semibold mb-4">Company</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="/about" className="hover:text-foreground">Meet the Owner</a></li>
-                <li><a href="/orders" className="hover:text-foreground">My orders</a></li>
-                <li><a href="/cart" className="hover:text-foreground">Cart</a></li>
+                <li><a href="/about" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">Meet the Owner</a></li>
+                <li><a href="/orders" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">My orders</a></li>
+                <li><a href="/cart" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">Cart</a></li>
               </ul>
             </div>
             <div>
               <h4 className="font-semibold mb-4">Legal</h4>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li><a href="/policies" className="hover:text-foreground">Privacy</a></li>
-                <li><a href="/policies" className="hover:text-foreground">Terms</a></li>
-                <li><a href="/policies" className="hover:text-foreground">Policies</a></li>
+                <li><a href="/policies" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">Privacy</a></li>
+                <li><a href="/policies" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">Terms</a></li>
+                <li><a href="/policies" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline">Policies</a></li>
               </ul>
             </div>
           </div>
