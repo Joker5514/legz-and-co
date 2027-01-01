@@ -28,9 +28,9 @@ export const assistantRouter = router({
         conversationHistory: z.array(
           z.object({
             role: z.enum(["user", "assistant"]),
-            content: z.string(),
+            content: z.string().max(2000),
           })
-        ).optional(),
+        ).max(20).optional(),
         userId: z.number().optional(),
       })
     )
@@ -67,7 +67,7 @@ Always encourage customers to explore our customization options for a unique loo
         // Add conversation history if provided
         if (input.conversationHistory && input.conversationHistory.length > 0) {
           messages.push(
-            ...input.conversationHistory.map((msg) => ({
+            ...input.conversationHistory.slice(-20).map((msg) => ({
               role: msg.role as "user" | "assistant",
               content: msg.content,
             }))

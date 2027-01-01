@@ -544,6 +544,13 @@ export async function processSquareEvent(db: Db, event: any, deps: SquareEventDe
         return finalize({ outcome: "marked_paid", deactivateLink: { orderId: order.id, squarePaymentLinkId: order.squarePaymentLinkId } });
       }
 
+      if (type.startsWith("dispute.")) {
+        // Chargeback/dispute: never mutate order money state from the
+        // event alone; dead-letter it owner-visible for manual handling
+        // in Square (evidence deadlines are Square-side).
+        return finalize({ outcome: "amount_mismatch", deadLetter: { eventId: "", created: false,
+          details: { squareOrderId: event?.data?.object?.dispute?.payment_id ?? undefined } } });
+      }
       if ((type === "refund.created" || type === "refund.updated") && refund?.id) {
         await applyRefundUpdate(tx as unknown as Db, refund);
         return finalize({ outcome: "refund_recorded" });
@@ -633,7 +640,14 @@ async function notifyIgnoredPayment(order: { id: number; status: string | null; 
 }
 
 /** Upsert a refund row from Square's refund object and re-derive the order state. */
+export function isValidSquareRefund(refund: any): boolean {
+  const amount = refund?.amount_money?.amount;
+  const currency = refund?.amount_money?.currency ?? "USD";
+  return Boolean(refund?.id) && Number.isInteger(amount) && amount > 0 && currency === "USD";
+}
+
 export async function applyRefundUpdate(db: Db, refund: any) {
+  if (!isValidSquareRefund(refund)) return;
   const next = mapSquareRefundStatus(refund.status);
   let [row] = await db.select().from(refunds).where(eq(refunds.squareRefundId, refund.id)).limit(1);
   let orderId: number | undefined = row?.orderId;
