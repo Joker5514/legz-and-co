@@ -38,10 +38,24 @@ export function csrfGuard(env: NodeJS.ProcessEnv = process.env) {
   };
 }
 
-/** M10: baseline security headers (no CSP yet - see PR notes). */
+/** Baseline security headers incl. CSP (frame-ancestors none). */
 export function securityHeaders(env: NodeJS.ProcessEnv = process.env) {
   const prod = isProductionLikeEnv(env);
   return (_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader("Content-Security-Policy", [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https:",
+      "media-src 'self' data: blob:",
+      "connect-src 'self' https:",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self' https://connect.squareup.com https://squareup.com",
+      "object-src 'none'",
+    ].join("; "));
+    res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");

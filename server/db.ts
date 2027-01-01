@@ -167,6 +167,12 @@ export async function getOrCreateCustomer(userId: number) {
 // PRODUCT QUERIES
 // ============================================================================
 
+/** Public product shape: never leak Square import identity/hash. */
+export function publicProduct(p: any) {
+  const { squareItemId, squareImportHash, squareImportedAt, squareImageUrl, ...rest } = p;
+  return { ...rest, imageUrl: p.imageUrl ?? squareImageUrl ?? null };
+}
+
 export async function getProducts(limit = 50, offset = 0) {
   const db = await getDb();
   if (!db) {
@@ -181,7 +187,7 @@ export async function getProducts(limit = 50, offset = 0) {
       .where(eq(products.status, "active"))
       .limit(limit)
       .offset(offset);
-    return rows.map((p: any) => ({ ...p, imageUrl: p.imageUrl ?? p.squareImageUrl ?? null }));
+    return rows.map((p: any) => publicProduct(p));
   } catch (error) {
     console.error("[Database] Failed to get products:", safeError(error));
     // Return empty array instead of throwing to allow page to load
@@ -197,8 +203,9 @@ export async function getProductById(id: number) {
   }
 
   try {
-    const rows = await db.select().from(products).where(eq(products.id, id)).limit(1);
-    return rows.map((p: any) => ({ ...p, imageUrl: p.imageUrl ?? p.squareImageUrl ?? null }));
+    const rows = await db.select().from(products)
+      .where(and(eq(products.id, id), eq(products.status, "active"))).limit(1);
+    return rows.map((p: any) => publicProduct(p));
   } catch (error) {
     console.error("[Database] Failed to get product by id:", safeError(error));
     return [];
@@ -373,6 +380,12 @@ export async function priceItems(
       const variant = variantRows[0];
       if (!variant || variant.productId !== item.productId || (variant.status ?? "active") !== "active") {
         throw new TRPCError({ code: "BAD_REQUEST", message: `Variant ${item.variantId} does not belong to product ${item.productId}` });
+      }
+      // Tracked stock (>0) is enforced; 0 = made-to-order/untracked
+      // (owner sets stock in admin to track a variant).
+      if ((variant.stock ?? 0) > 0 && item.quantity > (variant.stock ?? 0)) {
+        throw new TRPCError({ code: "BAD_REQUEST",
+          message: `Only ${variant.stock} left of ${product.name} (${variant.name}). Lower the quantity or contact the store.` });
       }
       unitCents += toCents(variant.priceModifier);
       name = `${product.name} (${variant.name})`;
@@ -817,7 +830,7 @@ export async function getBundleById(bundleId: number) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
 
-  return db.select().from(bundles).where(eq(bundles.id, bundleId)).limit(1);
+  return db.select().from(bundles).where(and(eq(bundles.id, bundleId), eq(bundles.isActive, true))).limit(1);
 }
 
 export async function getBundleItems(bundleId: number) {

@@ -319,7 +319,7 @@ export function mapSquareCatalog(objects: any[]): SquareProductDraft[] {
           id: String(v.id),
           name: String(vd.name ?? "Regular").slice(0, 100),
           sku: vd.sku ? String(vd.sku).slice(0, 100) : null,
-          priceCents: Number.isInteger(amount) && amount >= 0 ? amount : null,
+          priceCents: Number.isInteger(amount) && amount > 0 && (vd.price_money?.currency ?? "USD") === "USD" ? amount : null,
         };
       })
       .filter((v: any) => v.priceCents !== null);

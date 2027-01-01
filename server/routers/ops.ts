@@ -293,6 +293,8 @@ export const opsRouter = router({
       const inbox = await listInbox(200);
       const msg = inbox.find((m) => m.id === input.id);
       if (!msg) throw new Error("Message not found");
+      if (!["pending", "pending_approval", "awaiting_approval", "draft", "open", "new"].includes(msg.status ?? "pending"))
+        return { status: msg.status, detail: "Already handled — not sent again" };
       await assertChannelNotOff(msg.channel);
       const text = input.editedReply || msg.aiReply || "";
       if (!text) throw new Error("No reply to send");
@@ -361,6 +363,8 @@ export const opsRouter = router({
       const posts = await listPosts(200);
       const post = posts.find((p) => p.id === input.id);
       if (!post) throw new Error("Post not found");
+      if (["published", "scheduled", "sent"].includes(post.status ?? ""))
+        return { status: post.status, detail: "Already published/scheduled — not sent again" };
       const content = input.editedContent || post.content;
       if (!input.publishNow) { await updatePost(input.id, { content, status: "approved" }); return { status: "approved" }; }
       const result = await publishPost({ platform: post.platform, content, hashtags: post.hashtags ?? "", linkUrl: post.linkUrl, imageUrl: post.imageUrl });
@@ -424,6 +428,8 @@ export const opsRouter = router({
     .mutation(async ({ input }) => {
       const draft = (await listOutreach(200)).find((o) => o.id === input.id);
       if (!draft) throw new Error("Draft not found");
+      if (!["pending", "pending_approval", "draft"].includes(draft.status ?? "pending"))
+        return { status: draft.status, detail: "Already handled — not sent again" };
       const body = input.editedBody || draft.body;
       if (draft.kind === "kb_faq") {
         const meta = JSON.parse(draft.subject ?? "{}");
