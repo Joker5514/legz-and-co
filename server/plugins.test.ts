@@ -25,11 +25,14 @@ describe("plugin registry defaults and gates", () => {
   it("defaults every plugin OFF (fail-closed)", () => {
     for (const id of PLUGIN_IDS) expect(DEFAULT_PLUGIN_MODES[id]).toBe("OFF");
     const status = buildPluginStatus(DEFAULT_PLUGIN_MODES, emptyEnv);
-    expect(status).toHaveLength(6);
+    expect(status).toHaveLength(7);
     expect(status.every((p) => p.mode === "OFF" && p.effective === "off")).toBe(true);
-    // Blog is internal (no provider env); every provider module is unconfigured.
-    expect(status.filter((p) => p.id !== "blog").every((p) => p.providerConfigured === false)).toBe(true);
+    // Blog + Virtual Try-On are internal (no provider env needed);
+    // every provider module is unconfigured.
+    expect(status.filter((p) => p.id !== "blog" && p.id !== "virtual_try_on").every((p) => p.providerConfigured === false)).toBe(true);
     expect(status.find((p) => p.id === "blog")!.providerConfigured).toBe(true);
+    expect(status.find((p) => p.id === "virtual_try_on")!.providerConfigured).toBe(true);
+    expect(status.find((p) => p.id === "virtual_try_on")!.customerSurface).toBe("/try-on");
   });
 
   it("corrupt or partial persisted settings collapse to OFF", () => {

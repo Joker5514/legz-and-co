@@ -18,7 +18,9 @@ import {
   type DesignPreviewResult,
 } from "@shared/plugins";
 import { assertPluginUsable, getPluginModes, getPluginStatus, publicModuleVisibility, redactPluginStatusForRole, setPluginMode } from "../plugins/registry";
-import { assertAiRateLimit } from "../rateLimit";
+import { assertAiRateLimit, rateLimited, positiveIntEnv } from "../rateLimit";
+import { generateTryOn, tryOnAiConfigured } from "../plugins/tryOn";
+import { TRYON_SIZES } from "@shared/tryOn";
 import type { PluginId, PluginMode } from "@shared/plugins";
 import { createPost, deletePost, getPublicPost, listAdminPosts, listPublicPosts, updatePost } from "../plugins/blog";
 import {
@@ -285,6 +287,48 @@ export const pluginsRouter = router({
       .mutation(async ({ input }) =>
         createAiCallsStub().handleCallEvent(await getPluginModes(), input),
       ),
+  }),
+
+  virtualTryOn: router({
+    /** Public availability + honest mode. Presence booleans only. */
+    status: publicProcedure.query(async () => {
+      const modes = await getPluginModes();
+      return {
+        mode: modes.virtual_try_on,
+        customerVisible: modes.virtual_try_on === "AUTO",
+        aiConfigured: tryOnAiConfigured(),
+        previewKind: tryOnAiConfigured() ? ("ai" as const) : ("demo-composite" as const),
+      };
+    }),
+    /**
+     * Generate a try-on preview. Auth required (same as AI design),
+     * per-user daily cap, module toggle enforced server-side. Demo mode
+     * returns no server image — the client composites locally and the
+     * customer's photo never leaves their browser.
+     */
+    generate: protectedProcedure
+      .input(z.object({
+        garmentName: z.string().trim().min(1).max(200),
+        garmentImageUrl: z.string().trim().min(1).max(2000),
+        size: z.enum(TRYON_SIZES),
+        color: z.string().trim().max(60).optional(),
+        consent: z.boolean(),
+        person: z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("upload"), mimeType: z.string().max(60), base64: z.string().max(7_000_000) }),
+          z.object({ kind: z.literal("stock"), poseId: z.string().max(60) }),
+        ]),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        // Garment must be a store product image or a public https URL.
+        if (!input.garmentImageUrl.startsWith("/products/") && !isSafePreviewUrl(input.garmentImageUrl)) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Pick a garment from the shop first." });
+        }
+        assertAiRateLimit("try-on", ctx.user.id, 10);
+        if (rateLimited(`try-on-daily:${ctx.user.id}`, positiveIntEnv("TRYON_DAILY_LIMIT_PER_USER", 20), 24 * 60 * 60 * 1000)) {
+          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Daily try-on limit reached — try again tomorrow." });
+        }
+        return generateTryOn(await getPluginModes(), ctx.user.role, input);
+      }),
   }),
 
   outreach: router({

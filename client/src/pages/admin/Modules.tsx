@@ -74,7 +74,7 @@ function ModulesBody() {
                 ))}
               </p>
             )}
-            {(canCredentials || p.id === "blog") && (
+            {(canCredentials || p.id === "blog" || p.id === "virtual_try_on") && (
               <p className="legz-muted" style={{ marginTop: 4, fontSize: 14 }}>{p.credentialGuidance}</p>
             )}
             {!canCredentials && !p.providerConfigured && (
@@ -104,6 +104,13 @@ function ModulesBody() {
               <p className="legz-muted" style={{ marginTop: 12, fontSize: 14 }}>Switch Blog to DRAFT to write posts. Published posts reach customers only in AUTO.</p>
             )}
             {p.id === "blog" && p.mode !== "OFF" && <BlogManager />}
+            {p.id === "virtual_try_on" && (
+              <p className="legz-muted" style={{ marginTop: 12, fontSize: 14 }}>
+                Plain-English: OFF hides try-on. DRAFT lets you preview it at <code>/try-on</code>. AUTO shows it to customers.
+                It works right away as a demo preview on the customer's own device — no keys, no cost.
+                AI renders are optional: once the Developer sets the NVIDIA key in hosting settings, previews render on NVIDIA free trial credits first (not unlimited — the balance lives at build.nvidia.com), with Gemini as a paid fallback at about 4 cents a preview on Randy's Google account and a daily store cap so it can't run away.
+              </p>
+            )}
           </section>
         ))}
       </div>

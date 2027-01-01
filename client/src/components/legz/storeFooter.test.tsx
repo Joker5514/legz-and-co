@@ -32,6 +32,7 @@ const EXPECTED: Record<string, string> = {
   "New Releases": "/new-releases",
   "Custom Shirts": "/custom-shirts",
   "Design Studio": "/design-studio",
+  "Virtual Try-On": "/try-on",
   Blog: "/blog",
   Help: "/help",
   FAQ: "/faq",
@@ -56,12 +57,17 @@ describe("StoreFooter subpage link map", () => {
     blogVisible = false;
   });
 
+  it("hides Virtual Try-On while the module is OFF/DRAFT and shows it in AUTO", () => {
+    expect(footerLinkGroups(true, false).flatMap((g) => g.links).some((l) => l.href === "/try-on")).toBe(false);
+    expect(footerLinkGroups(true, true).flatMap((g) => g.links).some((l) => l.href === "/try-on")).toBe(true);
+  });
+
   it("renders a labelled footer nav with 44px link targets", () => {
     blogVisible = true;
     const html = renderFooter();
     blogVisible = false;
     expect(html).toContain('aria-label="Footer"');
-    for (const [label, href] of Object.entries(EXPECTED)) {
+    for (const [label, href] of Object.entries(EXPECTED).filter(([label]) => label !== "Virtual Try-On")) {
       expect(html).toContain(`href="${href}"`);
       expect(html).toContain(label.replace("&", "&amp;"));
     }

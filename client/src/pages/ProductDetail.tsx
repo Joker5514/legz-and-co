@@ -128,7 +128,7 @@ export default function ProductDetail() {
             </div>
           )}
           <p className="legz-card text-sm" role="status"><strong>Staging preview.</strong> This design is staged for owner approval — ordering opens at launch. Checkout stays closed until the owner confirms store rules.</p>
-          <Link href="/products" className="legz-btn legz-btn--primary legz-btn--lg">Browse all designs</Link>
+          <div className="flex flex-wrap gap-3"><Link href={`/try-on?product=${preview.slug}`} className="legz-btn legz-btn--primary legz-btn--lg">Virtual Try-On</Link><Link href="/products" className="legz-btn legz-btn--ghost legz-btn--lg">Browse all designs</Link></div>
         </div>
       </div>
     ) : (
@@ -251,6 +251,8 @@ export default function ProductDetail() {
                 <Plus className="h-4 w-4" aria-hidden="true" /></button>
             </div>
           </div>
+
+          <p><Link href="/try-on" className="legz-btn legz-btn--ghost min-h-11">Virtual Try-On — preview it on you</Link></p>
 
           {!authLoading && !isAuthenticated ? (
             <div className="legz-option flex-wrap">

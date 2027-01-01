@@ -17,6 +17,7 @@ export const PLUGIN_IDS = [
   "customer_service",
   "outreach_social_ads",
   "design_studio",
+  "virtual_try_on",
   "suppliers",
 ] as const;
 export type PluginId = (typeof PLUGIN_IDS)[number];
@@ -79,6 +80,19 @@ export const PLUGIN_DEFINITIONS: Record<PluginId, PluginDefinition> = {
     credentialGuidance: "Set IDEOGRAM_API_KEY in the hosting environment (Ideogram dashboard > API keys). Never paste it in chat or the admin page.",
     pilotOrder: 1,
   },
+  virtual_try_on: {
+    id: "virtual_try_on",
+    label: "Virtual Try-On",
+    primaryProvider: "nvidia",
+    fallbackProviders: ["gemini", "image-edit-provider", "internal-demo"],
+    requiredEnv: [],
+    autoScope: "Customer preview only: demo composite in the browser, or AI preview via NVIDIA free credits first, then Gemini (~$0.039/render) when keys are plugged in, capped store-wide per day. Never changes price, cart, or checkout.",
+    description: "Customers preview a garment on their own photo or a stock pose at /try-on. Works as an honest in-browser demo with no key. With NVIDIA_API_KEY set, NVIDIA FLUX renders first on free trial credits (not unlimited — check build.nvidia.com); Gemini is the paid fallback and sees the actual garment image, NVIDIA describes it from the catalog name/color/size, so exact artwork fidelity is weaker on NVIDIA.",
+    category: "creative",
+    customerSurface: "/try-on",
+    credentialGuidance: "No credentials needed for the demo preview. AI renders: set NVIDIA_API_KEY in hosting settings (free key from build.nvidia.com; free trial credits, amount unpublished, prototyping terms — not unlimited, check the balance there). Optional paid fallback: GEMINI_API_KEY (Google AI Studio; billing must be enabled, ~$0.039/render, no free tier). NVIDIA photo editing on the free preview endpoint is unverified — if it rejects real photos, renders fall through to Gemini automatically, or set NVIDIA_IMAGE_EDIT_ENABLED=0 to skip NVIDIA editing. Never paste keys in chat or the admin page.",
+    pilotOrder: 6,
+  },
   customer_service: {
     id: "customer_service",
     label: "Customer-service inbox",
@@ -140,6 +154,7 @@ export const DEFAULT_PLUGIN_MODES: Record<PluginId, PluginMode> = {
   customer_service: "OFF",
   outreach_social_ads: "OFF",
   design_studio: "OFF",
+  virtual_try_on: "OFF",
   suppliers: "OFF",
 };
 

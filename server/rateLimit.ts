@@ -82,6 +82,47 @@ export function assertAiBudget(cost = 1): void {
 }
 
 /**
+ * Store-wide daily cap for AI image renders across the whole provider
+ * chain (NVIDIA free credits first, then Gemini ~$0.039/render, then the
+ * generic provider). IMAGE_DAILY_LIMIT_GLOBAL overrides;
+ * GEMINI_IMAGE_DAILY_LIMIT_GLOBAL remains a working alias (the new name
+ * wins when both are valid). Default 100/day (~$3.90/day worst case if
+ * every render lands on Gemini). Invalid values fall back, never disable
+ * the cap. Demo renders must not call this.
+ */
+export function imageDailyLimit(env: NodeJS.ProcessEnv = process.env): number {
+  const primary = env.IMAGE_DAILY_LIMIT_GLOBAL;
+  if (primary !== undefined && primary.trim() !== "") {
+    const n = Number(primary);
+    if (Number.isInteger(n) && n > 0) return n;
+  }
+  return positiveIntEnv("GEMINI_IMAGE_DAILY_LIMIT_GLOBAL", 100, env);
+}
+
+/** Returns true when the store-wide daily image cap is exhausted. */
+export function imageDailyBudgetExhausted(
+  cost = 1,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const limit = imageDailyLimit(env);
+  let over = false;
+  for (let i = 0; i < cost; i++) {
+    if (rateLimited("image-budget:global", limit, DAY_MS)) over = true;
+  }
+  return over;
+}
+
+/** Throw TOO_MANY_REQUESTS when the paid-image daily cap is exhausted. */
+export function assertImageDailyBudget(cost = 1, env: NodeJS.ProcessEnv = process.env): void {
+  if (imageDailyBudgetExhausted(cost, env)) {
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message: "Daily AI image limit reached for the store — try again tomorrow.",
+    });
+  }
+}
+
+/**
  * Per-identity burst limit for authenticated AI procedures.
  * Throws TOO_MANY_REQUESTS when over.
  */

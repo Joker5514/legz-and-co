@@ -27,6 +27,7 @@ export const FOOTER_LINK_GROUPS: ReadonlyArray<{
       { label: "New Releases", href: "/new-releases" },
       { label: "Custom Shirts", href: "/custom-shirts" },
       { label: "Design Studio", href: "/design-studio" },
+      { label: "Virtual Try-On", href: "/try-on" },
     ],
   },
   {
@@ -49,16 +50,17 @@ export const FOOTER_LINK_GROUPS: ReadonlyArray<{
 ];
 
 /** Footer groups for a given blog visibility (OFF/DRAFT hides Blog). */
-export function footerLinkGroups(blogVisible: boolean) {
+export function footerLinkGroups(blogVisible: boolean, tryOnVisible = false) {
   return FOOTER_LINK_GROUPS.map((group) => ({
     ...group,
-    links: group.links.filter((link) => blogVisible || link.href !== "/blog"),
+    links: group.links.filter((link) => (blogVisible || link.href !== "/blog") && (tryOnVisible || link.href !== "/try-on")),
   }));
 }
 
 export function StoreFooter() {
   const modules = trpc.plugins.publicModules.useQuery(undefined, { retry: false, staleTime: 60_000 });
   const blogVisible = !!modules.data?.modules.find((m) => m.id === "blog")?.visible;
+  const tryOnVisible = !!modules.data?.modules.find((m) => m.id === "virtual_try_on")?.visible;
   return (
     <footer
       className="legz-scope border-t"
@@ -77,7 +79,7 @@ export function StoreFooter() {
           aria-label="Footer"
           className="mt-6 grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-3"
         >
-          {footerLinkGroups(blogVisible).map((group) => (
+          {footerLinkGroups(blogVisible, tryOnVisible).map((group) => (
             <div key={group.heading} className="min-w-0">
               <h2 className="legz-eyebrow"><GoldLegzText text={group.heading} /></h2>
               <ul className="mt-2">
