@@ -87,6 +87,24 @@ describe("validateProductionEnv", () => {
     })).toEqual([]);
   });
 
+  it("Square redirect URI must be exactly /owner/switch in production", () => {
+    for (const bad of [
+      "https://shop.example.com/owner",
+      "https://shop.example.com/owner/switch/",
+      "https://shop.example.com/owner/switch?next=/",
+      "https://shop.example.com/owner/switch#done",
+    ]) {
+      const problems = validateProductionEnv({
+        ...completeProd,
+        SQUARE_OAUTH_CLIENT_ID: "sq0idp-x",
+        SQUARE_OAUTH_CLIENT_SECRET: "secret-value",
+        SQUARE_OAUTH_REDIRECT_URI: bad,
+        SQUARE_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+      });
+      expect(problems.join(" "), bad).toContain("exactly /owner/switch");
+    }
+  });
+
   it("optional feature groups are all-or-nothing", () => {
     const problems = validateProductionEnv({
       ...completeProd, TWILIO_ACCOUNT_SID: "ACx", RESEND_API_KEY: "re_x",

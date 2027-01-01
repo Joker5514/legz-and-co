@@ -37,6 +37,11 @@ function requireOAuthConfig(env: NodeJS.ProcessEnv) {
   if (redirect.protocol !== "https:" && redirect.hostname !== "localhost") {
     throw new Error("SQUARE_OAUTH_REDIRECT_URI must be an https URL (localhost allowed for development)");
   }
+  if (redirect.pathname !== "/owner/switch" || redirect.search || redirect.hash) {
+    throw new Error(
+      "SQUARE_OAUTH_REDIRECT_URI path must be exactly /owner/switch with no query string or fragment — that page completes the Square connect",
+    );
+  }
   return {
     clientId: env.SQUARE_OAUTH_CLIENT_ID!.trim(),
     clientSecret: env.SQUARE_OAUTH_CLIENT_SECRET!.trim(),

@@ -79,6 +79,21 @@ describe("Square OAuth connect", () => {
     expect(oauthStateMatches("x".repeat(43), hashOAuthState(state))).toBe(false);
   });
 
+  it("rejects a Square redirect URI that is not exactly /owner/switch", () => {
+    for (const bad of [
+      "https://legz.example.com/owner",
+      "https://legz.example.com/owner/switch/",
+      "https://legz.example.com/owner/switch?next=/",
+      "https://legz.example.com/owner/switch#done",
+      "https://legz.example.com/api/square/callback",
+    ]) {
+      expect(
+        () => buildSquareAuthorizeUrl({ state: "s".repeat(43), env: { ...env, SQUARE_OAUTH_REDIRECT_URI: bad } }),
+        bad,
+      ).toThrow(/exactly \/owner\/switch/);
+    }
+  });
+
   it("fails closed without a strong token encryption key", () => {
     expect(() => encryptSquareToken("token", { ...env, SQUARE_TOKEN_ENCRYPTION_KEY: "short" }))
       .toThrow(/refusing to store Square tokens/);
