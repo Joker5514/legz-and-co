@@ -8,7 +8,7 @@ import type { AddressInfo } from "net";
 import { createHmac, randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { appRouter } from "./routers";
-import { getDb } from "./db";
+import { getDb, priceItems } from "./db";
 import { handleSquareWebhook } from "./webhook";
 import { requestRefund, isPaymentsPaused, processSquareEvent, deactivateSquarePaymentLinkForOrder } from "./payments";
 import { getSettings } from "./opsStore";
@@ -810,5 +810,71 @@ describe("backend integration: settings checkout, personalization, tracking, con
     expect(ticket.orderId).toBeNull(); // unverified order number is not linked
     const inbox = await asOwner().support.listAllTickets({ limit: 50, offset: 0 });
     expect(inbox.tickets.some((t: any) => t.ticketNumber === result.ticketNumber)).toBe(true);
+  });
+});
+
+describe("cumulative variant stock and made-to-order variants", () => {
+  it("enforces combined quantities at pricing, order creation and checkout while allowing zero and null stock", async () => {
+    const createdProduct: any = await db.insert(products).values({
+      name: "Stock Tee", basePrice: "20.00", status: "active",
+      sku: "IT-STOCK-" + randomUUID(), isCustomizable: true,
+    });
+    const pid = Number(createdProduct[0].insertId);
+    async function addVariant(name: string, stock: number | null) {
+      const v: any = await db.insert(productVariants).values({
+        productId: pid, name, priceModifier: "0.00", stock, status: "active",
+      });
+      return Number(v[0].insertId);
+    }
+    const tracked = await addVariant("Tracked", 3);
+    const other = await addVariant("Other", 3);
+    const zero = await addVariant("Zero", 0);
+    const untracked = await addVariant("Null", null);
+    const line = (variantId: number, quantity: number, text?: string) => ({
+      productId: pid, variantId, quantity,
+      ...(text ? { personalization: { selected: true, text } } : {}),
+    });
+    const create = (items: ReturnType<typeof line>[]) => asCustomer().orders.create({
+      items, shippingAddress: ADDRESS, contactEmail: "buyer@example.test",
+    });
+
+    await expect(priceItems([line(tracked, 2), line(tracked, 2)])).rejects.toMatchObject({
+      code: "BAD_REQUEST", message: expect.stringContaining("Only 3 left of Stock Tee (Tracked)"),
+    });
+    await expect(priceItems([line(tracked, 1), line(tracked, 2)])).resolves.toHaveLength(2);
+    await expect(priceItems([line(tracked, 3), line(other, 3)])).resolves.toHaveLength(2);
+
+    const before = await db.select().from(orders);
+    await expect(create([line(tracked, 2, "One"), line(tracked, 2, "Two")]))
+      .rejects.toThrow(/Only 3 left of Stock Tee/);
+    expect(await db.select().from(orders)).toHaveLength(before.length);
+
+    for (const v of [zero, untracked]) {
+      await expect(priceItems([line(v, 2), line(v, 3)])).resolves.toHaveLength(2);
+      const order = await create([line(v, 2, "One"), line(v, 3, "Two")]);
+      expect(await db.select().from(orderItems).where(eq(orderItems.orderId, order.id))).toHaveLength(2);
+    }
+
+    const order = await create([line(tracked, 1, "One"), line(tracked, 2, "Two")]);
+    const previousEnv = { ...process.env };
+    const realFetch = globalThis.fetch;
+    const requests: string[] = [];
+    try {
+      process.env.PAYMENT_MODE = "square";
+      process.env.SQUARE_ENVIRONMENT = "sandbox";
+      process.env.SQUARE_ACCESS_TOKEN = "integration-test-not-a-token";
+      process.env.SQUARE_LOCATION_ID = "test-location";
+      globalThis.fetch = (async (url: any) => {
+        requests.push(String(url));
+        throw new Error("Unexpected external request");
+      }) as typeof fetch;
+      await db.update(productVariants).set({ stock: 2 }).where(eq(productVariants.id, tracked));
+      await expect(asCustomer().payment.createCheckout({ orderId: order.id }))
+        .rejects.toThrow(/Only 2 left of Stock Tee/);
+      expect(requests).toEqual([]);
+    } finally {
+      process.env = previousEnv;
+      globalThis.fetch = realFetch;
+    }
   });
 });

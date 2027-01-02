@@ -120,7 +120,7 @@ export function validateProductionEnv(
       problems.push("SQUARE_OAUTH_REDIRECT_URI must be a valid https:// URL in production");
     } else {
       const redirect = new URL(env.SQUARE_OAUTH_REDIRECT_URI!.trim());
-      if (redirect.pathname !== "/owner/switch" || redirect.search || redirect.hash) {
+      if (redirect.pathname !== "/owner/switch" || /[?#]/.test(env.SQUARE_OAUTH_REDIRECT_URI!)) {
         problems.push(
           "SQUARE_OAUTH_REDIRECT_URI path must be exactly /owner/switch with no query string or fragment — that page completes the Square connect",
         );

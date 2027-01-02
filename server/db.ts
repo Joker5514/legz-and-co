@@ -23,7 +23,7 @@ import {
   sourcedProducts,
   addresses,
 } from "../drizzle/schema";
-import { normalizePersonalization, toCents, type PricedLine } from "./pricing";
+import { assertVariantStock, normalizePersonalization, toCents, type PricedLine } from "./pricing";
 import type { StoreSettings } from "./storeSettings";
 import { ENV } from "./_core/env";
 import { roleForOpenId } from "@shared/roles";
@@ -354,6 +354,8 @@ export async function priceItems(
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   const lines: PricedLine[] = [];
+  // Duplicate lines for one variant must not sum past its tracked stock.
+  const variantQty = new Map<number, number>();
   for (const item of items) {
     if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 999) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "Quantity must be a whole number between 1 and 999" });
@@ -383,9 +385,15 @@ export async function priceItems(
       }
       // Tracked stock (>0) is enforced; 0 = made-to-order/untracked
       // (owner sets stock in admin to track a variant).
-      if ((variant.stock ?? 0) > 0 && item.quantity > (variant.stock ?? 0)) {
-        throw new TRPCError({ code: "BAD_REQUEST",
-          message: `Only ${variant.stock} left of ${product.name} (${variant.name}). Lower the quantity or contact the store.` });
+      const cumulative = (variantQty.get(variant.id) ?? 0) + item.quantity;
+      variantQty.set(variant.id, cumulative);
+      try {
+        assertVariantStock({
+          productName: product.name, variantName: variant.name,
+          stock: variant.stock, quantity: cumulative,
+        });
+      } catch (e) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: e instanceof Error ? e.message : "Stock limit exceeded" });
       }
       unitCents += toCents(variant.priceModifier);
       name = `${product.name} (${variant.name})`;
