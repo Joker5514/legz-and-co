@@ -1,10 +1,11 @@
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
 import {
   DEFAULT_APPEARANCE,
   appearanceCssVars,
   fontPairingStylesheetUrl,
+  getLogoChoice,
   type AppearanceSettings,
   type SeasonalOverlayId,
 } from "@shared/appearance";
@@ -52,6 +53,23 @@ function applyAppearance(settings: AppearanceSettings) {
     document.head.appendChild(link);
   }
   if (link.href !== href) link.href = href;
+  // Favicon follows the chosen logo (classic keeps the shipped favicon).
+  const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (icon) {
+    const logo = getLogoChoice(settings.logoId);
+    const iconHref = logo.id === "classic" ? "/favicon.png" : logo.src;
+    if (!icon.href.endsWith(iconHref)) {
+      icon.href = iconHref;
+      icon.type = logo.id === "classic" ? "image/png" : "image/webp";
+    }
+  }
+}
+
+const BrandLogoContext = createContext<string>(getLogoChoice("classic").src);
+
+/** Chosen logo src for header/hero/footer; brand default outside provider. */
+export function useBrandLogo(): string {
+  return useContext(BrandLogoContext);
 }
 
 export function AppearanceProvider({ children }: { children: React.ReactNode }) {
@@ -70,9 +88,9 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
   // Seasonal decoration is storefront-only; owner/admin tools stay clean.
   const isAdminRoute = path.startsWith("/owner") || path.startsWith("/admin");
   return (
-    <>
+    <BrandLogoContext.Provider value={getLogoChoice(settings.logoId).src}>
       {children}
       {!isAdminRoute && <SeasonalOverlay overlay={settings.seasonalOverlay} />}
-    </>
+    </BrandLogoContext.Provider>
   );
 }

@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { BrandName, GoldLegzText } from "./BrandName";
 import { InstallAppButton } from "@/components/InstallAppButton";
+import { useBrandLogo } from "./AppearanceProvider";
 
 /**
  * Storefront footer with the subpage link map.
@@ -59,6 +60,7 @@ export function footerLinkGroups(blogVisible: boolean, tryOnVisible = false) {
 }
 
 export function StoreFooter() {
+  const logoSrc = useBrandLogo();
   const modules = trpc.plugins.publicModules.useQuery(undefined, { retry: false, staleTime: 60_000 });
   const blogVisible = !!modules.data?.modules.find((m) => m.id === "blog")?.visible;
   const tryOnVisible = !!modules.data?.modules.find((m) => m.id === "virtual_try_on")?.visible;
@@ -73,7 +75,7 @@ export function StoreFooter() {
           className="inline-flex min-h-11 items-center gap-3"
           aria-label="Legz & Co. home"
         >
-          <img src="/legz-co-logo-dark.webp" alt="" className="h-12 w-auto shrink-0" />
+          <img src={logoSrc} alt="" className="h-12 w-auto shrink-0" />
         </Link>
 
         <nav

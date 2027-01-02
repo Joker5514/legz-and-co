@@ -5,7 +5,9 @@ import {
   appearanceCssVars,
   appearanceSettingsSchema,
   contrastRatio,
+  LOGO_CHOICES,
   fontPairingStylesheetUrl,
+  getLogoChoice,
   parseAppearanceSettings,
 } from "../shared/appearance";
 
@@ -83,6 +85,27 @@ describe("appearance settings", () => {
     expect(vars["--primary"]).toBe(DEFAULT_APPEARANCE.colors.accent);
     expect(vars["--on-accent"]).toBe("#0a0908");
     for (const name of Object.keys(vars)) expect(name.startsWith("--")).toBe(true);
+  });
+
+  it("logo choices: 3 new + classic default, old saved settings still parse", () => {
+    expect(LOGO_CHOICES.map((l) => l.id)).toEqual([
+      "classic",
+      "gold-heels",
+      "gold-eye",
+      "gold-outline",
+    ]);
+    expect(DEFAULT_APPEARANCE.logoId).toBe("classic");
+    expect(getLogoChoice("gold-eye").src).toBe("/legz-logo-gold-eye.webp");
+    expect(getLogoChoice(undefined).id).toBe("classic");
+    const { logoId: _omit, ...preLogoSettings } = DEFAULT_APPEARANCE;
+    expect(parseAppearanceSettings(preLogoSettings).logoId).toBe("classic");
+    expect(
+      appearanceSettingsSchema.parse({ ...DEFAULT_APPEARANCE, logoId: "gold-heels" }).logoId,
+    ).toBe("gold-heels");
+    expect(
+      appearanceSettingsSchema.safeParse({ ...DEFAULT_APPEARANCE, logoId: "https://evil.example/x.png" })
+        .success,
+    ).toBe(false);
   });
 
   it("font stylesheet URL comes only from the allow-list", () => {

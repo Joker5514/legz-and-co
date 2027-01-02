@@ -8,6 +8,7 @@ import { getLoginUrl } from "@/const";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Loader2, Sparkles, RefreshCw, Shirt, X } from "lucide-react";
 import { handoffPath, saveHandoff } from "@/lib/designHandoff";
+import { useBrandLogo } from "@/components/legz/AppearanceProvider";
 
 type Design = { designUrl: string; style: string; prompt: string; demo?: boolean };
 type Msg =
@@ -24,6 +25,7 @@ const STYLES = ["premium gold", "minimalist", "bold", "vintage", "modern"];
  * clearly-labeled client-side preview mock — never fakes AI output.
  */
 export default function DesignChat() {
+  const logoSrc = useBrandLogo();
   const [open, setOpen] = useState(false);
   const [suppressed, setSuppressed] = useState(false);
   const [input, setInput] = useState("");
@@ -168,7 +170,7 @@ export default function DesignChat() {
       className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-4 z-50 flex max-h-[calc(100dvh-5.5rem)] w-[calc(100vw-2rem)] max-w-md flex-col overflow-hidden rounded-2xl border border-gold/30 bg-background shadow-[0_20px_60px_rgba(0,0,0,0.7)]">
       <div className="flex items-center justify-between px-4 py-3 border-b premium-hero sparkle-field">
         <div className="flex items-center gap-2">
-          <img src={BRAND.logoDark} alt="" className="h-9 w-auto" />
+          <img src={logoSrc} alt="" className="h-9 w-auto" />
           <div>
             <div className="font-semibold text-sm text-gold-gradient">Design Studio</div>
             <div className="text-xs text-muted-foreground">Describe it. We generate the picture.</div>

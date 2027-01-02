@@ -14,6 +14,7 @@ import {
 import { StoreHeader } from "@/components/legz/StoreHeader";
 import { StoreFooter } from "@/components/legz/StoreFooter";
 import { LegzWordmark } from "@/components/legz/BrandName";
+import { useBrandLogo } from "@/components/legz/AppearanceProvider";
 
 /**
  * /custom-shirts — premium marketing landing for made-to-order custom
@@ -82,6 +83,7 @@ const PERSONALIZATION = [
 ] as const;
 
 export default function CustomShirts() {
+  const logoSrc = useBrandLogo();
   return (
     <div className="legz-scope legz-backdrop min-h-screen">
       <StoreHeader />
@@ -90,7 +92,7 @@ export default function CustomShirts() {
         <section className="premium-hero sparkle-field border-b border-gold/20">
           <div className="mx-auto max-w-[1280px] px-4 py-16 text-center sm:px-10 sm:py-24">
             <img
-              src="/legz-co-logo-dark.webp"
+              src={logoSrc}
               alt="Legz & Co. — Custom Apparel & Design"
               className="mx-auto mb-8 h-32 w-auto max-w-full drop-shadow-[0_10px_40px_rgba(212,175,55,0.35)] sm:h-44"
             />

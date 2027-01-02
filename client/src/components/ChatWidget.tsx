@@ -4,10 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BRAND } from "@shared/brand";
 import { BrandName, GoldLegzText } from "@/components/legz/BrandName";
+import { useBrandLogo } from "@/components/legz/AppearanceProvider";
 
 type Msg = { from: "you" | "ai"; text: string };
 
 export default function ChatWidget() {
+  const logoSrc = useBrandLogo();
   const [open, setOpen] = useState(false);
   const [suppressed, setSuppressed] = useState(false);
   const [input, setInput] = useState("");
@@ -62,7 +64,7 @@ export default function ChatWidget() {
       className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] right-4 z-50 flex max-h-[calc(100dvh-5.5rem)] w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl">
       <div className="flex items-center justify-between px-4 py-3 border-b">
         <div className="flex items-center gap-2">
-          <img src={BRAND.logoDark} alt="" className="h-8 w-auto" />
+          <img src={logoSrc} alt="" className="h-8 w-auto" />
           <div>
             <div className="font-semibold text-sm"><BrandName variant="and" /> assistant</div>
             <div className="text-xs text-muted-foreground">Ask anything · owner reviews replies</div>
