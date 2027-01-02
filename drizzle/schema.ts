@@ -43,6 +43,7 @@ export const customers = mysqlTable("customers", {
   dateOfBirth: datetime("dateOfBirth"),
   preferredLanguage: varchar("preferredLanguage", { length: 10 }).default("en"),
   marketingOptIn: boolean("marketingOptIn").default(true),
+  adminNotes: text("adminNotes"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -71,6 +72,17 @@ export const products = mysqlTable("products", {
   squareImportHash: varchar("squareImportHash", { length: 64 }),
   squareImportedAt: timestamp("squareImportedAt"),
   status: mysqlEnum("status", ["active", "inactive", "archived"]).default("active"),
+  // Supplier / inventory alerts (admin hub). Supplier link is owner-entered;
+  // sale price is a manual price-watch flag, never scraped.
+  supplierName: varchar("supplierName", { length: 255 }),
+  supplierUrl: varchar("supplierUrl", { length: 1000 }),
+  supplierSku: varchar("supplierSku", { length: 100 }),
+  supplierCost: decimal("supplierCost", { precision: 10, scale: 2 }),
+  supplierSalePrice: decimal("supplierSalePrice", { precision: 10, scale: 2 }),
+  supplierSaleEndsAt: timestamp("supplierSaleEndsAt"),
+  trackStock: boolean("trackStock").default(false),
+  lowStockThreshold: int("lowStockThreshold").default(5),
+  reorderQuantity: int("reorderQuantity").default(12),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -218,7 +230,8 @@ export type InsertWishlist = typeof wishlists.$inferInsert;
  */
 export const orders = mysqlTable("orders", {
   id: int("id").autoincrement().primaryKey(),
-  customerId: int("customerId").notNull().references(() => customers.id, { onDelete: "restrict" }),
+  // Nullable: in-person (POS) walk-in sales have no customer account.
+  customerId: int("customerId").references(() => customers.id, { onDelete: "restrict" }),
   orderNumber: varchar("orderNumber", { length: 50 }).unique().notNull(),
   status: mysqlEnum("status", [
     "pending",
@@ -254,6 +267,14 @@ export const orders = mysqlTable("orders", {
   // so payment re-pricing never uses silently changed fees/tax.
   settingsSnapshot: json("settingsSnapshot"),
   refundedCents: int("refundedCents").notNull().default(0),
+  // In-person POS (owner /owner/sell): channel "in_person" + how it was paid.
+  channel: varchar("channel", { length: 20 }).notNull().default("online"), // online | in_person
+  posMethod: varchar("posMethod", { length: 30 }), // tap_to_pay | terminal | payment_link | cash
+  squareTerminalCheckoutId: varchar("squareTerminalCheckoutId", { length: 255 }),
+  squareTerminalDeviceId: varchar("squareTerminalDeviceId", { length: 255 }),
+  squareTerminalStatus: varchar("squareTerminalStatus", { length: 30 }),
+  soldByUserId: int("soldByUserId"),
+  walkInName: varchar("walkInName", { length: 255 }),
   paidAt: timestamp("paidAt"),
   notes: text("notes"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
@@ -262,6 +283,8 @@ export const orders = mysqlTable("orders", {
   index("orders_squareOrderId_idx").on(t.squareOrderId),
   index("orders_squarePaymentId_idx").on(t.squarePaymentId),
   index("orders_status_idx").on(t.status, t.paymentStatus),
+  index("orders_terminalCheckout_idx").on(t.squareTerminalCheckoutId),
+  index("orders_channel_idx").on(t.channel, t.createdAt),
 ]);
 
 export type Order = typeof orders.$inferSelect;
@@ -273,7 +296,9 @@ export type InsertOrder = typeof orders.$inferInsert;
 export const orderItems = mysqlTable("orderItems", {
   id: int("id").autoincrement().primaryKey(),
   orderId: int("orderId").notNull().references(() => orders.id, { onDelete: "cascade" }),
-  productId: int("productId").notNull().references(() => products.id, { onDelete: "restrict" }),
+  // Nullable: POS custom-amount lines have no catalog product (customName).
+  productId: int("productId").references(() => products.id, { onDelete: "restrict" }),
+  customName: varchar("customName", { length: 255 }),
   variantId: int("variantId").references(() => productVariants.id, { onDelete: "set null" }),
   quantity: int("quantity").notNull(),
   customizationData: json("customizationData"),
@@ -675,6 +700,7 @@ export const ownerNotifications = mysqlTable("ownerNotifications", {
   relatedType: varchar("relatedType", { length: 50 }),
   relatedId: int("relatedId"),
   isRead: boolean("isRead").default(false),
+  dedupeKey: varchar("dedupeKey", { length: 255 }).unique(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 export const kbEntries = mysqlTable("kbEntries", {

@@ -43,6 +43,7 @@ const TrackOrder = lazy(() => import("./pages/TrackOrder"));
 
 // Admin pages (lazy — only loaded for admin users)
 const AdminDashboard = lazy(() => import("./pages/admin/Dashboard"));
+const AdminHub = lazy(() => import("./pages/admin/AdminHub"));
 const AdminOrders = lazy(() => import("./pages/admin/Orders"));
 const AdminCustomers = lazy(() => import("./pages/admin/Customers"));
 const AdminFulfillment = lazy(() => import("./pages/admin/Fulfillment"));
@@ -62,6 +63,7 @@ const OwnerProducts = lazy(() => import("./pages/admin/OwnerSimple").then((m) =>
 const OwnerSwitch = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerSwitch })));
 const OwnerMakeSheet = lazy(() => import("./pages/admin/OwnerSimple").then((m) => ({ default: m.OwnerMakeSheet })));
 const OwnerAppearance = lazy(() => import("./pages/admin/OwnerAppearance").then((m) => ({ default: m.OwnerAppearance })));
+const OwnerSell = lazy(() => import("./pages/admin/OwnerSell").then((m) => ({ default: m.OwnerSell })));
 import { AppearanceProvider } from "./components/legz/AppearanceProvider";
 // Floating chat pills: lazy so their code stays out of the entry chunk;
 // they render as soon as their small chunks arrive.
@@ -148,6 +150,7 @@ function Router() {
         {/* Owner Simple Mode (Heather) */}
         <Route path={"/owner"} component={OwnerHome} />
         <Route path={"/owner/products"} component={OwnerProducts} />
+        <Route path={"/owner/sell"} component={OwnerSell} />
         <Route path={"/owner/switch"} component={OwnerSwitch} />
         <Route path={"/owner/appearance"} component={OwnerAppearance} />
         <Route path={"/owner/orders/:orderId"} component={OwnerMakeSheet} />
@@ -156,7 +159,9 @@ function Router() {
         <Route path={"/admin/command-center"} component={CommandCenter} />
         <Route path={"/admin/kill-switches"} component={KillSwitches} />
         <Route path={"/admin/modules"} component={AdminModules} />
-        <Route path={"/admin"} component={AdminDashboard} />
+        <Route path={"/admin/hub"} component={AdminHub} />
+        <Route path={"/admin"} component={AdminHub} />
+        <Route path={"/admin/dashboard"} component={AdminDashboard} />
         <Route path={"/admin/orders"} component={AdminOrders} />
         <Route path={"/admin/customers"} component={AdminCustomers} />
         <Route path={"/admin/fulfillment"} component={AdminFulfillment} />

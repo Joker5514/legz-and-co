@@ -17,14 +17,6 @@ import { setMoneyGatePause, squareIdentityProblems } from "./moneyGates";
 import { deactivateOutstandingPaymentLinks } from "./payments";
 
 export const SQUARE_OAUTH_SCOPES = ["MERCHANT_PROFILE_READ", "ITEMS_READ"] as const;
-/**
- * The one real Square OAuth callback handler: the Owner Switch page reads
- * ?code&state and completes the connect (client/src/pages/admin/
- * OwnerSimple.tsx, route /owner/switch in App.tsx). The redirect URI
- * registered with Square must land exactly here — a dead callback path
- * (the old /admin/square/callback docs) strands Heather after sign-in.
- */
-export const SQUARE_OAUTH_CALLBACK_PATH = "/owner/switch";
 export const SQUARE_OAUTH_ENV = [
   "SQUARE_OAUTH_CLIENT_ID",
   "SQUARE_OAUTH_CLIENT_SECRET",
@@ -45,10 +37,9 @@ function requireOAuthConfig(env: NodeJS.ProcessEnv) {
   if (redirect.protocol !== "https:" && redirect.hostname !== "localhost") {
     throw new Error("SQUARE_OAUTH_REDIRECT_URI must be an https URL (localhost allowed for development)");
   }
-  if (redirect.pathname !== SQUARE_OAUTH_CALLBACK_PATH || /[?#]/.test(env.SQUARE_OAUTH_REDIRECT_URI!)) {
+  if (redirect.pathname !== "/owner/switch" || /[?#]/.test(env.SQUARE_OAUTH_REDIRECT_URI!)) {
     throw new Error(
-      `SQUARE_OAUTH_REDIRECT_URI must be exactly https://<your-domain>${SQUARE_OAUTH_CALLBACK_PATH} ` +
-      "(the Owner Switch page completes the Square connect; any other path is a dead callback)",
+      "SQUARE_OAUTH_REDIRECT_URI path must be exactly /owner/switch with no query string or fragment — that page completes the Square connect",
     );
   }
   return {

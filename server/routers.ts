@@ -13,6 +13,7 @@ import { opsRouter } from "./routers/ops";
 import { ownerRouter } from "./routers/owner";
 import { squareConnectRouter } from "./routers/squareConnect";
 import { pluginsRouter } from "./routers/plugins";
+import { posRouter } from "./routers/pos";
 import { isPaymentsPaused } from "./payments";
 import { z } from "zod";
 import {
@@ -619,6 +620,7 @@ export const appRouter = router({
   ops: opsRouter,
   squareConnect: squareConnectRouter,
   payment: paymentRouter,
+  pos: posRouter,
   // Modular plugins (OFF by default; core above never depends on these).
   plugins: pluginsRouter,
 });

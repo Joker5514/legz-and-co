@@ -115,17 +115,17 @@ export function validateProductionEnv(
     "SQUARE_TOKEN_ENCRYPTION_KEY",
   ];
   partialGroup(env, "Square connect", oauthKeys, problems);
-  if (present(env, "SQUARE_OAUTH_REDIRECT_URI") &&
-      !isUrl(env.SQUARE_OAUTH_REDIRECT_URI!, ["https:"])) {
-    problems.push("SQUARE_OAUTH_REDIRECT_URI must be a valid https:// URL in production");
-  } else if (present(env, "SQUARE_OAUTH_REDIRECT_URI")) {
-    // Callback alignment: only /owner/switch completes the connect.
-    try {
+  if (present(env, "SQUARE_OAUTH_REDIRECT_URI")) {
+    if (!isUrl(env.SQUARE_OAUTH_REDIRECT_URI!, ["https:"])) {
+      problems.push("SQUARE_OAUTH_REDIRECT_URI must be a valid https:// URL in production");
+    } else {
       const redirect = new URL(env.SQUARE_OAUTH_REDIRECT_URI!.trim());
       if (redirect.pathname !== "/owner/switch" || /[?#]/.test(env.SQUARE_OAUTH_REDIRECT_URI!)) {
-        problems.push("SQUARE_OAUTH_REDIRECT_URI must be exactly https://<your-domain>/owner/switch (the Owner Switch page completes the Square connect)");
+        problems.push(
+          "SQUARE_OAUTH_REDIRECT_URI path must be exactly /owner/switch with no query string or fragment — that page completes the Square connect",
+        );
       }
-    } catch { /* invalid URL already reported above */ }
+    }
   }
   if (present(env, "SQUARE_TOKEN_ENCRYPTION_KEY") &&
       !isTokenEncryptionKey(env.SQUARE_TOKEN_ENCRYPTION_KEY)) {

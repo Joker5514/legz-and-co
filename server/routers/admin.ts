@@ -7,7 +7,9 @@ import { todayStats, listTickets } from "../opsStore";
 import { resolvePaymentMode, toCents } from "../pricing";
 import { auditLogs,
   orders, orderItems, products, productVariants, customers, users, addresses, refunds, productionJobs, heldWebhookEvents,
+  ownerNotifications, systemSettings, supportTickets, inboxMessages,
 } from "../../drizzle/schema";
+import { normalizeLayout, lowStockAlerts, supplierSaleAlerts, invoiceTotals, isSafeSupplierUrl, ADMIN_WIDGETS } from "../adminHub";
 import { ORDER_STATUSES, canTransitionOrderStatus, refundableRemainder } from "../orderState";
 import { isPaymentsPaused, runCancellationLinkCleanup, SQUARE_DEAD_LETTER_STATUS } from "../payments";
 
@@ -133,7 +135,7 @@ export const adminRouter = router({
       const [address] = order.shippingAddressId
         ? await db.select().from(addresses).where(eq(addresses.id, order.shippingAddressId)).limit(1) : [];
       const [customer] = await db.select({ name: users.name, email: users.email, phone: customers.phone }).from(customers)
-        .leftJoin(users, eq(customers.userId, users.id)).where(eq(customers.id, order.customerId)).limit(1);
+        .leftJoin(users, eq(customers.userId, users.id)).where(eq(customers.id, order.customerId ?? -1)).limit(1);
       const refundRows = await db.select().from(refunds).where(eq(refunds.orderId, order.id)).orderBy(desc(refunds.createdAt));
       const [job] = await db.select().from(productionJobs).where(eq(productionJobs.orderId, order.id)).limit(1);
       return {
@@ -204,4 +206,140 @@ export const adminRouter = router({
       const byId = new Map(stats.map((s) => [s.customerId, s]));
       return rows.map((r) => ({ ...r, orderCount: Number(byId.get(r.id)?.n ?? 0), netSpentCents: Number(byId.get(r.id)?.spentCents ?? 0) }));
     }),
+
+  /** Admin hub: inventory/suppliers/invoices/notifications/customers/layout. Owner+dev (adminProcedure). */
+  hub: router({
+    inventory: adminProcedure.input(z.object({ search: z.string().trim().max(100).optional() }).default({})).query(async ({input}) => {
+      const db = await requireDb();
+      const rows = await db.select().from(products).orderBy(desc(products.updatedAt)).limit(500);
+      const vars = await db.select().from(productVariants).where(eq(productVariants.status,"active"));
+      const q = input.search?.toLowerCase();
+      return rows.filter(r=>!q||r.name.toLowerCase().includes(q)||(r.supplierName??"").toLowerCase().includes(q))
+        .map(r=>({...r, variants: vars.filter(v=>v.productId===r.id),
+          totalStock: vars.filter(v=>v.productId===r.id).reduce((a,v)=>a+(v.stock??0),0),
+          lowStock: !!r.trackStock && vars.some(v=>v.productId===r.id && (v.stock??0)<=(r.lowStockThreshold??5))}));
+    }),
+    bulkUpdate: adminProcedure.input(z.object({ items: z.array(z.object({
+      id: z.number().int().positive(),
+      basePrice: z.number().min(0).max(100000).optional(),
+      status: z.enum(["active","inactive","archived"]).optional(),
+      trackStock: z.boolean().optional(), lowStockThreshold: z.number().int().min(0).max(10000).optional(),
+      reorderQuantity: z.number().int().min(0).max(100000).optional(),
+      supplierName: z.string().trim().max(255).nullable().optional(),
+      supplierUrl: z.string().trim().max(1000).nullable().optional(),
+      supplierSku: z.string().trim().max(100).nullable().optional(),
+      supplierCost: z.number().min(0).max(100000).nullable().optional(),
+      supplierSalePrice: z.number().min(0).max(100000).nullable().optional(),
+      supplierSaleEndsAt: z.string().nullable().optional(),
+      variantStock: z.array(z.object({id:z.number().int().positive(), stock:z.number().int().min(0).max(1000000)})).max(100).optional(),
+    })).min(1).max(200) })).mutation(async ({input,ctx}) => {
+      const db = await requireDb();
+      for (const it of input.items) if (it.supplierUrl && !isSafeSupplierUrl(it.supplierUrl))
+        throw new TRPCError({code:"BAD_REQUEST",message:"Supplier link must start with https://"});
+      await db.transaction(async (tx) => {
+        for (const it of input.items) {
+          const {id, variantStock, basePrice, supplierCost, supplierSalePrice, supplierSaleEndsAt, ...rest} = it as any;
+          const set:any = {...rest, updatedAt:new Date()};
+          if (basePrice!==undefined) set.basePrice=basePrice.toFixed(2);
+          if (supplierCost!==undefined) set.supplierCost=supplierCost?.toFixed(2)??null;
+          if (supplierSalePrice!==undefined) set.supplierSalePrice=supplierSalePrice?.toFixed(2)??null;
+          if (supplierSaleEndsAt!==undefined) set.supplierSaleEndsAt=supplierSaleEndsAt?new Date(supplierSaleEndsAt):null;
+          await tx.update(products).set(set).where(eq(products.id,id));
+          for (const v of variantStock??[]) await tx.update(productVariants).set({stock:v.stock,updatedAt:new Date()})
+            .where(and(eq(productVariants.id,v.id),eq(productVariants.productId,id)));
+        }
+        await tx.insert(auditLogs).values({userId:ctx.user.id,action:"ADMIN_HUB_BULK_INVENTORY",entityType:"product",
+          changes:{ids:input.items.map(i=>i.id)}});
+      });
+      return {updated:input.items.length};
+    }),
+    invoices: adminProcedure.input(z.object({search:z.string().trim().max(100).optional(),limit:z.number().int().min(1).max(100).default(50)}).default({limit:50}))
+      .query(async ({input}) => {
+        const db=await requireDb();
+        const rows=await db.select({id:orders.id,orderNumber:orders.orderNumber,status:orders.status,paymentStatus:orders.paymentStatus,
+          total:orders.total,refundedCents:orders.refundedCents,createdAt:orders.createdAt,paidAt:orders.paidAt,channel:orders.channel,
+          customerName:users.name,customerEmail:users.email,contactEmail:orders.contactEmail,walkInName:orders.walkInName})
+          .from(orders).leftJoin(customers,eq(orders.customerId,customers.id)).leftJoin(users,eq(customers.userId,users.id))
+          .orderBy(desc(orders.createdAt)).limit(input.limit);
+        const q=input.search?.toLowerCase();
+        return rows.filter(r=>!q||JSON.stringify(r).toLowerCase().includes(q))
+          .map(r=>({...r,invoiceNumber:`INV-${r.orderNumber}`,balanceCents:Math.max(0,Math.round(Number(r.total)*100)-(r.refundedCents??0))}));
+      }),
+    invoice: adminProcedure.input(z.object({id:z.number().int().positive()})).query(async ({input}) => {
+      const db=await requireDb();
+      const [order]=await db.select().from(orders).where(eq(orders.id,input.id)).limit(1);
+      if(!order) throw new TRPCError({code:"NOT_FOUND",message:"Invoice not found"});
+      const items=await db.select({id:orderItems.id,productName:products.name,customName:orderItems.customName,
+        variantName:productVariants.name,quantity:orderItems.quantity,pricePerUnit:orderItems.pricePerUnit,totalPrice:orderItems.totalPrice})
+        .from(orderItems).leftJoin(products,eq(orderItems.productId,products.id))
+        .leftJoin(productVariants,eq(orderItems.variantId,productVariants.id)).where(eq(orderItems.orderId,order.id));
+      const [customer]=await db.select({name:users.name,email:users.email,phone:customers.phone}).from(customers)
+        .leftJoin(users,eq(customers.userId,users.id)).where(eq(customers.id,order.customerId??-1)).limit(1);
+      return {invoiceNumber:`INV-${order.orderNumber}`,order,items,customer:customer??null,totals:invoiceTotals(order)};
+    }),
+    notifications: adminProcedure.query(async () => {
+      const db=await requireDb();
+      const rows=await db.select().from(ownerNotifications).orderBy(desc(ownerNotifications.createdAt)).limit(100);
+      return {rows, unread:rows.filter(r=>!r.isRead).length};
+    }),
+    syncAlerts: adminProcedure.mutation(async ({ctx}) => {
+      const db=await requireDb();
+      const prods=await db.select().from(products).limit(500);
+      const vars=await db.select().from(productVariants).where(eq(productVariants.status,"active"));
+      const byId=new Map(prods.map(p=>[p.id,p]));
+      const alerts=[...lowStockAlerts(vars.map(v=>{const p=byId.get(v.productId);return{productId:v.productId,productName:p?.name??"Product",
+        variantId:v.id,variantName:v.name,stock:v.stock,trackStock:p?.trackStock??false,threshold:p?.lowStockThreshold??5,
+        supplierName:p?.supplierName,supplierUrl:p?.supplierUrl}})),
+        ...supplierSaleAlerts(prods)];
+      let created=0;
+      for(const a of alerts){
+        const [exists]=await db.select({id:ownerNotifications.id}).from(ownerNotifications)
+          .where(eq(ownerNotifications.dedupeKey,a.dedupeKey)).limit(1);
+        if(!exists){await db.insert(ownerNotifications).values({type:a.type,title:a.title,body:a.body,
+          relatedType:a.relatedType,relatedId:a.relatedId,dedupeKey:a.dedupeKey});created++;}
+      }
+      const [openTickets]=await db.select({n:count()}).from(supportTickets).where(inArray(supportTickets.status,["open","in_progress"]));
+      const [newMsgs]=await db.select({n:count()}).from(inboxMessages).where(eq(inboxMessages.status,"new"));
+      await db.insert(auditLogs).values({userId:ctx.user.id,action:"ADMIN_HUB_SYNC_ALERTS",entityType:"notification",changes:{created}});
+      return {created, activeAlerts:alerts.length, openTickets:Number(openTickets?.n??0), newMessages:Number(newMsgs?.n??0)};
+    }),
+    markNotificationRead: adminProcedure.input(z.object({id:z.number().int().positive().optional(),all:z.boolean().optional()}))
+      .mutation(async ({input})=>{const db=await requireDb();
+        if(input.all) await db.update(ownerNotifications).set({isRead:true});
+        else if(input.id) await db.update(ownerNotifications).set({isRead:true}).where(eq(ownerNotifications.id,input.id));
+        return {ok:true};}),
+    customer360: adminProcedure.input(z.object({id:z.number().int().positive()})).query(async ({input})=>{
+      const db=await requireDb();
+      const [c]=await db.select({id:customers.id,name:users.name,email:users.email,phone:customers.phone,
+        adminNotes:customers.adminNotes,marketingOptIn:customers.marketingOptIn,createdAt:customers.createdAt,lastSignedIn:users.lastSignedIn})
+        .from(customers).leftJoin(users,eq(customers.userId,users.id)).where(eq(customers.id,input.id)).limit(1);
+      if(!c) throw new TRPCError({code:"NOT_FOUND",message:"Customer not found"});
+      const ords=await db.select().from(orders).where(eq(orders.customerId,input.id)).orderBy(desc(orders.createdAt)).limit(50);
+      const addrs=await db.select().from(addresses).where(eq(addresses.customerId,input.id));
+      const tickets=await db.select().from(supportTickets).where(eq(supportTickets.customerId,input.id)).orderBy(desc(supportTickets.createdAt)).limit(20);
+      const lifetimeCents=ords.filter(o=>["paid","partially_refunded"].includes(o.paymentStatus??""))
+        .reduce((a,o)=>a+Math.round(Number(o.total)*100)-(o.refundedCents??0),0);
+      return {customer:c,orders:ords,addresses:addrs,tickets,lifetimeCents,orderCount:ords.length};
+    }),
+    saveCustomerNotes: adminProcedure.input(z.object({id:z.number().int().positive(),adminNotes:z.string().max(5000)}))
+      .mutation(async ({input,ctx})=>{const db=await requireDb();
+        await db.transaction(async(tx)=>{
+          await tx.update(customers).set({adminNotes:input.adminNotes||null,updatedAt:new Date()}).where(eq(customers.id,input.id));
+          await tx.insert(auditLogs).values({userId:ctx.user.id,action:"ADMIN_HUB_CUSTOMER_NOTES",entityType:"customer",entityId:input.id,changes:{length:input.adminNotes.length}});
+        }); return {ok:true};}),
+    layout: adminProcedure.query(async ({ctx})=>{
+      const db=await requireDb(); const key=`admin_layout_${ctx.user.id}`;
+      const [row]=await db.select().from(systemSettings).where(eq(systemSettings.key,key)).limit(1);
+      let parsed:unknown=null; try{parsed=row?.value?JSON.parse(row.value):null}catch{}
+      return normalizeLayout(parsed);
+    }),
+    saveLayout: adminProcedure.input(z.object({widgets:z.array(z.object({id:z.enum(ADMIN_WIDGETS),visible:z.boolean()})).max(20)}))
+      .mutation(async ({input,ctx})=>{const db=await requireDb(); const key=`admin_layout_${ctx.user.id}`;
+        const value=JSON.stringify(normalizeLayout(input.widgets));
+        const [row]=await db.select({id:systemSettings.id}).from(systemSettings).where(eq(systemSettings.key,key)).limit(1);
+        if(row) await db.update(systemSettings).set({value,updatedAt:new Date()}).where(eq(systemSettings.id,row.id));
+        else await db.insert(systemSettings).values({key,value,type:"json"});
+        await db.insert(auditLogs).values({userId:ctx.user.id,action:"ADMIN_HUB_LAYOUT",entityType:"user",entityId:ctx.user.id,changes:{widgets:input.widgets}});
+        return normalizeLayout(input.widgets);}),
+  }),
 });

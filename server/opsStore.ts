@@ -392,7 +392,7 @@ export async function lookupOrder(orderRef: string, email: string) {
   const order = rows[0];
   const wanted = email.trim().toLowerCase();
   const known = [order.contactEmail];
-  const cust = await d.select().from(customers).where(eq(customers.id, order.customerId)).limit(1);
+  const cust = await d.select().from(customers).where(eq(customers.id, order.customerId ?? -1)).limit(1);
   if (cust.length) {
     const user = await d.select().from(users).where(eq(users.id, cust[0].userId)).limit(1);
     known.push(user[0]?.email);
@@ -582,7 +582,7 @@ export async function legworkData() {
   const orderRows = await d.select().from(orders).orderBy(desc(orders.createdAt)).limit(100) as Row[];
   const deliveredOrders: Row[] = [];
   for (const o of orderRows.filter((x) => x.status === "delivered")) {
-    deliveredOrders.push({ orderId: o.id, orderNumber: o.orderNumber, status: o.status, deliveredAt: o.updatedAt, ...(await contactFor(o.customerId)) });
+    deliveredOrders.push({ orderId: o.id, orderNumber: o.orderNumber, status: o.status, deliveredAt: o.updatedAt, ...(o.customerId ? await contactFor(o.customerId) : {}) });
   }
   const variantRows = await d.select().from(productVariants).limit(500) as Row[];
   const variants: Row[] = [];
@@ -648,7 +648,7 @@ export async function verifyReviewOrder(orderRef: string, email: string, orderIt
     : await d.select().from(orders).where(eq(orders.orderNumber, orderRef)).limit(1);
   const order = rows[0];
   if (!order) return { ok: false as const, error: "Order not found with those details." };
-  const cust = await d.select().from(customers).where(eq(customers.id, order.customerId)).limit(1);
+  const cust = await d.select().from(customers).where(eq(customers.id, order.customerId ?? -1)).limit(1);
   const user = cust.length ? await d.select().from(users).where(eq(users.id, cust[0].userId)).limit(1) : [];
   if (!user.length || (user[0].email ?? "").toLowerCase() !== email.trim().toLowerCase())
     return { ok: false as const, error: "Order not found with those details." };

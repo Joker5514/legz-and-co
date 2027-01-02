@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertVariantStock } from "./pricing";
-import { buildSquareAuthorizeUrl, SQUARE_OAUTH_CALLBACK_PATH } from "./squareConnect";
+import { readFileSync } from "fs";
+import { buildSquareAuthorizeUrl } from "./squareConnect";
 import { validateProductionEnv } from "./envValidation";
 import { priceItems } from "./db";
 
@@ -103,7 +104,8 @@ describe("priceItems stock aggregation", () => {
 
 describe("Square OAuth callback route alignment", () => {
   it("callback path is the real /owner/switch handler", () => {
-    expect(SQUARE_OAUTH_CALLBACK_PATH).toBe("/owner/switch");
+    const app = readFileSync(new URL("../client/src/App.tsx", import.meta.url), "utf8");
+    expect(app).toContain('path={"/owner/switch"}');
   });
   it("authorize URL uses the aligned redirect", () => {
     const url = new URL(buildSquareAuthorizeUrl({ state: "s".repeat(43), env }));
