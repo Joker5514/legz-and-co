@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Lock, Menu, ShoppingBag, X } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { useBrandLogo } from "./AppearanceProvider";
 
 /** Compact storefront header for the money path (cart, checkout, confirmation). */
 export function StoreHeader({ secure, cartCount }: { secure?: boolean; cartCount?: number }) {
+  const logoSrc = useBrandLogo();
   const modules = trpc.plugins.publicModules.useQuery(undefined, { retry: false, staleTime: 60_000 });
   const blogVisible = !!modules.data?.modules.find((m) => m.id === "blog")?.visible;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -45,7 +47,7 @@ export function StoreHeader({ secure, cartCount }: { secure?: boolean; cartCount
     <header className="sticky top-0 z-20 border-b" style={{ borderColor: "var(--line-700)", background: "oklch(0.145 0.005 85.9 / 92%)", backdropFilter: "blur(8px)" }}>
       <div className="mx-auto flex h-16 sm:h-[72px] max-w-[1280px] items-center justify-between gap-1 px-3 sm:px-10">
         <Link href="/" className="flex min-w-0 shrink items-center gap-2 sm:gap-3 min-h-11" aria-label="Legz & Co. home">
-          <img src="/legz-co-logo-dark.webp" alt="" className="h-10 sm:h-12 w-auto shrink-0" />
+          <img src={logoSrc} alt="" className="h-10 sm:h-12 w-auto shrink-0" />
         </Link>
         {secure ? (
           <span className="flex items-center gap-2 text-sm legz-muted">

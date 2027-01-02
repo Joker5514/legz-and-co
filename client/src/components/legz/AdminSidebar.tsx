@@ -9,6 +9,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { cn } from "@/lib/utils";
 import { MORE_NAV, OWNER_NAV, TECH_NAV, badgeLabel, badgeText, isNavActive, navCounts, splitHref, type AdminNavItem, type NavCounts } from "./adminNav";
 import { scrollToHash, useLocationHash } from "./useLocationHash";
+import { useBrandLogo } from "./AppearanceProvider";
 
 function useNavGo() {
   const [path, navigate] = useLocation();
@@ -49,6 +50,7 @@ function PaymentsStatus({ paused }: { paused: boolean | undefined }) {
 
 /** Owner navigation: sticky sidebar from lg up, bottom tab bar + "More" sheet below that. Count badges come from real data only. */
 export function AdminSidebar({ onSignOut, userName }: { onSignOut?: () => void; userName?: string | null }) {
+  const logoSrc = useBrandLogo();
   const [path] = useLocation();
   const hash = useLocationHash();
   const go = useNavGo();
@@ -86,7 +88,7 @@ export function AdminSidebar({ onSignOut, userName }: { onSignOut?: () => void; 
     <>
       <aside className="legz-side" aria-label="Owner tools">
         <Link href="/owner" className="legz-side__brand">
-          <img src={BRAND.logoDark} alt={BRAND.name} className="h-10 w-auto" width={80} height={40} />
+          <img src={logoSrc} alt={BRAND.name} className="h-10 w-auto" width={80} height={40} />
           <span className="legz-badge legz-badge--ok" aria-label={"Signed in as " + (roleLabel((user as any)?.role) ?? "Admin")}>{roleLabel((user as any)?.role) ?? "Admin"}</span>
         </Link>
         <nav aria-label="Owner" className="legz-side__nav">

@@ -94,6 +94,22 @@ export const seasonalOverlayIds = SEASONAL_OVERLAYS.map((o) => o.id) as [
   ...SeasonalOverlayId[],
 ];
 
+/** Logo choices for Store look. Default is the shipped embellished logo. */
+export const LOGO_CHOICES = [
+  { id: "classic", label: "Classic crown (brand default)", src: BRAND.logoDark },
+  { id: "gold-heels", label: "Gold LEGZ & heels", src: "/legz-logo-gold-heels.webp" },
+  { id: "gold-eye", label: "Gold eye & crown", src: "/legz-logo-gold-eye.webp" },
+  { id: "gold-outline", label: "Gold LEGZ outline", src: "/legz-logo-gold-outline.webp" },
+] as const;
+export type LogoChoiceId = (typeof LOGO_CHOICES)[number]["id"];
+export const logoChoiceIds = LOGO_CHOICES.map((l) => l.id) as [
+  LogoChoiceId,
+  ...LogoChoiceId[],
+];
+export function getLogoChoice(id: LogoChoiceId | undefined) {
+  return LOGO_CHOICES.find((l) => l.id === id) ?? LOGO_CHOICES[0];
+}
+
 const hexColor = z
   .string()
   .trim()
@@ -117,6 +133,8 @@ export const appearanceSettingsSchema = z
       })
       .strict(),
     seasonalOverlay: z.enum(seasonalOverlayIds),
+    // Default keeps settings saved before logo choices parsing unchanged.
+    logoId: z.enum(logoChoiceIds).default("classic"),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -137,6 +155,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
     text: BRAND.colors.offWhite,
   },
   seasonalOverlay: "none",
+  logoId: "classic",
 };
 
 /* ---------------- WCAG contrast guard ---------------- */

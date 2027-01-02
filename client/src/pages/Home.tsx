@@ -10,8 +10,10 @@ import { BrandName, GoldLegzText } from "@/components/legz/BrandName";
 import { MoneyText } from "@/components/legz/MoneyText";
 import { decimalToCents } from "@/components/legz/money";
 import { stagingCatalog } from "@shared/conewCatalog";
+import { useBrandLogo } from "@/components/legz/AppearanceProvider";
 
 export default function Home() {
+  const logoSrc = useBrandLogo();
   const { user, loading: authLoading, isAuthenticated } = useAuth();
   const [, navigate] = useLocation();
   const { data: liveProducts, isLoading: productsLoading } = trpc.products.list.useQuery({ limit: 6 }, { retry: false });
@@ -73,7 +75,7 @@ export default function Home() {
       {/* Hero Section — premium black/gold, Anatomy of a Tee */}
       <section className="premium-hero sparkle-field border-b border-gold/20">
         <div className="container mx-auto px-4 py-20 md:py-28 text-center">
-          <img src={BRAND.logoDark} alt="Legz and Co — diamond crown logo" className="h-36 md:h-48 w-auto mx-auto mb-8 drop-shadow-[0_10px_40px_rgba(212,175,55,0.35)]" />
+          <img src={logoSrc} alt="Legz and Co — diamond crown logo" className="h-36 md:h-48 w-auto mx-auto mb-8 drop-shadow-[0_10px_40px_rgba(212,175,55,0.35)]" />
           <p className="tracking-[0.35em] uppercase text-xs md:text-sm text-gold-bright mb-4">The Anatomy of a Tee</p>
           <h1 className="text-5xl md:text-7xl font-bold mb-6 leading-tight text-gold-gradient">
             {BRAND.tagline}
@@ -246,7 +248,7 @@ export default function Home() {
             </div>
           </div>
           <div className="border-t pt-8 text-center text-sm text-muted-foreground">
-            <img src={BRAND.logoDark} alt="Legz and Co" className="h-16 w-auto mx-auto mb-4" /><p>&copy; 2026 <BrandName variant="and" />. All rights reserved.</p>
+            <img src={logoSrc} alt="Legz and Co" className="h-16 w-auto mx-auto mb-4" /><p>&copy; 2026 <BrandName variant="and" />. All rights reserved.</p>
           </div>
         </div>
       </footer>

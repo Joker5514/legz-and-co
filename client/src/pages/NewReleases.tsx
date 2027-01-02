@@ -6,6 +6,7 @@ import { LegzWordmark } from "@/components/legz/BrandName";
 import { stagingCatalog } from "../../../shared/conewCatalog";
 import { MoneyText } from "@/components/legz/MoneyText";
 import { decimalToCents } from "@/components/legz/money";
+import { useBrandLogo } from "@/components/legz/AppearanceProvider";
 
 /**
  * /new-releases — Mosaic-style catalog front door for the newest drop:
@@ -24,13 +25,14 @@ export const COLLECTIONS = [
 ] as const;
 
 export default function NewReleases() {
+  const logoSrc = useBrandLogo();
   return (
     <div className="legz-scope legz-backdrop min-h-screen">
       <StoreHeader />
       <main>
         <section className="premium-hero sparkle-field border-b border-gold/20">
           <div className="mx-auto max-w-[1280px] px-4 py-16 text-center sm:px-10 sm:py-24">
-            <img src="/legz-co-logo-dark.webp" alt="Legz & Co. — Custom Apparel & Design" className="mx-auto mb-8 h-32 w-auto max-w-full drop-shadow-[0_10px_40px_rgba(212,175,55,0.35)] sm:h-44" />
+            <img src={logoSrc} alt="Legz & Co. — Custom Apparel & Design" className="mx-auto mb-8 h-32 w-auto max-w-full drop-shadow-[0_10px_40px_rgba(212,175,55,0.35)] sm:h-44" />
             <p className="legz-eyebrow">New Releases · 2027 Collection</p>
             <h1 className="legz-h1 legz-gradient-text mx-auto mt-4 max-w-3xl">
               Fresh off the press at <LegzWordmark /> &amp; Co.

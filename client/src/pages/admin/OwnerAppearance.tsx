@@ -8,7 +8,9 @@ import { ErrorState } from "@/components/legz/ErrorState";
 import {
   DEFAULT_APPEARANCE,
   FONT_PAIRINGS,
+  LOGO_CHOICES,
   SEASONAL_OVERLAYS,
+  getLogoChoice,
   appearanceContrastProblems,
   appearanceCssVars,
   getFontPairing,
@@ -92,7 +94,7 @@ function OwnerAppearanceBody() {
         <p className="legz-eyebrow">Your store</p>
         <h1 className="legz-h1 legz-gradient-text mt-2">Store look</h1>
         <p className="legz-muted mt-2">
-          Change fonts, colours, or add a seasonal overlay. The overlay is
+          Pick a logo, change fonts, colours, or add a seasonal overlay. The overlay is
           decoration only — it never covers buttons or checkout. Prices live
           under Products &amp; prices.
         </p>
@@ -113,6 +115,32 @@ function OwnerAppearanceBody() {
         </div>
       ) : (
         <>
+          <section className="legz-card" aria-labelledby="look-logo">
+            <h2 id="look-logo" className="legz-h3">Logo</h2>
+            <p className="legz-muted text-sm mt-2">
+              Shows in the header, home hero, footer and browser tab icon.
+            </p>
+            <div className="grid gap-3 mt-4 sm:grid-cols-2" role="radiogroup" aria-label="Logo choice">
+              {LOGO_CHOICES.map((logo) => (
+                <button
+                  key={logo.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={draft.logoId === logo.id}
+                  className={`legz-option text-left ${draft.logoId === logo.id ? "legz-option--selected" : ""}`}
+                  style={{ minHeight: 56 }}
+                  onClick={() => edit({ ...draft, logoId: logo.id })}
+                >
+                  <span className="flex items-center gap-3">
+                    <img src={logo.src} alt="" className="h-14 w-14 shrink-0 rounded-lg object-contain" style={{ background: "#0a0908" }} />
+                    <span>{logo.label}</span>
+                  </span>
+                  {draft.logoId === logo.id && <span className="legz-badge legz-badge--gold">Chosen</span>}
+                </button>
+              ))}
+            </div>
+          </section>
+
           <section className="legz-card" aria-labelledby="look-fonts">
             <h2 id="look-fonts" className="legz-h3">Fonts</h2>
             <div className="grid gap-3 mt-4" role="radiogroup" aria-label="Font pairing">
@@ -212,6 +240,7 @@ function OwnerAppearanceBody() {
               <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
                 <SeasonalOverlay overlay={draft.seasonalOverlay} inline />
               </div>
+              <img src={getLogoChoice(draft.logoId).src} alt="" className="h-20 w-auto" />
               <p style={{ fontFamily: pairing.bodyStack, letterSpacing: ".25em", fontSize: 11, textTransform: "uppercase", color: draft.colors.accent }}>
                 <BrandName variant="and" />
               </p>
