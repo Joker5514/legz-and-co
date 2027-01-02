@@ -136,7 +136,8 @@ function OwnerHomeBody() {
             <section className="legz-card mt-6" aria-labelledby="tech-h">
               <h2 id="tech-h" className="legz-h3">Tech / Admin (Randy only)</h2>
               <div className="flex flex-wrap gap-3 mt-3">
-                <Link href="/admin/command-center" className="legz-btn legz-btn--ghost legz-btn--sm">Command center</Link>
+                <Link href="/admin/hub" className="legz-btn legz-btn--ghost legz-btn--sm">Inventory · invoices · alerts</Link>
+              <Link href="/admin/command-center" className="legz-btn legz-btn--ghost legz-btn--sm">Command center</Link>
                 <Link href="/admin/kill-switches" className="legz-btn legz-btn--ghost legz-btn--sm">Payment switches</Link>
                 <Link href="/admin/audit-logs" className="legz-btn legz-btn--ghost legz-btn--sm">Audit logs</Link>
               </div>

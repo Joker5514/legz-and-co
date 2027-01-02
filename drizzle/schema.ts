@@ -43,6 +43,7 @@ export const customers = mysqlTable("customers", {
   dateOfBirth: datetime("dateOfBirth"),
   preferredLanguage: varchar("preferredLanguage", { length: 10 }).default("en"),
   marketingOptIn: boolean("marketingOptIn").default(true),
+  adminNotes: text("adminNotes"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -71,6 +72,17 @@ export const products = mysqlTable("products", {
   squareImportHash: varchar("squareImportHash", { length: 64 }),
   squareImportedAt: timestamp("squareImportedAt"),
   status: mysqlEnum("status", ["active", "inactive", "archived"]).default("active"),
+  // Supplier / inventory alerts (admin hub). Supplier link is owner-entered;
+  // sale price is a manual price-watch flag, never scraped.
+  supplierName: varchar("supplierName", { length: 255 }),
+  supplierUrl: varchar("supplierUrl", { length: 1000 }),
+  supplierSku: varchar("supplierSku", { length: 100 }),
+  supplierCost: decimal("supplierCost", { precision: 10, scale: 2 }),
+  supplierSalePrice: decimal("supplierSalePrice", { precision: 10, scale: 2 }),
+  supplierSaleEndsAt: timestamp("supplierSaleEndsAt"),
+  trackStock: boolean("trackStock").default(false),
+  lowStockThreshold: int("lowStockThreshold").default(5),
+  reorderQuantity: int("reorderQuantity").default(12),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -688,6 +700,7 @@ export const ownerNotifications = mysqlTable("ownerNotifications", {
   relatedType: varchar("relatedType", { length: 50 }),
   relatedId: int("relatedId"),
   isRead: boolean("isRead").default(false),
+  dedupeKey: varchar("dedupeKey", { length: 255 }).unique(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 export const kbEntries = mysqlTable("kbEntries", {

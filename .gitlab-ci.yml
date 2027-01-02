@@ -1,7 +1,7 @@
 # GitLab mirror CI for Legz & Co. GitHub (Joker5514/legz-and-co) is the
 # source of truth; this pipeline proves the mirrored code installs, type-
 # checks, tests, builds, and that the PWA/Capacitor app config is valid.
-# No deploy, no secrets, no database: DB-backed integration tests stay out.
+# No deploy/secrets. MariaDB service so DB-backed tests run (was 6x ECONNREFUSED).
 image: node:24
 
 stages:
@@ -9,7 +9,11 @@ stages:
 
 variables:
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-  DATABASE_URL: "mysql://user:pass@127.0.0.1:3306/legz_ci"
+  MYSQL_DATABASE: "legz_test"
+  MYSQL_USER: "legz"
+  MYSQL_PASSWORD: "legz_test_pw"
+  MYSQL_ROOT_PASSWORD: "legz_root_pw"
+  TEST_DATABASE_URL: "mysql://root:legz_root_pw@mysql:3306/legz_integration_test"
 
 cache:
   key:
@@ -20,14 +24,28 @@ cache:
 
 verify:
   stage: verify
+  services:
+    - name: mariadb:11
+      alias: mysql
+      variables:
+        MYSQL_DATABASE: "legz_test"
+        MYSQL_USER: "legz"
+        MYSQL_PASSWORD: "legz_test_pw"
+        MYSQL_ROOT_PASSWORD: "legz_root_pw"
   before_script:
     - corepack enable
     - corepack prepare pnpm@10.34.10 --activate
     - pnpm config set store-dir .pnpm-store
     - pnpm install --frozen-lockfile
+    - |
+      for i in $(seq 1 30); do
+        if node -e "require('net').connect(3306,'mysql').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"; then break; fi
+        sleep 2
+      done
   script:
     - pnpm check
     - pnpm test
+    - pnpm test:integration
     - pnpm build
     - pnpm app:check
     # Migration drift: generating from schema must produce no new files.

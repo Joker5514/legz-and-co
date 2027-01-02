@@ -43,6 +43,13 @@
       "when": 1798845425500,
       "tag": "0005_pos_in_person_sales",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1798855768098,
+      "tag": "0006_admin_hub_suppliers_alerts",
+      "breakpoints": true
     }
   ]
 }
